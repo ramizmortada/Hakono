@@ -14,7 +14,7 @@
 
 Watchflow indexes your local movie and TV show folders, fetches posters and metadata from TMDB, tracks what you watch with statuses, tiers, episode progress, a dated diary, and reviews, downloads and streams torrents natively with a built-in engine, and includes an optional Gemini-powered **AI Companion** sidebar for mood-based recommendations.
 
-![Watchflow](public/preview-v2.png)
+![Watchflow](public/screenshot.webp)
 
 ## Features
 
