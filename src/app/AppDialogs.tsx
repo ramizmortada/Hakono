@@ -8,7 +8,9 @@ import {
 } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Update } from "@tauri-apps/plugin-updater";
-import { Download, Loader2 } from "lucide-react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { Download, ExternalLink, Loader2 } from "lucide-react";
+import { githubReleaseTagUrl } from "@/lib/github";
 import { AddExternalTorrentDialog } from "@/components/AddExternalTorrentDialog";
 import { AddProfileDialog } from "@/components/AddProfileDialog";
 import { AddTitleFolderDialog } from "@/components/AddTitleFolderDialog";
@@ -17,7 +19,7 @@ import { ChangePosterDialog } from "@/components/ChangePosterDialog";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
 import { FixMatchDialog } from "@/components/FixMatchDialog";
 import { OnboardingDialog } from "@/components/OnboardingDialog";
-import { api } from "@/lib/api";
+import { api, type AppUpdateProgress } from "@/lib/api";
 import { isCustomTitle } from "@/lib/titleMetadata";
 import {
   fixMatchAppliedKeys,
@@ -328,11 +330,28 @@ export function UpdateAvailableDialog({
   updateError,
   setUpdateError,
 }: UpdateAvailableDialogProps) {
+  const [updateProgress, setUpdateProgress] = useState<AppUpdateProgress | null>(
+    null,
+  );
+  const updatePct =
+    updateProgress?.total && updateProgress.total > 0
+      ? Math.min(100, Math.round((updateProgress.downloaded / updateProgress.total) * 100))
+      : null;
+
   return (
     <>
       {availableUpdate && (
-        <Dialog open={updateDialogOpen} onOpenChange={setUpdateDialogOpen}>
-          <DialogContent onClose={() => setUpdateDialogOpen(false)}>
+        <Dialog
+          open={updateDialogOpen}
+          onOpenChange={(o) => {
+            if (!installingUpdate) setUpdateDialogOpen(o);
+          }}
+        >
+          <DialogContent
+            onClose={() => {
+              if (!installingUpdate) setUpdateDialogOpen(false);
+            }}
+          >
             <DialogHeader>
               <DialogTitle>Update Available (v{availableUpdate.version})</DialogTitle>
               <DialogDescription>
@@ -344,8 +363,53 @@ export function UpdateAvailableDialog({
                 {availableUpdate.body}
               </div>
             )}
+            {installingUpdate && updateProgress && (
+              <div className="mb-4 space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-[hsl(var(--muted-foreground))]">
+                  <span>
+                    {updateProgress.phase === "installing"
+                      ? "Launching installer..."
+                      : "Downloading update..."}
+                  </span>
+                  {updateProgress.phase === "downloading" && updatePct !== null && (
+                    <span className="font-mono tabular-nums">{updatePct}%</span>
+                  )}
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className={
+                      updateProgress.phase === "installing" || updatePct !== null
+                        ? "h-full rounded-full bg-[hsl(var(--primary))] transition-all duration-150"
+                        : "h-full w-1/3 animate-pulse rounded-full bg-[hsl(var(--primary))]"
+                    }
+                    style={
+                      updateProgress.phase === "installing"
+                        ? { width: "100%" }
+                        : updatePct !== null
+                          ? { width: `${updatePct}%` }
+                          : undefined
+                    }
+                  />
+                </div>
+              </div>
+            )}
             {updateError && (
-              <p className="mb-4 text-xs text-red-400">{updateError}</p>
+              <div className="mb-4 space-y-2">
+                <p className="text-xs text-red-400 break-words">{updateError}</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void openUrl(githubReleaseTagUrl(availableUpdate.version)).catch(
+                      () => {},
+                    )
+                  }
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Download from GitHub
+                </Button>
+              </div>
             )}
             <div className="flex items-center justify-end gap-2">
               <Button
@@ -360,12 +424,14 @@ export function UpdateAvailableDialog({
                 onClick={async () => {
                   setInstallingUpdate(true);
                   setUpdateError(null);
+                  setUpdateProgress({ phase: "downloading", downloaded: 0, total: null });
                   try {
                     const { installAppUpdate } = await import("@/lib/api");
-                    await installAppUpdate(availableUpdate);
+                    await installAppUpdate(availableUpdate, setUpdateProgress);
                   } catch (err) {
                     setUpdateError(`Update failed: ${String(err)}`);
                     setInstallingUpdate(false);
+                    setUpdateProgress(null);
                   }
                 }}
               >
@@ -374,7 +440,13 @@ export function UpdateAvailableDialog({
                 ) : (
                   <Download className="h-4 w-4" />
                 )}
-                {installingUpdate ? "Installing..." : "Update Now"}
+                {installingUpdate
+                  ? updateProgress?.phase === "installing"
+                    ? "Installing..."
+                    : updatePct !== null
+                      ? `Downloading ${updatePct}%`
+                      : "Downloading..."
+                  : "Update Now"}
               </Button>
             </div>
           </DialogContent>

@@ -1142,11 +1142,48 @@ export const api = {
     }),
 };
 
-export async function installAppUpdate(update: {
-  download: () => Promise<void>;
-  install: () => Promise<void>;
-}): Promise<void> {
-  await update.download();
+export interface AppUpdateProgress {
+  phase: "downloading" | "installing";
+  downloaded: number;
+  total: number | null;
+}
+
+export async function installAppUpdate(
+  update: {
+    download: (
+      onEvent?: (event: {
+        event: string;
+        data?: { contentLength?: number; chunkLength?: number };
+      }) => void,
+    ) => Promise<void>;
+    install: () => Promise<void>;
+  },
+  onProgress?: (progress: AppUpdateProgress) => void,
+): Promise<void> {
+  let downloaded = 0;
+  let total: number | null = null;
+  onProgress?.({ phase: "downloading", downloaded: 0, total: null });
+  await update.download((event) => {
+    if (event.event === "Started") {
+      total = event.data?.contentLength ?? null;
+      downloaded = 0;
+      onProgress?.({ phase: "downloading", downloaded, total });
+    } else if (event.event === "Progress") {
+      downloaded += event.data?.chunkLength ?? 0;
+      onProgress?.({ phase: "downloading", downloaded, total });
+    } else if (event.event === "Finished") {
+      onProgress?.({
+        phase: "downloading",
+        downloaded: total ?? downloaded,
+        total,
+      });
+    }
+  });
+  onProgress?.({
+    phase: "installing",
+    downloaded: total ?? downloaded,
+    total,
+  });
   await api.prepareForUpdate(true);
   try {
     await update.install();

@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
+import { githubReleaseTagUrl } from "../lib/github";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import {
   Bug,
@@ -1551,10 +1552,19 @@ export function SettingsView({
                 disabled={installingUpdate}
                 onClick={async () => {
                   setInstallingUpdate(true);
-                  setUpdateStatus("Downloading & installing update...");
+                  setUpdateStatus("Downloading update...");
                   try {
                     const { installAppUpdate } = await import("../lib/api");
-                    await installAppUpdate(availableUpdate);
+                    await installAppUpdate(availableUpdate, (p) => {
+                      if (p.phase === "installing") {
+                        setUpdateStatus("Launching installer...");
+                      } else if (p.total && p.total > 0) {
+                        const pct = Math.min(100, Math.round((p.downloaded / p.total) * 100));
+                        setUpdateStatus(`Downloading update... ${pct}%`);
+                      } else {
+                        setUpdateStatus("Downloading update...");
+                      }
+                    });
                     await relaunch();
                   } catch (err) {
                     setUpdateStatus(`Update failed: ${String(err)}`);
@@ -1568,7 +1578,9 @@ export function SettingsView({
                   <Download className="h-4 w-4" />
                 )}
                 {installingUpdate
-                  ? "Installing..."
+                  ? updateStatus?.startsWith("Launching")
+                    ? "Installing..."
+                    : "Downloading..."
                   : `Install v${availableUpdate.version}`}
               </Button>
             ) : (
@@ -1605,9 +1617,26 @@ export function SettingsView({
           </div>
         </div>
         {updateStatus && (
-          <p className="text-xs text-[hsl(var(--muted-foreground))]">
-            {updateStatus}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              {updateStatus}
+            </p>
+            {availableUpdate && updateStatus.startsWith("Update failed:") && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void openUrl(githubReleaseTagUrl(availableUpdate.version)).catch(
+                    () => {},
+                  )
+                }
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                Download from GitHub
+              </Button>
+            )}
+          </div>
         )}
       </div>
 

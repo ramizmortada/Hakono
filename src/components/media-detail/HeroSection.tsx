@@ -8,7 +8,6 @@ import {
   Compass,
   Download,
   ExternalLink,
-  Eye,
   Film,
   Flame,
   FolderOpen,
@@ -210,16 +209,6 @@ export function HeroSection({
                     />
                     {item?.resolution && (
                       <Badge variant="secondary">{item.resolution}</Badge>
-                    )}
-                    {item?.has_subtitles && (
-                      <Badge variant="success">
-                        <Subtitles className="h-3 w-3" /> Subtitles
-                      </Badge>
-                    )}
-                    {item?.watch_status === "watched" && (
-                      <Badge variant="success">
-                        <Eye className="h-3.5 w-3.5" /> Watched
-                      </Badge>
                     )}
                     {item?.watch_status === "rewatch" && (
                       <Badge variant="secondary">

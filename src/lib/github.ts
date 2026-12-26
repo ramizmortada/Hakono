@@ -3,7 +3,15 @@ const CACHE_KEY = "watchflow_github_download_stats_v1";
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
 
+export const GITHUB_REPO_URL = `https://github.com/${REPO}`;
 export const GITHUB_RELEASES_URL = `https://github.com/${REPO}/releases`;
+
+export function githubReleaseTagUrl(version: string): string {
+  const clean = version.trim().replace(/^v/i, "");
+  return clean
+    ? `https://github.com/${REPO}/releases/tag/v${clean}`
+    : GITHUB_RELEASES_URL;
+}
 
 export interface GitHubDownloadStats {
   /** Downloads of installer binaries (.exe) across all releases. */
