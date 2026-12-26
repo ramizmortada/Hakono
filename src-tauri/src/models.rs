@@ -1698,3 +1698,16 @@ pub struct ListMediaInput {
     pub tier: Option<String>,
     pub sort_order: Option<i64>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TorrentFilePreview {
+    pub path: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TorrentMetadataPreview {
+    pub name: String,
+    pub total_size: u64,
+    pub files: Vec<TorrentFilePreview>,
+}

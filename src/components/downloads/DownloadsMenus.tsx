@@ -55,7 +55,7 @@ export interface DownloadsContextMenuProps {
   openTorrentTitlePage: (item: TorrentItem) => void;
   overlayActions: DownloadsContextMenuOverlayActions;
   setCtxMenu: Dispatch<SetStateAction<{ x: number; y: number; item: TorrentItem } | null>>;
-  setToast: Dispatch<SetStateAction<ToastContent | null>>;
+  setToast: (toast: ToastContent) => void;
   streamSession: ActiveStreamSession | null;
   streamStatus: StreamBufferStatus | null;
   toggleSelectHash: (hash: string) => void;

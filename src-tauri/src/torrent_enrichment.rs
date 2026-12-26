@@ -268,18 +268,43 @@ pub async fn enrich_torrents(
                 m.media_item_id = None;
                 let _ = db.upsert_torrent_match(&m);
             }
-            if raw.progress >= 1.0 && m.media_item_id.is_none() && m.is_media {
-                if let Ok(Some(lib_match)) = db.find_media_item_by_torrent_path(
-                    &raw.hash,
-                    &raw.content_path,
-                    parsed.resolution.clone(),
-                ) {
-                    if m.tmdb_id.is_none() || m.tmdb_id == lib_match.tmdb_id {
-                        let _ = db.upsert_torrent_match(&lib_match);
-                        m = lib_match;
-                    } else {
-                        m.media_item_id = lib_match.media_item_id;
-                        let _ = db.upsert_torrent_match(&m);
+            if raw.progress >= 1.0 && m.is_media {
+                if let (Some(mid), Some(tid)) = (m.media_item_id, m.tmdb_id) {
+                    if !db.media_item_has_tmdb(mid, tid, &m.media_type) {
+                        m.media_item_id = None;
+                    }
+                }
+                if m.media_item_id.is_none() {
+                    if let Ok(Some(lib_match)) = db.find_media_item_by_torrent_path(
+                        &raw.hash,
+                        &raw.content_path,
+                        parsed.resolution.clone(),
+                    ) {
+                        if m.tmdb_id.is_none() || m.tmdb_id == lib_match.tmdb_id {
+                            let _ = db.upsert_torrent_match(&lib_match);
+                            m = lib_match;
+                        } else if let Ok(Some(mid)) = crate::scanner::index_completed_torrent_to_library(
+                            db,
+                            &raw.content_path,
+                            &m,
+                        ) {
+                            m.media_item_id = Some(mid);
+                            let _ = db.upsert_torrent_match(&m);
+                            let _ = app.emit("library-updated", ());
+                        } else {
+                            m.media_item_id = lib_match.media_item_id;
+                            let _ = db.upsert_torrent_match(&m);
+                        }
+                    } else if m.tmdb_id.is_some() && !raw.content_path.trim().is_empty() {
+                        if let Ok(Some(mid)) = crate::scanner::index_completed_torrent_to_library(
+                            db,
+                            &raw.content_path,
+                            &m,
+                        ) {
+                            m.media_item_id = Some(mid);
+                            let _ = db.upsert_torrent_match(&m);
+                            let _ = app.emit("library-updated", ());
+                        }
                     }
                 }
             }

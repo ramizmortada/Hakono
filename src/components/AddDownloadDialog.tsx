@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { FolderOpen, Loader2, Pause, Play } from "lucide-react";
 import {
   Dialog,
@@ -10,6 +10,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip } from "@/components/ui/tooltip";
+import {
+  appendSubfolder,
+  endsWithSubfolder,
+  hasTopLevelFolder,
+  sanitizeSubfolderName,
+  stripSubfolder,
+} from "@/lib/torrentSubfolder";
 import { cn } from "@/lib/utils";
 import type { TorrentMetadataPreview, WatchedFolder } from "@/types";
 
@@ -39,6 +46,7 @@ interface AddDownloadDialogProps {
   savePath: string;
   onSavePathChange: (value: string) => void;
   onBrowseFolder: () => void;
+  suggestedSubfolder?: string | null;
   error: string | null;
   busy?: boolean;
   onStartDownload: () => void;
@@ -60,12 +68,36 @@ export function AddDownloadDialog({
   savePath,
   onSavePathChange,
   onBrowseFolder,
+  suggestedSubfolder,
   error,
   busy = false,
   onStartDownload,
   onAddPaused,
   onStreamNow,
 }: AddDownloadDialogProps) {
+  const cleanSubfolder = sanitizeSubfolderName(suggestedSubfolder ?? "");
+  const torrentHasOwnFolder = preview
+    ? hasTopLevelFolder(preview.files.map((f) => f.path))
+    : false;
+  const hasSubfolder = Boolean(cleanSubfolder) && endsWithSubfolder(savePath, cleanSubfolder);
+  const userToggledSubfolderRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      userToggledSubfolderRef.current = false;
+    }
+  }, [open, title]);
+
+  // Auto-suggest creating a subfolder when the torrent contents have no root
+  // folder of their own (e.g. a single .mp4 or flat files).
+  useEffect(() => {
+    if (!open || !cleanSubfolder || !savePath.trim()) return;
+    if (userToggledSubfolderRef.current) return;
+    if (!preview || preview.files.length === 0) return;
+    if (!torrentHasOwnFolder && !endsWithSubfolder(savePath, cleanSubfolder)) {
+      onSavePathChange(appendSubfolder(savePath, cleanSubfolder));
+    }
+  }, [open, preview, torrentHasOwnFolder, cleanSubfolder, savePath, onSavePathChange]);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="w-[92vw] max-w-5xl p-6">
@@ -233,6 +265,34 @@ export function AddDownloadDialog({
                       Browse...
                     </Button>
                   </div>
+                  {cleanSubfolder && (
+                    <label className="mt-2 flex items-start gap-2 text-[11px] text-[hsl(var(--muted-foreground))] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={hasSubfolder}
+                        onChange={(e) => {
+                          userToggledSubfolderRef.current = true;
+                          if (e.target.checked) {
+                            onSavePathChange(appendSubfolder(savePath, cleanSubfolder));
+                          } else {
+                            onSavePathChange(stripSubfolder(savePath, cleanSubfolder));
+                          }
+                        }}
+                        className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-emerald-500"
+                      />
+                      <span className="min-w-0 break-words">
+                        Create subfolder{" "}
+                        <span className="font-medium text-[hsl(var(--foreground))]">
+                          {cleanSubfolder}
+                        </span>
+                        {preview && preview.files.length > 0 && !torrentHasOwnFolder && (
+                          <span className="ml-1 text-emerald-400/90">
+                            (no folder in torrent)
+                          </span>
+                        )}
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 {error && (

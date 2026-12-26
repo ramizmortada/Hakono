@@ -1487,6 +1487,7 @@ export default function PlayerWindow() {
     handlePickSubtitleFile,
     handleSearchSubtitles,
     handleDownloadSubtitle,
+    subtitleSearchFile,
     searchDisabledReason,
   } = usePlayerSubtitles({
     snap,
@@ -2327,6 +2328,7 @@ export default function PlayerWindow() {
           onAddFile={() => void handlePickSubtitleFile()}
           onSearch={handleSearchSubtitles}
           onDownload={handleDownloadSubtitle}
+          videoPath={subtitleSearchFile}
           searchDisabledReason={searchDisabledReason}
           delayMs={subDelayMs}
           onDelayChange={handleDelayChange}

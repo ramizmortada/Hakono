@@ -521,6 +521,8 @@ pub fn run() {
             commands::folders::qbt_rematch_unmatched,
             commands::torrents::qbt_set_location,
             commands::torrents::qbt_add_magnet,
+            commands::torrents::qbt_torrent_files,
+            commands::torrents::preview_torrent_metadata,
             commands::torrents::qbt_fix_match,
             commands::torrents::qbt_clear_match,
             commands::torrents::qbt_set_torrent_type,
@@ -635,6 +637,9 @@ pub fn run() {
             }
             clear_mini_restore();
             player::shutdown_session();
+            if let Some(state) = app_handle.try_state::<AppState>() {
+                tauri::async_runtime::block_on(state.builtin_torrent.shutdown());
+            }
         }
     });
 }

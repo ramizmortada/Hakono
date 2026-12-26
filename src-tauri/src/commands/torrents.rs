@@ -347,6 +347,33 @@ pub(crate) async fn qbt_add_magnet(
 }
 
 #[tauri::command]
+pub(crate) async fn qbt_torrent_files(
+    state: State<'_, AppState>,
+    hash: String,
+) -> Result<Vec<torrent_engine::TorrentFileEntry>, String> {
+    let settings = state.db.get_settings()?;
+    torrent_engine::get_torrent_files(
+        &state.qbt_client,
+        Some(&state.builtin_torrent),
+        &settings,
+        &hash,
+    )
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn preview_torrent_metadata(
+    state: State<'_, AppState>,
+    source: String,
+    torrent_url: Option<String>,
+) -> Result<TorrentMetadataPreview, String> {
+    state
+        .builtin_torrent
+        .preview_torrent(&source, torrent_url.as_deref())
+        .await
+}
+
+#[tauri::command]
 pub(crate) async fn qbt_fix_match(
     state: State<'_, AppState>,
     hash: String,

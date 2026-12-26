@@ -46,6 +46,14 @@ impl BuiltinTorrentEngine {
         let _ = self.get_session().await;
     }
 
+    /// Gracefully stops the librqbit session so fastresume bitfields are
+    /// flushed and synced to disk before the process exits.
+    pub async fn shutdown(&self) {
+        if let Some(session) = self.session.get() {
+            session.stop().await;
+        }
+    }
+
     pub fn set_speed_limits(&self, dl_kbps: u32, ul_kbps: u32) {
         let dl_bps = kbps_to_nonzero_bps(dl_kbps);
         let ul_bps = kbps_to_nonzero_bps(ul_kbps);
@@ -137,10 +145,10 @@ impl BuiltinTorrentEngine {
                     .name()
                     .unwrap_or_else(|| format!("Torrent {}", &hash[..hash.len().min(8)]));
                 let total = stats.total_bytes;
-                let progress = if total > 0 {
-                    (stats.progress_bytes as f64 / total as f64).clamp(0.0, 1.0)
-                } else if stats.finished {
+                let progress = if stats.finished {
                     1.0
+                } else if total > 0 {
+                    (stats.progress_bytes as f64 / total as f64).clamp(0.0, 1.0)
                 } else {
                     0.0
                 };
@@ -196,14 +204,42 @@ impl BuiltinTorrentEngine {
                 let content_path = handle
                     .with_metadata(|meta| {
                         let base = handle.output_folder();
-                        if meta.file_infos.len() == 1 {
-                            base.join(&meta.file_infos[0].relative_filename)
-                                .to_string_lossy()
-                                .to_string()
-                        } else {
-                            // In librqbit, output_folder IS the root directory containing file_infos
-                            base.to_string_lossy().to_string()
+                        if meta.file_infos.is_empty() {
+                            return base.to_string_lossy().to_string();
                         }
+                        if meta.file_infos.len() == 1 {
+                            return base
+                                .join(&meta.file_infos[0].relative_filename)
+                                .to_string_lossy()
+                                .to_string();
+                        }
+                        // Multi-file torrent: if every file lives under a single top-level
+                        // subfolder inside `output_folder`, use that subfolder as content_path.
+                        let mut first_components = meta.file_infos.iter().map(|f| {
+                            let mut comps = f.relative_filename.components();
+                            match (comps.next(), comps.next()) {
+                                (Some(std::path::Component::Normal(dir)), Some(_)) => Some(dir),
+                                _ => None,
+                            }
+                        });
+                        if let Some(Some(common_dir)) = first_components.next() {
+                            if first_components.all(|c| c == Some(common_dir)) {
+                                return base.join(common_dir).to_string_lossy().to_string();
+                            }
+                        }
+                        // Flat multi-file torrent (no shared subfolder): pick the largest
+                        // video file (or largest file) so content_path never points to the
+                        // shared downloads/watched root.
+                        let best = meta
+                            .file_infos
+                            .iter()
+                            .filter(|f| crate::parser::is_video_file(&f.relative_filename))
+                            .max_by_key(|f| f.len)
+                            .or_else(|| meta.file_infos.iter().max_by_key(|f| f.len))
+                            .unwrap_or(&meta.file_infos[0]);
+                        base.join(&best.relative_filename)
+                            .to_string_lossy()
+                            .to_string()
                     })
                     .unwrap_or_else(|_| save_path.clone());
 
@@ -653,5 +689,93 @@ impl BuiltinTorrentEngine {
             .await
             .map_err(|e| format!("Failed to open built-in torrent stream: {}", e))?;
         Ok((stream, file_size, file_name))
+    }
+
+    pub async fn preview_torrent(
+        &self,
+        source: &str,
+        torrent_url: Option<&str>,
+    ) -> Result<crate::models::TorrentMetadataPreview, String> {
+        let session = self.get_session().await?;
+        let opts = AddTorrentOptions {
+            list_only: true,
+            ..Default::default()
+        };
+
+        let mut bytes_opt: Option<Vec<u8>> = None;
+        let trimmed = source.trim();
+        let local_path = Path::new(trimmed);
+        if !trimmed.is_empty() && local_path.is_file() {
+            bytes_opt = std::fs::read(local_path).ok();
+        }
+        if bytes_opt.is_none() {
+            let http_url = torrent_url
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    let lc = trimmed.to_lowercase();
+                    if lc.starts_with("http://") || lc.starts_with("https://") {
+                        Some(trimmed)
+                    } else {
+                        None
+                    }
+                });
+            if let Some(url) = http_url {
+                if let Ok(Ok(resp)) = tokio::time::timeout(
+                    std::time::Duration::from_secs(8),
+                    crate::shared_http_client().get(url).send(),
+                )
+                .await
+                {
+                    if resp.status().is_success() {
+                        if let Ok(b) = resp.bytes().await {
+                            bytes_opt = Some(b.to_vec());
+                        }
+                    }
+                }
+            }
+        }
+
+        let resp = if let Some(bytes) = bytes_opt {
+            session
+                .add_torrent(AddTorrent::TorrentFileBytes(bytes.into()), Some(opts))
+                .await
+                .map_err(|e| format!("Failed to parse torrent metadata: {}", e))?
+        } else if trimmed.to_lowercase().starts_with("magnet:?") {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(12),
+                session.add_torrent(AddTorrent::Url(Cow::Owned(trimmed.to_string())), Some(opts)),
+            )
+            .await
+            .map_err(|_| "Timed out fetching magnet metadata.".to_string())?
+            .map_err(|e| format!("Failed to fetch magnet metadata: {}", e))?
+        } else {
+            return Err("No torrent file or magnet link available to preview.".to_string());
+        };
+
+        match resp {
+            AddTorrentResponse::ListOnly(list) => {
+                let name = list
+                    .info
+                    .name()
+                    .map(|n| n.to_string())
+                    .unwrap_or_default();
+                let mut total_size: u64 = 0;
+                let mut files = Vec::new();
+                for fd in list.info.iter_file_details() {
+                    total_size = total_size.saturating_add(fd.len);
+                    files.push(crate::models::TorrentFilePreview {
+                        path: fd.filename.to_pathbuf().to_string_lossy().to_string(),
+                        size: fd.len,
+                    });
+                }
+                Ok(crate::models::TorrentMetadataPreview {
+                    name,
+                    total_size,
+                    files,
+                })
+            }
+            _ => Err("Unexpected response while previewing torrent metadata.".to_string()),
+        }
     }
 }

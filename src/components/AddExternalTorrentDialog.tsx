@@ -65,13 +65,33 @@ export function AddExternalTorrentDialog({
       .getDefaultDownloadDir()
       .then((dir) => setSavePath(dir || ""))
       .catch(() => setSavePath(""));
-    setPreviewLoading(false);
+
+    let cancelled = false;
+    setPreviewLoading(true);
+    api
+      .previewTorrentMetadata(source)
+      .then((res) => {
+        if (!cancelled) setPreview(res);
+      })
+      .catch(() => {
+        // Ignore preview errors; AddDownloadDialog falls back to its message.
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [source]);
 
   if (!source) return null;
 
   const isMagnet = source.toLowerCase().startsWith("magnet:?");
   const displayName = preview?.name?.trim() || parseDisplayName(source);
+  const suggestedSubfolder = displayName
+    .replace(/\.(torrent|mp4|mkv|avi|mov|m4v|webm)$/i, "")
+    .replace(/[<>:"/\\|?*]+/g, "")
+    .trim();
   const metaParts = [isMagnet ? "Magnet Link" : "Torrent File"];
   if (preview?.total_size) {
     metaParts.push(formatTorrentBytes(preview.total_size));
@@ -130,6 +150,7 @@ export function AddExternalTorrentDialog({
       savePath={savePath}
       onSavePathChange={setSavePath}
       onBrowseFolder={handleBrowse}
+      suggestedSubfolder={suggestedSubfolder || null}
       error={error}
       busy={busy}
       onStartDownload={() => handleSubmit({ paused: false, streamNow: false })}

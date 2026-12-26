@@ -1,7 +1,7 @@
 use crate::db::Database;
 use crate::AppState;
 use notify::{RecursiveMode, Watcher};
-use crate::models::{ScanProgress, ScanResult};
+use crate::models::{ScanProgress, ScanResult, TorrentMatch};
 use crate::parser::{detect_subtitles, is_sample_or_trailer, is_video_file, parse_media_path};
 use crate::tmdb;
 use chrono::Utc;
@@ -934,6 +934,258 @@ fn upsert_scanned_file(
     .map_err(|e| e.to_string())?;
 
     Ok((true, media_item_id, needs_tmdb))
+}
+
+/// Indexes a completed torrent's video file(s) into `media_items` and `media_files`
+/// using its linked `TorrentMatch` (`tmdb_id` / `media_type`), even when the
+/// filename differs from the TMDB title or the download folder is not a watched folder.
+pub(crate) fn index_completed_torrent_to_library(
+    db: &Database,
+    content_path: &str,
+    m: &TorrentMatch,
+) -> Result<Option<i64>, String> {
+    if !m.is_media || (m.media_type != "movie" && m.media_type != "tv") {
+        return Ok(None);
+    }
+    let Some(tmdb_id) = m.tmdb_id else {
+        return Ok(None);
+    };
+    let trimmed = content_path.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    let root = Path::new(trimmed);
+    if !root.exists() {
+        return Ok(None);
+    }
+
+    let norm = trimmed.trim_end_matches(['\\', '/']).to_lowercase();
+    let existing_folders = db.list_folders()?;
+    if existing_folders
+        .iter()
+        .any(|f| f.path.trim().trim_end_matches(['\\', '/']).to_lowercase() == norm)
+    {
+        return Ok(None);
+    }
+
+    let mut video_files: Vec<(PathBuf, i64)> = Vec::new();
+    if root.is_file() {
+        if is_video_file(root) {
+            let size = root.metadata().map(|meta| meta.len()).unwrap_or(0);
+            if !is_sample_or_trailer(root, size) {
+                video_files.push((root.to_path_buf(), size as i64));
+            }
+        }
+    } else if root.is_dir() {
+        let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
+            if e.file_type().is_dir() {
+                if let Some(name) = e.file_name().to_str() {
+                    return !is_ignored_dir(name);
+                }
+            }
+            true
+        });
+        for entry in walker.flatten() {
+            let p = entry.path();
+            if !p.is_file() || !is_video_file(p) {
+                continue;
+            }
+            let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+            if is_sample_or_trailer(p, size) {
+                continue;
+            }
+            video_files.push((p.to_path_buf(), size as i64));
+        }
+    }
+
+    if video_files.is_empty() {
+        return Ok(None);
+    }
+
+    let folder_id: Option<i64> = existing_folders
+        .iter()
+        .find(|f| root.starts_with(Path::new(&f.path)))
+        .map(|f| f.id);
+    let parse_root = if root.is_file() {
+        root.parent().unwrap_or(root)
+    } else {
+        root
+    };
+    let now = Utc::now().to_rfc3339();
+    let display_title = if m.title.trim().is_empty() {
+        root.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Untitled")
+            .to_string()
+    } else {
+        m.title.trim().to_string()
+    };
+
+    let conn = db.conn.lock().map_err(|e| e.to_string())?;
+    let existing_by_tmdb: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM media_items WHERE tmdb_id = ?1 AND media_type = ?2 LIMIT 1",
+            params![tmdb_id, m.media_type],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+
+    let existing_by_imdb: Option<i64> = if existing_by_tmdb.is_none() {
+        if let Some(imdb) = m.imdb_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            conn.query_row(
+                "SELECT id FROM media_items WHERE LOWER(imdb_id) = LOWER(?1) AND media_type = ?2 LIMIT 1",
+                params![imdb, m.media_type],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let media_item_id = if let Some(eid) = existing_by_tmdb.or(existing_by_imdb) {
+        eid
+    } else {
+        let genres_json = serde_json::to_string(&m.genres).unwrap_or_else(|_| "[]".to_string());
+        conn.execute(
+            "INSERT INTO media_items (tmdb_id, imdb_id, media_type, title, year, director, genres_json, poster_local_path, rating, runtime, added_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                tmdb_id,
+                m.imdb_id,
+                m.media_type,
+                display_title,
+                m.year,
+                m.director,
+                genres_json,
+                m.poster_local_path,
+                m.rating,
+                m.runtime,
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.last_insert_rowid()
+    };
+
+    for (p, size) in &video_files {
+        let path_str = p.to_string_lossy().to_string();
+        let file_name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("video")
+            .to_string();
+        let parsed = parse_media_path(p, parse_root, &m.media_type);
+        let has_subs = detect_subtitles(p);
+        let duration_secs = get_video_duration_secs(p);
+
+        conn.execute(
+            "INSERT INTO media_files (media_item_id, folder_id, file_path, file_name, file_size, season, episode, resolution, duration_secs, has_subtitles, added_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT(file_path) DO UPDATE SET
+                media_item_id = excluded.media_item_id,
+                folder_id = COALESCE(excluded.folder_id, media_files.folder_id),
+                file_size = excluded.file_size,
+                season = COALESCE(excluded.season, media_files.season),
+                episode = COALESCE(excluded.episode, media_files.episode),
+                resolution = COALESCE(excluded.resolution, media_files.resolution),
+                duration_secs = COALESCE(media_files.duration_secs, excluded.duration_secs),
+                has_subtitles = excluded.has_subtitles",
+            params![
+                media_item_id,
+                folder_id,
+                path_str,
+                file_name,
+                size,
+                if m.media_type == "tv" { parsed.season } else { None },
+                if m.media_type == "tv" { parsed.episode } else { None },
+                parsed.resolution.or_else(|| m.resolution.clone()),
+                duration_secs,
+                if has_subs { 1 } else { 0 },
+                now
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    crate::db::prune_untracked_orphans(&conn)?;
+    Ok(Some(media_item_id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn completed_torrent_indexes_into_linked_tmdb_item_even_with_different_filename() {
+        let dir = std::env::temp_dir().join(format!(
+            "watchflow_torrent_index_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let db = Database::init(dir.join("test.db")).unwrap();
+        // Pre-existing tracked TMDB title with no files yet.
+        let target_id: i64 = {
+            let conn = db.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO media_items (tmdb_id, media_type, title, year, track_status, added_at)
+                 VALUES (99999, 'movie', 'The Further Mis-Adventures of Cliff Booth', 2026, 'planned', '2026-01-01T00:00:00Z')",
+                [],
+            )
+            .unwrap();
+            conn.last_insert_rowid()
+        };
+
+        // Downloaded file with a completely different filename (>5 MB so not treated as sample).
+        let video_path = dir.join("Untitled.Cliff.Booth.Movie.2026.1080p.WEBRip.mp4");
+        {
+            let f = std::fs::File::create(&video_path).unwrap();
+            f.set_len(6 * 1024 * 1024).unwrap();
+        }
+
+        let tm = TorrentMatch {
+            hash: "abc123".to_string(),
+            tmdb_id: Some(99999),
+            imdb_id: None,
+            media_type: "movie".to_string(),
+            title: "The Further Mis-Adventures of Cliff Booth".to_string(),
+            year: Some(2026),
+            director: None,
+            genres: vec![],
+            poster_local_path: None,
+            rating: None,
+            runtime: Some(120),
+            resolution: Some("1080p".to_string()),
+            is_media: true,
+            media_item_id: None,
+            files_checked: true,
+        };
+
+        let linked_id = index_completed_torrent_to_library(
+            &db,
+            video_path.to_str().unwrap(),
+            &tm,
+        )
+        .unwrap();
+
+        assert_eq!(linked_id, Some(target_id));
+        assert!(db.media_item_has_tmdb(target_id, 99999, "movie"));
+
+        let detail = db.get_media_detail(target_id).unwrap();
+        assert_eq!(detail.files.len(), 1);
+        assert_eq!(
+            detail.files[0].file_name,
+            "Untitled.Cliff.Booth.Movie.2026.1080p.WEBRip.mp4"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 fn prune_missing_files(

@@ -106,6 +106,7 @@ export interface DownloadOptionsSectionResult {
     setSavePath: Dispatch<SetStateAction<string>>;
     setSelectedFileIndices: Dispatch<SetStateAction<number[] | null>>;
     setSelectedOption: Dispatch<SetStateAction<UnifiedTorrentOption | null>>;
+    suggestedSubfolder: string | null;
   };
   /** Inputs the parent's title-availability badge derives from. */
   availability: {
@@ -200,7 +201,31 @@ export function useDownloadOptionsSection(
   useEffect(() => {
     setOptionPreview(null);
     setSelectedFileIndices(null);
-    setOptionPreviewLoading(false);
+    if (!selectedOption || selectedOption.direct_url) {
+      setOptionPreviewLoading(false);
+      return;
+    }
+    const source = selectedOption.magnet || selectedOption.torrent_url || "";
+    if (!source) {
+      setOptionPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setOptionPreviewLoading(true);
+    api
+      .previewTorrentMetadata(source, selectedOption.torrent_url ?? null)
+      .then((res) => {
+        if (!cancelled) setOptionPreview(res);
+      })
+      .catch(() => {
+        // Ignore preview errors; AddDownloadDialog falls back to its message.
+      })
+      .finally(() => {
+        if (!cancelled) setOptionPreviewLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedOption]);
 
   // Reset per-title section state when the title changes.
@@ -610,6 +635,13 @@ export function useDownloadOptionsSection(
     torrentSeasons,
   };
 
+  const cleanTitle = title.replace(/[<>:"/\\|?*]+/g, "").trim();
+  const suggestedSubfolder = cleanTitle
+    ? year
+      ? `${cleanTitle} (${year})`
+      : cleanTitle
+    : null;
+
   return {
     tab,
     addDialog: {
@@ -624,6 +656,7 @@ export function useDownloadOptionsSection(
       setSavePath,
       setSelectedFileIndices,
       setSelectedOption,
+      suggestedSubfolder,
     },
     availability: {
       loadingTorrents,

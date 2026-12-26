@@ -6,11 +6,13 @@ import {
   ChevronRight,
   Download,
   FilePlus,
+  FolderOpen,
   Loader2,
   Palette,
   RefreshCw,
   Search,
 } from "lucide-react";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import type { SubtitleChoice, SubtitleTrack } from "@/lib/player/tracks";
 import { SubtitleStyleControls } from "@/components/SubtitleStyleControls";
@@ -29,8 +31,10 @@ interface SubtitleMenuProps {
   onAddFile: () => void;
   /** Runs the SubDL search for the loaded playable; rejects with a message. */
   onSearch: (forceRefresh: boolean) => Promise<SubtitleOption[]>;
-  /** Downloads a result, adds it to mpv and selects it; rejects with a message. */
-  onDownload: (option: SubtitleOption) => Promise<void>;
+  /** Downloads a result, adds it to mpv and selects it; resolves to the saved path. */
+  onDownload: (option: SubtitleOption) => Promise<string>;
+  /** Local video path for checking already-downloaded subtitle files. */
+  videoPath?: string | null;
   /** Why online search is unavailable for this playable, or `null` when it is. */
   searchDisabledReason: string | null;
   /** Current subtitle delay in milliseconds (C4; positive = subtitles shown later). */
@@ -89,6 +93,7 @@ export default function SubtitleMenu({
   onAddFile,
   onSearch,
   onDownload,
+  videoPath,
   searchDisabledReason,
   delayMs,
   onDelayChange,
@@ -106,6 +111,8 @@ export default function SubtitleMenu({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [savedSubPaths, setSavedSubPaths] = useState<Record<string, string>>({});
+  const [downloadedByLang, setDownloadedByLang] = useState<Record<string, string>>({});
   /** Bumped per search so a superseded response is ignored. */
   const searchGenRef = useRef(0);
   const aliveRef = useRef(true);
@@ -116,6 +123,20 @@ export default function SubtitleMenu({
       aliveRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (view !== "search" || !videoPath) return;
+    let cancelled = false;
+    api
+      .listDownloadedSubtitles(videoPath)
+      .then((map) => {
+        if (!cancelled) setDownloadedByLang(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [view, videoPath]);
 
   // Esc in the search / style views goes back to the track list instead of
   // closing the panel (capture phase, so the player's window-level Esc handler
@@ -167,7 +188,14 @@ export default function SubtitleMenu({
       setDownloadingId(option.id);
       setSearchError(null);
       try {
-        await onDownload(option);
+        const savedPath = await onDownload(option);
+        if (aliveRef.current && savedPath) {
+          setSavedSubPaths((prev) => ({ ...prev, [option.id]: savedPath }));
+          setDownloadedByLang((prev) => ({
+            ...prev,
+            [option.language.toLowerCase()]: savedPath,
+          }));
+        }
       } catch (err) {
         if (!aliveRef.current) return;
         setSearchError(errorText(err));
@@ -471,17 +499,32 @@ export default function SubtitleMenu({
               <div className="flex flex-col gap-1">
                 {results.map((sub, idx) => {
                   const downloading = downloadingId === sub.id;
+                  const downloadedPath =
+                    savedSubPaths[sub.id] ??
+                    downloadedByLang[sub.language.toLowerCase()];
+                  const isDownloaded = Boolean(downloadedPath);
                   return (
                     <div
                       key={sub.id}
-                      className="flex items-center gap-3 rounded-lg border border-white/5 bg-white/[0.03] px-3 py-2.5"
+                      className={cn(
+                        "flex items-center gap-3 rounded-lg border px-3 py-2.5",
+                        isDownloaded
+                          ? "border-emerald-500/25 bg-emerald-500/[0.06]"
+                          : "border-white/5 bg-white/[0.03]",
+                      )}
                     >
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-1.5">
                           <span className="truncate text-[13px] font-medium text-zinc-100">
                             {sub.language}
                           </span>
-                          {idx === 0 && (
+                          {isDownloaded && (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-px text-[10px] font-medium text-emerald-300">
+                              <Check className="h-2.5 w-2.5" strokeWidth={2} />
+                              Downloaded
+                            </span>
+                          )}
+                          {idx === 0 && !isDownloaded && (
                             <span className="shrink-0 rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-px text-[10px] font-medium text-emerald-300">
                               Best match
                             </span>
@@ -496,23 +539,38 @@ export default function SubtitleMenu({
                           {sub.release_name}
                         </span>
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleDownload(sub)}
-                        disabled={downloadingId !== null}
-                        aria-label={`Download and play this ${sub.language} subtitle`}
-                        className={cn(
-                          quietButton,
-                          "shrink-0 border border-white/10 bg-white/[0.04] text-zinc-100 hover:border-white/20",
-                        )}
-                      >
-                        {downloading ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
-                        ) : (
-                          <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
-                        )}
-                        {downloading ? "Downloading…" : "Download"}
-                      </button>
+                      {isDownloaded && downloadedPath ? (
+                        <button
+                          type="button"
+                          onClick={() => void api.openInExplorer(downloadedPath)}
+                          aria-label={`Open ${sub.language} subtitle in location`}
+                          className={cn(
+                            quietButton,
+                            "shrink-0 border border-emerald-500/25 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/40 hover:bg-emerald-500/15",
+                          )}
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          Open in location
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleDownload(sub)}
+                          disabled={downloadingId !== null}
+                          aria-label={`Download and play this ${sub.language} subtitle`}
+                          className={cn(
+                            quietButton,
+                            "shrink-0 border border-white/10 bg-white/[0.04] text-zinc-100 hover:border-white/20",
+                          )}
+                        >
+                          {downloading ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                          ) : (
+                            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                          )}
+                          {downloading ? "Downloading…" : "Download"}
+                        </button>
+                      )}
                     </div>
                   );
                 })}

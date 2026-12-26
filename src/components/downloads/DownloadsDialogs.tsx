@@ -1,4 +1,4 @@
-import type { Dispatch, FormEvent, SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   AppWindow,
@@ -13,6 +13,14 @@ import {
   Unlink,
 } from "lucide-react";
 
+import { api } from "@/lib/api";
+import {
+  appendSubfolder,
+  endsWithSubfolder,
+  hasTopLevelFolder,
+  sanitizeSubfolderName,
+  stripSubfolder,
+} from "@/lib/torrentSubfolder";
 import { cn } from "@/lib/utils";
 import type { TorrentItem, WatchedFolder } from "@/types";
 import { Button } from "@/components/ui/button";
@@ -510,6 +518,56 @@ export function SetLocationDialog(props: SetLocationDialogProps) {
     onMoveFilesChange,
   } = props;
 
+  const singleTarget = targets.length === 1 ? targets[0] : null;
+  const rawSub = singleTarget
+    ? singleTarget.year && singleTarget.title
+      ? `${singleTarget.title} (${singleTarget.year})`
+      : singleTarget.title || singleTarget.name
+    : "";
+  const cleanSubfolder = sanitizeSubfolderName(
+    rawSub.replace(/\.(mp4|mkv|avi|mov|m4v|webm)$/i, ""),
+  );
+  const [filePaths, setFilePaths] = useState<string[] | null>(null);
+  const userToggledSubfolderRef = useRef(false);
+
+  useEffect(() => {
+    userToggledSubfolderRef.current = false;
+    setFilePaths(null);
+    if (!singleTarget || singleTarget.hash.startsWith("direct-")) return;
+    let cancelled = false;
+    api
+      .qbtTorrentFiles(singleTarget.hash)
+      .then((list) => {
+        if (!cancelled) setFilePaths(list.map((f) => f.name));
+      })
+      .catch(() => {
+        if (!cancelled && singleTarget.content_path) {
+          const isSingleFile = /\.(mp4|mkv|avi|mov|m4v|webm|ts|wmv)$/i.test(
+            singleTarget.content_path,
+          );
+          if (isSingleFile) {
+            const name = singleTarget.content_path.split(/[\\/]/).pop() || "";
+            if (name) setFilePaths([name]);
+          }
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [singleTarget?.hash]);
+
+  const torrentHasOwnFolder = filePaths ? hasTopLevelFolder(filePaths) : false;
+  const hasSubfolder = Boolean(cleanSubfolder) && endsWithSubfolder(input, cleanSubfolder);
+
+  useEffect(() => {
+    if (!singleTarget || !cleanSubfolder || !input.trim()) return;
+    if (userToggledSubfolderRef.current) return;
+    if (!filePaths || filePaths.length === 0) return;
+    if (!torrentHasOwnFolder && !endsWithSubfolder(input, cleanSubfolder)) {
+      onInputChange(appendSubfolder(input, cleanSubfolder));
+    }
+  }, [singleTarget, filePaths, torrentHasOwnFolder, cleanSubfolder, input, onInputChange]);
+
   return (
     <>
       <Dialog
@@ -557,6 +615,34 @@ export function SetLocationDialog(props: SetLocationDialogProps) {
                   Browse…
                 </Button>
               </div>
+              {cleanSubfolder && (
+                <label className="mt-1.5 flex items-start gap-2 text-[11px] text-[hsl(var(--muted-foreground))] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={hasSubfolder}
+                    onChange={(e) => {
+                      userToggledSubfolderRef.current = true;
+                      if (e.target.checked) {
+                        onInputChange(appendSubfolder(input, cleanSubfolder));
+                      } else {
+                        onInputChange(stripSubfolder(input, cleanSubfolder));
+                      }
+                    }}
+                    className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-emerald-500"
+                  />
+                  <span className="min-w-0 break-words">
+                    Create subfolder{" "}
+                    <span className="font-medium text-[hsl(var(--foreground))]">
+                      {cleanSubfolder}
+                    </span>
+                    {filePaths && filePaths.length > 0 && !torrentHasOwnFolder && (
+                      <span className="ml-1 text-emerald-400/90">
+                        (no folder in torrent)
+                      </span>
+                    )}
+                  </span>
+                </label>
+              )}
             </div>
             <label className="flex items-center gap-2 text-xs text-[hsl(var(--foreground))] cursor-pointer select-none">
               <input

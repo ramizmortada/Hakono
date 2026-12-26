@@ -606,6 +606,18 @@ impl Database {
         .map_err(|e| e.to_string())
     }
 
+    pub fn media_item_has_tmdb(&self, media_id: i64, tmdb_id: i64, media_type: &str) -> bool {
+        let Ok(conn) = self.conn.lock() else {
+            return false;
+        };
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM media_items WHERE id = ?1 AND tmdb_id = ?2 AND media_type = ?3)",
+            params![media_id, tmdb_id, media_type],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+    }
+
     pub fn list_media(&self, query: &MediaQuery) -> Result<Vec<MediaItem>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn

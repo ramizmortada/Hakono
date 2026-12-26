@@ -53,6 +53,7 @@ export interface DetailDialogsProps {
   setSavePath: Dispatch<SetStateAction<string>>;
   setSelectedFileIndices: Dispatch<SetStateAction<number[] | null>>;
   setSelectedOption: Dispatch<SetStateAction<UnifiedTorrentOption | null>>;
+  suggestedSubfolder?: string | null;
   title: string;
 }
 
@@ -87,6 +88,7 @@ export function DetailDialogs({
   setSavePath,
   setSelectedFileIndices,
   setSelectedOption,
+  suggestedSubfolder,
   title,
 }: DetailDialogsProps) {
   const queryClient = useQueryClient();
@@ -283,6 +285,7 @@ export function DetailDialogs({
         savePath={savePath}
         onSavePathChange={setSavePath}
         onBrowseFolder={handleBrowseFolder}
+        suggestedSubfolder={suggestedSubfolder}
         error={addError}
         onStartDownload={() => handleAddTorrent(false)}
         onAddPaused={() => handleAddTorrent(true)}

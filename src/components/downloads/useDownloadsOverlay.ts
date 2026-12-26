@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
@@ -39,7 +38,7 @@ export interface UseDownloadsOverlayOptions {
   refetchTorrents: () => Promise<unknown>;
   queryClient: QueryClient;
   setActionError: (error: string | null) => void;
-  setToast: Dispatch<SetStateAction<ToastContent | null>>;
+  setToast: (toast: ToastContent) => void;
   streamSession: ActiveStreamSession | null;
   clearStream: () => void;
   fixTargetOpen: boolean;

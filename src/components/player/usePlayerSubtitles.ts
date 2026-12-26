@@ -35,7 +35,8 @@ export interface PlayerSubtitlesParams {
 export interface PlayerSubtitlesResult {
   handlePickSubtitleFile: () => Promise<void>;
   handleSearchSubtitles: (forceRefresh: boolean) => Promise<SubtitleOption[]>;
-  handleDownloadSubtitle: (option: SubtitleOption) => Promise<void>;
+  handleDownloadSubtitle: (option: SubtitleOption) => Promise<string>;
+  subtitleSearchFile: string | null;
   searchDisabledReason: string | null;
 }
 
@@ -154,7 +155,7 @@ export function usePlayerSubtitles(
   );
 
   const handleDownloadSubtitle = useCallback(
-    async (option: SubtitleOption): Promise<void> => {
+    async (option: SubtitleOption): Promise<string> => {
       const playback = snapRef.current?.playback ?? null;
       if (!subtitleSearchFile && playback?.mediaItemId == null && playback?.tmdbId == null) {
         throw new Error("Subtitle search is not available for this stream.");
@@ -171,6 +172,7 @@ export function usePlayerSubtitles(
       const added = await addSubtitleFile(saved, true);
       showNotice(added ? `Subtitles: ${fileName(saved)}` : "Could not add the subtitle file");
       void emit("player://library-changed").catch(() => {});
+      return saved;
     },
     [addSubtitleFile, subtitleSearchFile, showNotice],
   );
@@ -265,6 +267,7 @@ export function usePlayerSubtitles(
     handlePickSubtitleFile,
     handleSearchSubtitles,
     handleDownloadSubtitle,
+    subtitleSearchFile,
     searchDisabledReason,
   };
 }

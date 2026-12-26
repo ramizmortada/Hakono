@@ -119,7 +119,7 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
   }
 
   const [actionError, setActionError] = useState<string | null>(null);
-  const { toast, showToast, setToast, dismissToast } = useToast(3500);
+  const { toast, showToast, dismissToast } = useToast(3500);
   const [startingStreamHash, setStartingStreamHash] = useState<string | null>(null);
   const [togglingTorrents, setTogglingTorrents] = useState<
     Record<string, "pausing" | "resuming">
@@ -327,7 +327,7 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
     refetchTorrents,
     queryClient,
     setActionError,
-    setToast,
+    setToast: showToast,
     streamSession,
     clearStream,
     fixTargetOpen: !!fixTarget,
@@ -528,7 +528,7 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
         .map((t) => t.content_path || t.save_path)
         .filter((p): p is string => Boolean(p));
       await api.qbtResumeTorrents(hashes, paths.length > 0 ? paths : undefined);
-      setToast(`Resumed ${targets.length} ${targets.length === 1 ? "download" : "downloads"}`);
+      showToast(`Resumed ${targets.length} ${targets.length === 1 ? "download" : "downloads"}`);
       setTimeout(() => {
         void refetchTorrents();
       }, 600);
@@ -546,7 +546,7 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
     setActionError(null);
     try {
       await api.qbtPauseTorrents(targets.map((t) => t.hash));
-      setToast(`Paused ${targets.length} ${targets.length === 1 ? "download" : "downloads"}`);
+      showToast(`Paused ${targets.length} ${targets.length === 1 ? "download" : "downloads"}`);
       setTimeout(() => {
         void refetchTorrents();
       }, 600);
@@ -1046,7 +1046,7 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
           openTorrentTitlePage={openTorrentTitlePage}
           overlayActions={{ removeTargets, relocateTargets }}
           setCtxMenu={setCtxMenu}
-          setToast={setToast}
+          setToast={showToast}
           streamSession={streamSession}
           streamStatus={streamStatus}
           toggleSelectHash={toggleSelectHash}

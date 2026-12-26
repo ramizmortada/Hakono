@@ -579,6 +579,15 @@ export const api = {
       mediaType: meta?.mediaType ?? null,
       onlyFiles: meta?.onlyFiles ?? null,
     }),
+  qbtTorrentFiles: (hash: string) =>
+    invoke<{ name: string; size: number; progress: number }[]>("qbt_torrent_files", {
+      hash,
+    }),
+  previewTorrentMetadata: (source: string, torrentUrl?: string | null) =>
+    invoke<import("@/types").TorrentMetadataPreview>("preview_torrent_metadata", {
+      source,
+      torrentUrl: torrentUrl ?? null,
+    }),
   qbtFixMatch: (hash: string, tmdbId: number, mediaType: string) =>
     invoke<void>("qbt_fix_match", { hash, tmdbId, mediaType }),
   qbtClearMatch: (hash: string) =>

@@ -42,7 +42,7 @@ pub struct RawTorrent {
     pub category: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct TorrentFileEntry {
     pub name: String,
     pub size: u64,
