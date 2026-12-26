@@ -1,7 +1,8 @@
 !macro NSIS_HOOK_PREINSTALL
-  ; Give an auto-updating Watchflow instance a moment to exit, then ensure it and any lingering mpv sidecar are terminated before Tauri's KillProc check
+  ; Give an auto-updating Watchflow instance a moment to exit, then ensure it and any lingering mpv sidecar are terminated before Tauri's KillProc check.
+  ; Do NOT pass /T here: the updater installer was spawned by Watchflow.exe, so /T would kill the installer itself if Watchflow.exe is still exiting.
   Sleep 500
-  nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe" /T'
+  nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
   nsExec::Exec 'taskkill /F /IM "mpv.exe"'
   Sleep 300
 
