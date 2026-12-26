@@ -349,6 +349,7 @@ pub(crate) fn player_set_mini(
         }
         if saved.fullscreen {
             let _ = window.set_fullscreen(true);
+            let _ = window.set_always_on_top(true);
         } else if saved.maximized {
             let _ = window.maximize();
         }
@@ -400,6 +401,7 @@ pub(crate) async fn player_open_window(app: tauri::AppHandle, title: Option<Stri
     // D4: reopen in fullscreen when that is how the player was last used.
     if player::saved_player_prefs(&app).fullscreen {
         let _ = window.set_fullscreen(true);
+        let _ = window.set_always_on_top(true);
     }
     let _ = window.show();
     let _ = window.set_focus();

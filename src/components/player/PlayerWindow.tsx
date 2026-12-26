@@ -1816,6 +1816,7 @@ export default function PlayerWindow() {
     try {
       const next = !(await appWindow.isFullscreen());
       await appWindow.setFullscreen(next);
+      await appWindow.setAlwaysOnTop(next);
       setIsFullscreen(next);
       // Round 5: the OSD reflects what just happened (entering vs leaving).
       // Entering fullscreen uses the fullscreen-chrome safe offset when no
@@ -1840,6 +1841,7 @@ export default function PlayerWindow() {
       const maximized = await appWindow.isMaximized();
       if (fullscreen) {
         await appWindow.setFullscreen(false);
+        await appWindow.setAlwaysOnTop(false);
         setIsFullscreen(false);
         savePrefs({ fullscreen: false }, true);
         if (maximized) {
