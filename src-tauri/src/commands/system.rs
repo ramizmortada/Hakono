@@ -182,4 +182,7 @@ pub(crate) fn open_default_apps_settings() -> Result<(), String> {
 #[tauri::command]
 pub(crate) fn prepare_for_update(state: tauri::State<'_, AppState>, quitting: bool) {
     state.is_quitting.store(quitting, Ordering::SeqCst);
+    if quitting {
+        crate::player::shutdown_session();
+    }
 }
