@@ -5,10 +5,16 @@ use std::collections::BTreeMap;
 /// `PLAYER_ACTIONS` in `src/lib/player/shortcuts.ts`.
 pub const PLAYER_SHORTCUT_ACTIONS: &[&str] = &[
     "play-pause",
-    "seek-back-5",
-    "seek-forward-5",
+    "seek-back-1",
+    "seek-forward-1",
     "seek-back-10",
     "seek-forward-10",
+    "seek-back-30",
+    "seek-forward-30",
+    "seek-back-60",
+    "seek-forward-60",
+    "frame-step-back",
+    "frame-step-forward",
     "volume-up",
     "volume-down",
     "toggle-mute",
@@ -19,6 +25,9 @@ pub const PLAYER_SHORTCUT_ACTIONS: &[&str] = &[
     "next-episode",
     "prev-episode",
     "stop",
+    "take-screenshot",
+    "set-clip-start",
+    "set-clip-end",
 ];
 
 /// Actions a mouse / wheel gesture can be bound to (E1). Kept in sync with
@@ -39,8 +48,8 @@ pub const PLAYER_MOUSE_ACTIONS: &[&str] = &[
     "show-shortcuts",
     "next-episode",
     "prev-episode",
-    "seek-back-5",
-    "seek-forward-5",
+    "seek-back-1",
+    "seek-forward-1",
     "seek-back-10",
     "seek-forward-10",
 ];

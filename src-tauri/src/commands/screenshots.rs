@@ -40,21 +40,21 @@ fn screenshot_folder_name(title: &str) -> String {
     }
 }
 
-/// First free path for `<stem> - <stamp>.png` (then ` (2)`, ` (3)`, ...) so
+/// First free path for `<stem> - <stamp>.jpg` (then ` (2)`, ` (3)`, ...) so
 /// rapid captures never overwrite an earlier screenshot (D6).
 fn next_screenshot_path(dir: &Path, stem: &str, stamp: &str) -> PathBuf {
     let base = format!("{} - {}", stem, stamp);
-    let first = dir.join(format!("{}.png", base));
+    let first = dir.join(format!("{}.jpg", base));
     if !first.exists() {
         return first;
     }
     for n in 2..=9999u32 {
-        let candidate = dir.join(format!("{} ({}).png", base, n));
+        let candidate = dir.join(format!("{} ({}).jpg", base, n));
         if !candidate.exists() {
             return candidate;
         }
     }
-    dir.join(format!("{}.png", base))
+    dir.join(format!("{}.jpg", base))
 }
 
 /// Base folder where the built-in player saves screenshots (D6): the chosen
@@ -327,6 +327,16 @@ pub(crate) async fn player_take_screenshot(
     let target = next_screenshot_path(&target_dir, &stem, &stamp);
     let target_string = target.to_string_lossy().to_string();
 
+    let _ = player::send_session_command(serde_json::json!([
+        "set_property",
+        "screenshot-format",
+        "jpg"
+    ]));
+    let _ = player::send_session_command(serde_json::json!([
+        "set_property",
+        "screenshot-jpeg-quality",
+        92
+    ]));
     player::send_session_command(serde_json::json!([
         "screenshot-to-file",
         target_string.as_str(),
@@ -443,19 +453,19 @@ mod screenshot_path_tests {
         let first = next_screenshot_path(&dir, "Movie", "2026-01-01_10-00-00");
         assert_eq!(
             first.file_name().unwrap().to_string_lossy(),
-            "Movie - 2026-01-01_10-00-00.png"
+            "Movie - 2026-01-01_10-00-00.jpg"
         );
         std::fs::write(&first, b"x").unwrap();
         let second = next_screenshot_path(&dir, "Movie", "2026-01-01_10-00-00");
         assert_eq!(
             second.file_name().unwrap().to_string_lossy(),
-            "Movie - 2026-01-01_10-00-00 (2).png"
+            "Movie - 2026-01-01_10-00-00 (2).jpg"
         );
         std::fs::write(&second, b"x").unwrap();
         let third = next_screenshot_path(&dir, "Movie", "2026-01-01_10-00-00");
         assert_eq!(
             third.file_name().unwrap().to_string_lossy(),
-            "Movie - 2026-01-01_10-00-00 (3).png"
+            "Movie - 2026-01-01_10-00-00 (3).jpg"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

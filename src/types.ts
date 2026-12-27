@@ -1056,6 +1056,17 @@ export interface SubtitleSyncResult {
   canRevert: boolean;
 }
 
+export interface ClipExportProgress {
+  percent: number;
+  detail: string;
+}
+
+export interface ClipExportResult {
+  outputPath: string;
+  durationMs: number;
+  withSubtitles: boolean;
+}
+
 export interface TmdbPersonProfile {
   id: number;
   person_id?: number | null;

@@ -433,8 +433,8 @@ fn player_shortcut_settings_round_trip_and_sanitize() {
         let mut dirty = defaults.clone();
         dirty.player_shortcuts.insert("not-an-action".into(), "KeyZ".into());
         dirty.player_shortcuts.insert("play-pause".into(), "   ".into());
-        dirty.player_shortcuts.insert("seek-back-5".into(), "  Alt+ArrowLeft\u{0007} ".into());
-        dirty.player_shortcuts.insert("seek-forward-5".into(), "ALT+ArrowLeft".into());
+        dirty.player_shortcuts.insert("seek-back-1".into(), "  Alt+ArrowLeft\u{0007} ".into());
+        dirty.player_shortcuts.insert("seek-forward-1".into(), "ALT+ArrowLeft".into());
         dirty.player_shortcuts.insert("toggle-mute".into(), "Key".repeat(80));
         dirty.player_shortcuts.insert("stop".into(), "End".into());
         db.save_settings(&dirty).unwrap();
@@ -443,11 +443,11 @@ fn player_shortcut_settings_round_trip_and_sanitize() {
         assert!(!clean.player_shortcuts.contains_key("not-an-action"));
         assert!(!clean.player_shortcuts.contains_key("play-pause"));
         assert_eq!(
-            clean.player_shortcuts.get("seek-back-5").map(String::as_str),
+            clean.player_shortcuts.get("seek-back-1").map(String::as_str),
             Some("Alt+ArrowLeft")
         );
-        // "ALT+ArrowLeft" collides with seek-back-5 (case-insensitive) and is dropped.
-        assert!(!clean.player_shortcuts.contains_key("seek-forward-5"));
+        // "ALT+ArrowLeft" collides with seek-back-1 (case-insensitive) and is dropped.
+        assert!(!clean.player_shortcuts.contains_key("seek-forward-1"));
         // Over-long bindings are capped, never rejected outright.
         assert_eq!(
             clean.player_shortcuts.get("toggle-mute").map(String::len),

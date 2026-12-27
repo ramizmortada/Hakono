@@ -35,13 +35,13 @@ function eq(actual, expected, label) {
 }
 
 // Defaults: one binding per action, unique, all valid, ids match the Rust list.
-eq(PLAYER_ACTIONS.length, 15, "action count");
+eq(PLAYER_ACTIONS.length, 24, "action count");
 eq(
   PLAYER_ACTIONS.map((a) => a.id),
   [
     "play-pause",
-    "seek-back-5",
-    "seek-forward-5",
+    "seek-back-1",
+    "seek-forward-1",
     "seek-back-10",
     "seek-forward-10",
     "volume-up",
@@ -54,15 +54,24 @@ eq(
     "next-episode",
     "prev-episode",
     "stop",
+    "take-screenshot",
+    "set-clip-start",
+    "set-clip-end",
+    "seek-back-30",
+    "seek-forward-30",
+    "seek-back-60",
+    "seek-forward-60",
+    "frame-step-back",
+    "frame-step-forward",
   ],
   "action ids",
 );
 const defaults = resolveKeymap();
 eq(defaults["play-pause"], "Space", "default play-pause");
-eq(defaults["seek-back-5"], "ArrowLeft", "default back 5");
-eq(defaults["seek-forward-5"], "ArrowRight", "default forward 5");
-eq(defaults["seek-back-10"], "KeyJ", "default back 10");
-eq(defaults["seek-forward-10"], "KeyL", "default forward 10");
+eq(defaults["seek-back-1"], "KeyJ", "default back 1");
+eq(defaults["seek-forward-1"], "KeyL", "default forward 1");
+eq(defaults["seek-back-10"], "ArrowLeft", "default back 10");
+eq(defaults["seek-forward-10"], "ArrowRight", "default forward 10");
 eq(defaults["volume-up"], "ArrowUp", "default volume up");
 eq(defaults["volume-down"], "ArrowDown", "default volume down");
 eq(defaults["toggle-mute"], "KeyM", "default mute");
@@ -77,10 +86,10 @@ eq(new Set(Object.values(defaults)).size, PLAYER_ACTIONS.length, "defaults uniqu
 
 // Event → action (physical code, plain keys).
 eq(actionForEvent({ code: "Space" }, defaults), "play-pause", "Space → play-pause");
-eq(actionForEvent({ code: "ArrowLeft" }, defaults), "seek-back-5", "← → back 5");
-eq(actionForEvent({ code: "ArrowRight" }, defaults), "seek-forward-5", "→ → forward 5");
-eq(actionForEvent({ code: "KeyJ" }, defaults), "seek-back-10", "J → back 10");
-eq(actionForEvent({ code: "KeyL" }, defaults), "seek-forward-10", "L → forward 10");
+eq(actionForEvent({ code: "ArrowLeft" }, defaults), "seek-back-10", "← → back 10");
+eq(actionForEvent({ code: "ArrowRight" }, defaults), "seek-forward-10", "→ → forward 10");
+eq(actionForEvent({ code: "KeyJ" }, defaults), "seek-back-1", "J → back 1");
+eq(actionForEvent({ code: "KeyL" }, defaults), "seek-forward-1", "L → forward 1");
 eq(actionForEvent({ code: "ArrowUp" }, defaults), "volume-up", "↑ → volume up");
 eq(actionForEvent({ code: "ArrowDown" }, defaults), "volume-down", "↓ → volume down");
 eq(actionForEvent({ code: "KeyM" }, defaults), "toggle-mute", "M → mute");
@@ -97,7 +106,7 @@ eq(actionForEvent({ code: "Slash", shiftKey: true }, defaults), null, "Shift+/ n
 
 // Unbound keys and modified presses of plain defaults do nothing.
 eq(actionForEvent({ code: "KeyZ" }, defaults), null, "unbound key");
-eq(actionForEvent({ code: "ArrowLeft", shiftKey: true }, defaults), null, "Shift+← unbound");
+eq(actionForEvent({ code: "ArrowLeft", altKey: true }, defaults), null, "Alt+← unbound");
 eq(actionForEvent({ code: "KeyC", ctrlKey: true }, defaults), null, "Ctrl+C unbound");
 eq(actionForEvent({ code: "KeyC", altKey: true }, defaults), null, "Alt+C unbound");
 eq(actionForEvent({ code: "KeyC", metaKey: true }, defaults), null, "Meta+C unbound");
@@ -168,7 +177,7 @@ eq(dup["play-pause"], "KeyK", "first duplicate override kept");
 eq(dup["toggle-mute"], "KeyM", "second duplicate override dropped, default kept");
 eq(actionForBinding("KeyK", dup, "play-pause"), null, "exclude action when checking conflicts");
 eq(actionForBinding("KeyK", dup), "play-pause", "conflict lookup finds the owner");
-eq(actionForBinding("Shift+ArrowLeft", defaults), null, "unbound lookup");
+eq(actionForBinding("Alt+ArrowLeft", defaults), null, "unbound lookup");
 
 // Typing guard.
 eq(isTypingTarget({ tagName: "INPUT" }), true, "typing: input");
@@ -206,8 +215,8 @@ eq(
     "show-shortcuts",
     "next-episode",
     "prev-episode",
-    "seek-back-5",
-    "seek-forward-5",
+    "seek-back-1",
+    "seek-forward-1",
     "seek-back-10",
     "seek-forward-10",
     "nothing",

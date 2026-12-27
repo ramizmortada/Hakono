@@ -17,6 +17,9 @@ interface SeekBarProps {
   bufferedMs: number;
   /** Chapter start times (ms) drawn as ticks on the track (D3). */
   chapters?: readonly Chapter[];
+  /** Optional clip range highlight (ms). */
+  clipStartMs?: number | null;
+  clipEndMs?: number | null;
   disabled?: boolean;
   /** Reports a seek to `ms` when the pointer is released. */
   onSeek: (ms: number) => void;
@@ -39,6 +42,8 @@ export default function SeekBar({
   durationMs,
   bufferedMs,
   chapters = [],
+  clipStartMs = null,
+  clipEndMs = null,
   disabled = false,
   onSeek,
   onDraggingChange,
@@ -152,6 +157,33 @@ export default function SeekBar({
           className="absolute inset-y-0 left-0 rounded-full bg-white"
           style={{ width: `${playedPct}%` }}
         />
+        {durationMs > 0 &&
+          clipStartMs != null &&
+          clipEndMs != null &&
+          clipEndMs > clipStartMs && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 rounded-full bg-emerald-400/80"
+              style={{
+                left: `${clamp01(clipStartMs / durationMs) * 100}%`,
+                width: `${clamp01((clipEndMs - clipStartMs) / durationMs) * 100}%`,
+              }}
+            />
+          )}
+        {durationMs > 0 && clipStartMs != null && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 h-3 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+            style={{ left: `${clamp01(clipStartMs / durationMs) * 100}%` }}
+          />
+        )}
+        {durationMs > 0 && clipEndMs != null && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute top-1/2 h-3 w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400 shadow-[0_0_0_1px_rgba(0,0,0,0.6)]"
+            style={{ left: `${clamp01(clipEndMs / durationMs) * 100}%` }}
+          />
+        )}
         {/* Chapter ticks: short marks over the fills, visible on both the
             played (white) and unplayed (dim) parts of the track. */}
         {durationMs > 0 &&

@@ -38,6 +38,10 @@ jobs:
         shell: pwsh
         run: npm run player:fetch-mpv
 
+      - name: Fetch bundled ffmpeg
+        shell: pwsh
+        run: npm run player:fetch-ffmpeg
+
       - name: Build HD Thumbnail Provider DLL
         run: cargo build --manifest-path src-tauri/Cargo.toml -p watchflow_thumb --release
 

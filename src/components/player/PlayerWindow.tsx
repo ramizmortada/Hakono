@@ -6,7 +6,8 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import type { ClipExportProgress } from "@/types";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "@/lib/api";
@@ -39,6 +40,7 @@ import { PlaybackTracker } from "@/lib/player/progress";
 import {
   PLAYER_ACTIONS,
   actionForEvent,
+  bindingLabel,
   isTypingTarget,
   resolveKeymap,
   type ShortcutOverrides,
@@ -1482,6 +1484,235 @@ export default function PlayerWindow() {
     [persistSubtitleStyle, runCommandQuiet],
   );
 
+  const [clipStartMs, setClipStartMs] = useState<number | null>(null);
+  const [clipEndMs, setClipEndMs] = useState<number | null>(null);
+  const [clipLoop, setClipLoop] = useState(false);
+  const [clipWithSubtitles, setClipWithSubtitles] = useState(true);
+  const [clipExportBusy, setClipExportBusy] = useState(false);
+  const [clipExportProgress, setClipExportProgress] = useState<ClipExportProgress | null>(null);
+  const clipPreviewActiveRef = useRef(false);
+
+  const applyAbLoop = useCallback(
+    async (startMs: number | null, endMs: number | null, enabled: boolean, seekToStart = false) => {
+      if (!enabled || startMs == null || endMs == null || endMs <= startMs) {
+        try {
+          await playerApi.command(playerCommands.setAbLoopA("no"));
+          await playerApi.command(playerCommands.setAbLoopB("no"));
+        } catch {
+          // Ignore if mpv is not ready
+        }
+        return;
+      }
+      try {
+        await playerApi.command(playerCommands.setAbLoopA(startMs / 1000));
+        await playerApi.command(playerCommands.setAbLoopB(endMs / 1000));
+        if (seekToStart) {
+          await playerApi.command(playerCommands.seekTo(startMs / 1000));
+        }
+      } catch {
+        // Ignore if mpv is not ready
+      }
+    },
+    [],
+  );
+
+  const activeClipSubtitle = useMemo(() => {
+    if (!snap || snap.sid == null) return null;
+    const track = snap.trackList.find((t) => t.type === "sub" && t.id === snap.sid);
+    if (!track) return null;
+    if (track.external && typeof track["external-filename"] === "string") {
+      return { kind: "external" as const, path: track["external-filename"] };
+    }
+    const embeddedSubs = snap.trackList.filter((t) => t.type === "sub" && !t.external);
+    const TEXT_CODECS = new Set(["subrip", "srt", "ass", "ssa", "webvtt", "mov_text", "text"]);
+    if (track.codec && TEXT_CODECS.has(track.codec.toLowerCase())) {
+      const idx = embeddedSubs.findIndex((t) => t.id === track.id);
+      if (idx >= 0) return { kind: "embedded" as const, index: idx };
+    }
+    return null;
+  }, [snap]);
+
+  const handleSetClipStart = useCallback(() => {
+    const pos = snapRef.current?.positionMs;
+    if (typeof pos === "number") {
+      const next = Math.round(pos);
+      setClipStartMs(next);
+      if (clipLoop) void applyAbLoop(next, clipEndMs, true);
+    }
+  }, [clipLoop, clipEndMs, applyAbLoop]);
+
+  const handleSetClipEnd = useCallback(() => {
+    const pos = snapRef.current?.positionMs;
+    if (typeof pos === "number") {
+      const next = Math.round(pos);
+      setClipEndMs(next);
+      if (clipLoop) void applyAbLoop(clipStartMs, next, true);
+    }
+  }, [clipLoop, clipStartMs, applyAbLoop]);
+
+  const handleNudgeClipStart = useCallback(
+    (deltaMs: number) => {
+      setClipStartMs((prev) => {
+        if (prev == null) return null;
+        const maxMs = snapRef.current?.durationMs ?? Number.MAX_SAFE_INTEGER;
+        const next = Math.max(0, Math.min(maxMs, prev + deltaMs));
+        if (clipLoop) void applyAbLoop(next, clipEndMs, true);
+        return next;
+      });
+    },
+    [clipLoop, clipEndMs, applyAbLoop],
+  );
+
+  const handleNudgeClipEnd = useCallback(
+    (deltaMs: number) => {
+      setClipEndMs((prev) => {
+        if (prev == null) return null;
+        const maxMs = snapRef.current?.durationMs ?? Number.MAX_SAFE_INTEGER;
+        const next = Math.max(0, Math.min(maxMs, prev + deltaMs));
+        if (clipLoop) void applyAbLoop(clipStartMs, next, true);
+        return next;
+      });
+    },
+    [clipLoop, clipStartMs, applyAbLoop],
+  );
+
+  const handleJumpToClipPoint = useCallback((ms: number) => {
+    void playerApi.command(playerCommands.seekTo(ms / 1000));
+  }, []);
+
+  const handleClearClipRange = useCallback(() => {
+    setClipStartMs(null);
+    setClipEndMs(null);
+    setClipLoop(false);
+    void applyAbLoop(null, null, false);
+  }, [applyAbLoop]);
+
+  const handleClipLoopChange = useCallback(
+    (next: boolean) => {
+      setClipLoop(next);
+      void applyAbLoop(clipStartMs, clipEndMs, next, next);
+    },
+    [clipStartMs, clipEndMs, applyAbLoop],
+  );
+
+  const clipPreviewPlaying =
+    !!snap &&
+    !snap.paused &&
+    clipStartMs != null &&
+    clipEndMs != null &&
+    clipEndMs > clipStartMs &&
+    snap.positionMs >= clipStartMs - 150 &&
+    snap.positionMs < clipEndMs;
+
+  const handleClipPlayPause = useCallback(() => {
+    const current = snapRef.current;
+    if (!current || clipStartMs == null || clipEndMs == null || clipEndMs <= clipStartMs) {
+      return;
+    }
+    const pos = current.positionMs;
+    const inRange = pos >= clipStartMs - 150 && pos < clipEndMs;
+    if (!current.paused && inRange) {
+      clipPreviewActiveRef.current = false;
+      void playerApi.command(playerCommands.setPaused(true));
+      return;
+    }
+    clipPreviewActiveRef.current = true;
+    void (async () => {
+      if (!inRange) {
+        await playerApi.command(playerCommands.seekTo(clipStartMs / 1000));
+      }
+      await playerApi.command(playerCommands.setPaused(false));
+    })();
+  }, [clipStartMs, clipEndMs]);
+
+  const handleClipStop = useCallback(() => {
+    clipPreviewActiveRef.current = false;
+    void (async () => {
+      await playerApi.command(playerCommands.setPaused(true));
+      if (clipStartMs != null) {
+        await playerApi.command(playerCommands.seekTo(clipStartMs / 1000));
+      }
+    })();
+  }, [clipStartMs]);
+
+  useEffect(() => {
+    if (!clipPreviewActiveRef.current || clipLoop || !snap || snap.paused || clipEndMs == null) {
+      return;
+    }
+    if (snap.positionMs >= clipEndMs) {
+      clipPreviewActiveRef.current = false;
+      void playerApi.command(playerCommands.setPaused(true));
+    }
+  }, [snap, clipLoop, clipEndMs]);
+
+  const handleExportClip = useCallback(async () => {
+    const current = snapRef.current;
+    const videoPath = current?.playback?.filePath ?? current?.path ?? currentPath;
+    if (!videoPath || clipStartMs == null || clipEndMs == null || clipEndMs <= clipStartMs || clipExportBusy) {
+      return;
+    }
+    const baseTitle = (current?.title ?? "clip").replace(/[<>:"/\\|?*]+/g, "_").trim() || "clip";
+    const defaultName = `${baseTitle}_clip.mp4`;
+    const outputPath = await saveDialog({
+      title: "Export video clip",
+      defaultPath: defaultName,
+      filters: [{ name: "MP4 Video", extensions: ["mp4"] }],
+    });
+    if (!outputPath) return;
+
+    const audioTracks = current?.trackList.filter((t) => t.type === "audio") ?? [];
+    const audioIdx =
+      current?.aid != null ? audioTracks.findIndex((t) => t.id === current.aid) : -1;
+
+    setClipExportBusy(true);
+    setClipExportProgress({ percent: 0, detail: "Preparing…" });
+    let unlisten: UnlistenFn | null = null;
+    try {
+      unlisten = await listen<ClipExportProgress>("clip-export-progress", (event) => {
+        if (event.payload) setClipExportProgress(event.payload);
+      });
+      await api.exportClip({
+        videoPath,
+        outputPath,
+        startMs: clipStartMs,
+        endMs: clipEndMs,
+        audioStreamIndex: audioIdx >= 0 ? audioIdx : null,
+        includeSubtitles: clipWithSubtitles && activeClipSubtitle != null,
+        subtitlePath:
+          activeClipSubtitle?.kind === "external" ? activeClipSubtitle.path : null,
+        embeddedSubIndex:
+          activeClipSubtitle?.kind === "embedded" ? activeClipSubtitle.index : null,
+        subtitleDelayMs: subDelayMs,
+      });
+      showNotice("Clip exported");
+    } catch (err) {
+      const msg = errorText(err);
+      if (!msg.toLowerCase().includes("cancelled")) {
+        showToast(`Clip export failed: ${msg}`);
+      } else {
+        showNotice("Clip export cancelled");
+      }
+    } finally {
+      if (unlisten) unlisten();
+      setClipExportBusy(false);
+      setClipExportProgress(null);
+    }
+  }, [
+    currentPath,
+    clipStartMs,
+    clipEndMs,
+    clipExportBusy,
+    clipWithSubtitles,
+    activeClipSubtitle,
+    subDelayMs,
+    showNotice,
+    showToast,
+  ]);
+
+  const handleCancelClipExport = useCallback(() => {
+    void api.cancelClipExport();
+  }, []);
+
   const handleStyleReset = useCallback(
     () => handleStyleChange(SUBTITLE_STYLE_DEFAULTS),
     [handleStyleChange],
@@ -2100,6 +2331,8 @@ export default function PlayerWindow() {
       notice,
       loadingFile,
       panel,
+      clipStartMs,
+      clipEndMs,
       hasPlaylist,
       showStartOver,
       streamStatus,
@@ -2177,11 +2410,11 @@ export default function PlayerWindow() {
       case "play-pause":
         handleTogglePlay();
         break;
-      case "seek-back-5":
-        handleSeekBy(-5);
+      case "seek-back-1":
+        handleSeekBy(-1);
         break;
-      case "seek-forward-5":
-        handleSeekBy(5);
+      case "seek-forward-1":
+        handleSeekBy(1);
         break;
       case "seek-back-10":
         handleSeekBy(-10);
@@ -2213,6 +2446,64 @@ export default function PlayerWindow() {
         // Panels are unavailable in the mini player (D4).
         if (miniRef.current) break;
         togglePanel("playback");
+        break;
+      }
+      case "take-screenshot": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        void handleTakeScreenshot();
+        break;
+      }
+      case "set-clip-start": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleSetClipStart();
+        const s = Math.floor(Math.max(0, current.positionMs) / 1000);
+        showNotice(`Clip start: ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+        break;
+      }
+      case "set-clip-end": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleSetClipEnd();
+        const s = Math.floor(Math.max(0, current.positionMs) / 1000);
+        showNotice(`Clip end: ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
+        break;
+      }
+      case "seek-back-30": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleSeekBy(-30);
+        break;
+      }
+      case "seek-forward-30": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleSeekBy(30);
+        break;
+      }
+      case "seek-back-60": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleSeekBy(-60);
+        break;
+      }
+      case "seek-forward-60": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleSeekBy(60);
+        break;
+      }
+      case "frame-step-back": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleFrameStep(-1);
+        break;
+      }
+      case "frame-step-forward": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        handleFrameStep(1);
         break;
       }
       case "playback-panel": {
@@ -2401,6 +2692,29 @@ export default function PlayerWindow() {
           onTakeScreenshot={() => void handleTakeScreenshot()}
           onChooseScreenshotDir={() => void handleChooseScreenshotDir()}
           onResetScreenshotDir={() => void handleResetScreenshotDir()}
+          clipStartMs={clipStartMs}
+          clipEndMs={clipEndMs}
+          onSetClipStart={handleSetClipStart}
+          onSetClipEnd={handleSetClipEnd}
+          onNudgeClipStart={handleNudgeClipStart}
+          onNudgeClipEnd={handleNudgeClipEnd}
+          onJumpToClipPoint={handleJumpToClipPoint}
+          onClearClipRange={handleClearClipRange}
+          clipLoop={clipLoop}
+          onClipLoopChange={handleClipLoopChange}
+          clipPreviewPlaying={clipPreviewPlaying}
+          onClipPlayPause={handleClipPlayPause}
+          onClipStop={handleClipStop}
+          clipWithSubtitles={clipWithSubtitles}
+          onClipWithSubtitlesChange={setClipWithSubtitles}
+          clipHasSubtitleTrack={activeClipSubtitle != null}
+          clipExportBusy={clipExportBusy}
+          clipExportProgress={clipExportProgress}
+          onExportClip={() => void handleExportClip()}
+          onCancelClipExport={handleCancelClipExport}
+          screenshotShortcut={keymap["take-screenshot"] ? bindingLabel(keymap["take-screenshot"]) : undefined}
+          clipStartShortcut={keymap["set-clip-start"] ? bindingLabel(keymap["set-clip-start"]) : undefined}
+          clipEndShortcut={keymap["set-clip-end"] ? bindingLabel(keymap["set-clip-end"]) : undefined}
           disabled={!snap.loaded || !!snap.error}
           onClose={() => setPanel(null)}
         />

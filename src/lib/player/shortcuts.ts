@@ -12,8 +12,8 @@
 
 export type PlayerActionId =
   | "play-pause"
-  | "seek-back-5"
-  | "seek-forward-5"
+  | "seek-back-1"
+  | "seek-forward-1"
   | "seek-back-10"
   | "seek-forward-10"
   | "volume-up"
@@ -25,7 +25,16 @@ export type PlayerActionId =
   | "show-shortcuts"
   | "next-episode"
   | "prev-episode"
-  | "stop";
+  | "stop"
+  | "take-screenshot"
+  | "set-clip-start"
+  | "set-clip-end"
+  | "seek-back-30"
+  | "seek-forward-30"
+  | "seek-back-60"
+  | "seek-forward-60"
+  | "frame-step-back"
+  | "frame-step-forward";
 
 export interface PlayerAction {
   id: PlayerActionId;
@@ -47,31 +56,31 @@ export const PLAYER_ACTIONS: readonly PlayerAction[] = [
     repeatable: false,
   },
   {
-    id: "seek-back-5",
-    label: "Back 5 seconds",
-    hint: "Jump back a little.",
-    defaultBinding: "ArrowLeft",
+    id: "seek-back-1",
+    label: "Back 1 second",
+    hint: "Jump back 1 second.",
+    defaultBinding: "KeyJ",
     repeatable: true,
   },
   {
-    id: "seek-forward-5",
-    label: "Forward 5 seconds",
-    hint: "Jump forward a little.",
-    defaultBinding: "ArrowRight",
+    id: "seek-forward-1",
+    label: "Forward 1 second",
+    hint: "Jump forward 1 second.",
+    defaultBinding: "KeyL",
     repeatable: true,
   },
   {
     id: "seek-back-10",
     label: "Back 10 seconds",
     hint: "Jump back the same step as the footer button.",
-    defaultBinding: "KeyJ",
+    defaultBinding: "ArrowLeft",
     repeatable: true,
   },
   {
     id: "seek-forward-10",
     label: "Forward 10 seconds",
     hint: "Jump forward the same step as the footer button.",
-    defaultBinding: "KeyL",
+    defaultBinding: "ArrowRight",
     repeatable: true,
   },
   {
@@ -143,6 +152,69 @@ export const PLAYER_ACTIONS: readonly PlayerAction[] = [
     hint: "Clear the bookmark and stop at the beginning — same as the Stop button.",
     defaultBinding: "Home",
     repeatable: false,
+  },
+  {
+    id: "take-screenshot",
+    label: "Take screenshot",
+    hint: "Save a frame from the current playback position.",
+    defaultBinding: "KeyS",
+    repeatable: false,
+  },
+  {
+    id: "set-clip-start",
+    label: "Set clip start",
+    hint: "Mark the current position as the export clip start.",
+    defaultBinding: "BracketLeft",
+    repeatable: false,
+  },
+  {
+    id: "set-clip-end",
+    label: "Set clip end",
+    hint: "Mark the current position as the export clip end.",
+    defaultBinding: "BracketRight",
+    repeatable: false,
+  },
+  {
+    id: "seek-back-30",
+    label: "Back 30 seconds",
+    hint: "Jump back 30 seconds.",
+    defaultBinding: "Shift+ArrowLeft",
+    repeatable: true,
+  },
+  {
+    id: "seek-forward-30",
+    label: "Forward 30 seconds",
+    hint: "Jump forward 30 seconds.",
+    defaultBinding: "Shift+ArrowRight",
+    repeatable: true,
+  },
+  {
+    id: "seek-back-60",
+    label: "Back 1 minute",
+    hint: "Jump back 1 minute.",
+    defaultBinding: "Ctrl+ArrowLeft",
+    repeatable: true,
+  },
+  {
+    id: "seek-forward-60",
+    label: "Forward 1 minute",
+    hint: "Jump forward 1 minute.",
+    defaultBinding: "Ctrl+ArrowRight",
+    repeatable: true,
+  },
+  {
+    id: "frame-step-back",
+    label: "Previous frame",
+    hint: "Step one frame back (pauses playback).",
+    defaultBinding: "Comma",
+    repeatable: true,
+  },
+  {
+    id: "frame-step-forward",
+    label: "Next frame",
+    hint: "Step one frame forward (pauses playback).",
+    defaultBinding: "Period",
+    repeatable: true,
   },
 ];
 

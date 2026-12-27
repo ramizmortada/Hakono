@@ -103,6 +103,8 @@ export default function ControlBar({
     loadingFile,
     subtitlesOpen,
     playbackOpen,
+    clipStartMs,
+    clipEndMs,
     playlistOpen,
     showPlaylist,
     chaptersOpen,
@@ -151,6 +153,8 @@ export default function ControlBar({
           durationMs={duration}
           bufferedMs={shownBuffered}
           chapters={chapters}
+          clipStartMs={clipStartMs}
+          clipEndMs={clipEndMs}
           disabled={seekDisabled}
           onSeek={(ms) => onAction("seek", ms)}
           onDraggingChange={(next) => {

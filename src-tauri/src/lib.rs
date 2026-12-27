@@ -14,6 +14,7 @@ mod stream;
 mod stremio;
 mod subtitles;
 mod subtitle_sync;
+mod clip_export;
 mod tmdb;
 mod torrent_engine;
 mod torrent_enrichment;
@@ -84,6 +85,7 @@ pub struct AppState {
     pub is_scanning: AtomicBool,
     pub cancel_requested: Arc<AtomicBool>,
     pub sync_cancel: Arc<AtomicBool>,
+    pub clip_export_cancel: Arc<AtomicBool>,
     pub ai_cancel: Arc<tokio::sync::Notify>,
     pub qbt_client: reqwest::Client,
     pub builtin_torrent: Arc<builtin_torrent::BuiltinTorrentEngine>,
@@ -253,6 +255,7 @@ pub fn run() {
                 is_scanning: AtomicBool::new(false),
                 cancel_requested: Arc::new(AtomicBool::new(false)),
                 sync_cancel: Arc::new(AtomicBool::new(false)),
+                clip_export_cancel: Arc::new(AtomicBool::new(false)),
                 ai_cancel: Arc::new(tokio::sync::Notify::new()),
                 qbt_client,
                 builtin_torrent,
@@ -559,6 +562,8 @@ pub fn run() {
             commands::subtitles::revert_subtitle_sync,
             commands::subtitles::has_subtitle_sync_backup,
             commands::subtitles::cancel_subtitle_sync,
+            commands::files::export_clip,
+            commands::files::cancel_clip_export,
             commands::streams::start_torrent_stream,
             commands::streams::stream_existing_torrent,
             commands::streams::get_stream_buffer_status,

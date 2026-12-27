@@ -41,8 +41,8 @@ export type PlayerMouseActionId =
   | "show-shortcuts"
   | "next-episode"
   | "prev-episode"
-  | "seek-back-5"
-  | "seek-forward-5"
+  | "seek-back-1"
+  | "seek-forward-1"
   | "seek-back-10"
   | "seek-forward-10";
 
@@ -159,16 +159,16 @@ export const PLAYER_MOUSE_ACTIONS: readonly PlayerMouseActionDef[] = [
     hint: "Play the previous TV episode on disk.",
   },
   {
-    id: "seek-back-5",
-    label: "Back 5 seconds",
+    id: "seek-back-1",
+    label: "Back 1 second",
     group: "Seek",
-    hint: "Jump back a little.",
+    hint: "Jump back 1 second.",
   },
   {
-    id: "seek-forward-5",
-    label: "Forward 5 seconds",
+    id: "seek-forward-1",
+    label: "Forward 1 second",
     group: "Seek",
-    hint: "Jump forward a little.",
+    hint: "Jump forward 1 second.",
   },
   {
     id: "seek-back-10",

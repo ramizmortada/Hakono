@@ -315,4 +315,8 @@ export const playerCommands = {
     id != null ? ["sub-reload", id] : ["sub-reload"],
   /** Removes an external subtitle track from mpv by track id. */
   removeSubtitle: (id: number) => ["sub-remove", id],
+  /** Sets mpv's A-B loop start point (seconds, or `"no"` to clear). */
+  setAbLoopA: (seconds: number | "no") => ["set_property", "ab-loop-a", seconds],
+  /** Sets mpv's A-B loop end point (seconds, or `"no"` to clear). */
+  setAbLoopB: (seconds: number | "no") => ["set_property", "ab-loop-b", seconds],
 };

@@ -33,6 +33,8 @@ export interface ChromeFooterState {
   loadingFile: boolean;
   subtitlesOpen: boolean;
   playbackOpen: boolean;
+  clipStartMs?: number | null;
+  clipEndMs?: number | null;
   playlistOpen: boolean;
   chaptersOpen: boolean;
   shortcutsOpen: boolean;
@@ -80,6 +82,8 @@ export interface ChromeBarSources {
   notice: string | null;
   loadingFile: boolean;
   panel: PlayerPanel;
+  clipStartMs?: number | null;
+  clipEndMs?: number | null;
   hasPlaylist: boolean;
   showStartOver: boolean;
   streamStatus: StreamBufferStatus | null;
@@ -115,6 +119,8 @@ export function projectChromeBar(sources: ChromeBarSources): ChromeFooterState |
     loadingFile,
     subtitlesOpen: panel === "subtitles",
     playbackOpen: panel === "playback",
+    clipStartMs: sources.clipStartMs ?? null,
+    clipEndMs: sources.clipEndMs ?? null,
     playlistOpen: panel === "playlist",
     chaptersOpen: panel === "chapters",
     shortcutsOpen: panel === "shortcuts",

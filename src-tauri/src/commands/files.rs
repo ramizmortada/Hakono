@@ -1,5 +1,5 @@
 use crate::AppState;
-use tauri::State;
+use tauri::{Emitter, State};
 use std::process::Command;
 
 #[tauri::command]
@@ -145,6 +145,56 @@ pub(crate) fn read_image_data_url(path: String) -> Result<String, String> {
     };
     let bytes = std::fs::read(p).map_err(|e| format!("Failed to read image: {}", e))?;
     Ok(format!("data:{};base64,{}", mime, base64_encode(&bytes)))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn export_clip(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    video_path: String,
+    output_path: String,
+    start_ms: f64,
+    end_ms: f64,
+    audio_stream_index: Option<usize>,
+    include_subtitles: bool,
+    subtitle_path: Option<String>,
+    embedded_sub_index: Option<usize>,
+    subtitle_delay_ms: Option<f64>,
+) -> Result<crate::clip_export::ClipExportResult, String> {
+    let cache_dir = state.cache_dir.clone();
+    let cancel_flag = state.clip_export_cancel.clone();
+    let start_i64 = start_ms.round() as i64;
+    let end_i64 = end_ms.round() as i64;
+    let delay_i64 = subtitle_delay_ms.unwrap_or(0.0).round() as i64;
+
+    tokio::task::spawn_blocking(move || {
+        crate::clip_export::export_clip_blocking(
+            &cache_dir,
+            &video_path,
+            &output_path,
+            start_i64,
+            end_i64,
+            audio_stream_index,
+            include_subtitles,
+            subtitle_path.as_deref(),
+            embedded_sub_index,
+            delay_i64,
+            cancel_flag,
+            |progress| {
+                let _ = app.emit("clip-export-progress", progress);
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("Clip export task failed: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) fn cancel_clip_export(state: State<'_, AppState>) {
+    state
+        .clip_export_cancel
+        .store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
 #[cfg(test)]

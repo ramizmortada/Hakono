@@ -47,6 +47,7 @@ import type {
   DeleteScreenshotsResult,
   StreamBufferStatus,
   StreamSession,
+  ClipExportResult,
   SubtitleOption,
   SubtitleSyncResult,
   TagSummary,
@@ -843,6 +844,30 @@ export const api = {
   hasSubtitleSyncBackup: (subtitlePath: string) =>
     invoke<boolean>("has_subtitle_sync_backup", { subtitlePath }),
   cancelSubtitleSync: () => invoke<void>("cancel_subtitle_sync"),
+  exportClip: (params: {
+    videoPath: string;
+    outputPath: string;
+    startMs: number;
+    endMs: number;
+    audioStreamIndex?: number | null;
+    includeSubtitles: boolean;
+    subtitlePath?: string | null;
+    embeddedSubIndex?: number | null;
+    subtitleDelayMs?: number | null;
+  }) =>
+    invoke<ClipExportResult>("export_clip", {
+      videoPath: params.videoPath,
+      outputPath: params.outputPath,
+      startMs: Math.round(params.startMs),
+      endMs: Math.round(params.endMs),
+      audioStreamIndex: params.audioStreamIndex ?? null,
+      includeSubtitles: params.includeSubtitles,
+      subtitlePath: params.subtitlePath ?? null,
+      embeddedSubIndex: params.embeddedSubIndex ?? null,
+      subtitleDelayMs:
+        params.subtitleDelayMs != null ? Math.round(params.subtitleDelayMs) : 0,
+    }),
+  cancelClipExport: () => invoke<void>("cancel_clip_export"),
   resolveTmdbMovieByImdb: (params: {
     imdbId: string;
     title: string;

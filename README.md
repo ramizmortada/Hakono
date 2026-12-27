@@ -18,21 +18,31 @@ Watchflow indexes your local movie and TV show folders, fetches posters and meta
 
 ## Features
 
+### Browsing & Discovery
 - **Local Library Indexing**: Recursively scans Movie and TV Show folders, parses titles, years, seasons, episodes, and resolutions, skips incomplete transfers, and watches folders for completed files.
-- **TMDB Metadata & Posters**: Fetches posters, backdrops, cast, directors, genres, ratings, and runtimes out of the box via Watchflow's TMDB proxy (with optional personal BYOK TMDB key override and Cinemeta/IMDb backup metadata), plus manual **Fix Match** and **Change Poster** controls.
+- **TMDB Metadata & Posters**: Fetches posters, backdrops, cast, directors, genres, runtimes, and ratings out of the box via Watchflow's TMDB proxy (with optional personal BYOK TMDB key override and Cinemeta/IMDb backup metadata), plus manual **Fix Match** and **Change Poster** controls.
+- **Discover, Directors & Unified Title Pages**: Browse TMDB movies and TV shows with **Storage** filters (*On Disk*, *Not on Disk*, *In Downloads*, *Notifying*) and tracking-status filters, explore the **Directors** directory with cached profile avatars, open actor/director filmographies, and view full season episode lists with **Play** for local files and **Download / Stream** for missing episodes.
+- **AI Companion Sidebar**: Optional Gemini-powered assistant that recommends what to watch from your local library based on your mood, with one-click *Copy Prompt* for external AI tools.
+- **Windows Folder Icons**: Optionally saves `poster.jpg` and renders HD folder thumbnails (`poster.ico` + `desktop.ini`) in Windows Explorer.
+
+### Tracking & Lists
 - **Watch Tracking & Tiers**: Organizes every title by status (*Planned*, *Watching*, *Completed*, *On Hold*, *Dropped*, *Untracked*), planned priority (*Up Next*, *Soon*, *Someday*), and tier rating (*Favorite*, *Loved*, *Liked*, *Mixed*, *Disliked*, *Unrated*), plus favorites and optional mood categories. Tracks TV progress episode by episode (mark an episode or a whole season watched, jump to the next episode) with faceted sidebar counts.
 - **Diary & Entries**: **Log or Review** any movie or show with a date (day, month, or year precision), rewatch flag, status, tier, and optional review text with spoiler handling. The **Diary** view shows your viewing timeline with month, type, tier, rewatch, and search filters; the **Entries** view lists every log, note, and review; each title page includes its own **Logs & Reviews** section.
 - **Custom Lists & Stats**: Create ranked or unranked **Titles Lists** and **Artists Lists** with Grid, Notes, and Tier drag-and-drop views, plus a **Stats** dashboard with watch time, status, tier, decade, and genre breakdowns.
 - **Multi-User Profiles & Setup Guide**: Isolated per-profile SQLite databases (libraries, tracking, diary, notifying lists, folders) with shared API keys and a 4-step **Setup Guide** for fresh installs and new empty profiles.
-- **Import & Export**: Import your history from **Musubi** (JSON/CSV), **Letterboxd** (CSV), or **Trakt.tv** (JSON/CSV) exports — including watched episodes — as either *Completed* or *Notifying*. Export your tracked Movies & Shows as Musubi-compatible JSON or CSV.
-- **Windows Folder Icons**: Optionally saves `poster.jpg` and renders HD folder thumbnails (`poster.ico` + `desktop.ini`) in Windows Explorer.
-- **Built-in & External Playback**: Includes a dedicated built-in `mpv` player window (with resume bookmarks, mini-player PiP, fullscreen chrome, screenshots, and docked Subtitles, Playback, Playlist, Chapters, and Shortcuts panels), or launches VLC, PotPlayer, mpv, MPC-HC, MPC-BE, or your system default player.
+- **Import & Export**: Import your history from **Musubi** (JSON/CSV), **Letterboxd** (CSV), or **Trakt.tv** (JSON/CSV) exports, including watched episodes, as either *Completed* or *Notifying*. Export your tracked Movies & Shows as Musubi-compatible JSON or CSV.
+
+### Downloading & Alerts
 - **Built-in Torrent Engine, Direct Downloads & Streaming**: Downloads and streams torrents natively using an embedded `librqbit` engine with persistent resume state, pause/resume/delete, **Force Recheck**, **Set Location**, Low/Medium/High traffic speed presets, system tray background downloading, card and customizable table views, and direct HTTP/HLS range streaming and chunked downloads. Completed downloads are indexed into the library automatically.
 - **External `.torrent` & `magnet:` Handling**: Registers Watchflow as a Windows handler for `.torrent` files and `magnet:` links, opening the two-column **Add Download** dialog with file selection, folder presets, **Add & Start Download**, **Add Paused**, and **Stream Now**.
 - **Stremio Add-ons & Torznab Search**: Connects user-configured **Stremio add-ons** (one-URL manifest import) and optional **Prowlarr/Jackett Torznab** indexers to find non-CAM/TS streams and torrents for movies and TV episodes.
-- **Discover, Directors & Unified Title Pages**: Browse TMDB movies and TV shows with **Storage** filters (*On Disk*, *Not on Disk*, *In Downloads*, *Notifying*) and tracking-status filters, explore the **Directors** directory with cached profile avatars, open actor/director filmographies, and view full season episode lists with **Play** for local files and **Download / Stream** for missing episodes.
-- **Notifying & Subtitles**: Add unreleased movies or ongoing TV shows to your **Notifying** list to check availability across enabled **Stremio add-ons** and **Torznab** indexers (plus live per-card availability checks from the header), get header bell and Windows toast alerts, choose a notification quality threshold, search and cache SubDL subtitles per title, and auto-download Primary/Secondary subtitles on download, stream, or open.
-- **AI Companion Sidebar**: Optional Gemini-powered assistant that recommends what to watch from your local library based on your mood, with one-click *Copy Prompt* for external AI tools.
+- **Notifying & Release Alerts**: Add unreleased movies or ongoing TV shows to your **Notifying** list to check availability across enabled **Stremio add-ons** and **Torznab** indexers (plus live per-card availability checks from the header), get header bell and Windows toast alerts, choose a notification quality threshold, and auto-download subtitles when releases arrive.
+
+### Watching & Player
+- **Built-in & External Playback**: Dedicated built-in `mpv` player window with bundled `ffmpeg`, resume bookmarks, mini-player PiP, fullscreen overlay chrome, and docked Subtitles, Playback, Playlist, Chapters, and Shortcuts panels, or launch VLC, PotPlayer, mpv, MPC-HC, MPC-BE, or your system default player.
+- **Subtitles & Auto-Sync**: Search and cache SubDL subtitles per title, auto-download Primary/Secondary subtitles on download, stream, or open, customize global subtitle styling, and run language-agnostic **Auto-sync** (`alass`) against audio or embedded tracks with live progress and one-click revert.
+- **Clip Export & Screenshots**: Set **Start** / **End** clip markers on the seek bar, preview with Play/Pause/Stop or A-B loop, export lossless stream copies or burned-in subtitle MP4s via `ffmpeg`, and capture compressed high-quality JPEG screenshots (`S`).
+- **Keyboard & Mouse Controls**: Remappable shortcuts (`←`/`→` for 10 s, `J`/`L` for 1 s, `Shift+←`/`→` for 30 s, `Ctrl+←`/`→` for 1 min, `,`/`.` for frame step, `[`/`]` for clip markers, `S` for screenshot) and mouse/wheel gestures.
 - **In-App Updates & Settings**: Auto-saves settings, organizes preferences in a dedicated sidebar layout, supports launching at Windows startup, and checks GitHub Releases via Tauri's updater plugin.
 
 ## Setup
@@ -43,7 +53,7 @@ Watchflow indexes your local movie and TV show folders, fetches posters and meta
 4. **Video Player**: Use the built-in `mpv` player or pick any detected external player in Settings.
 5. **Import Your History** *(optional)*: In **Settings → Import & Export**, bring in your Musubi, Letterboxd, or Trakt.tv data, or back up your Watchflow library as JSON/CSV.
 6. **Subtitles & AI Companion** *(optional)*: Add a [SubDL API key](https://subdl.com/panel/api) for subtitle search/auto-download, and a Gemini API key for in-app AI recommendations.
-7. **Video Thumbnails** *(optional)*: Having `ffmpeg` on your `PATH` enables automatic frame thumbnails for local video files.
+7. **Video Thumbnails, Subtitle Sync & Clip Export**: `ffmpeg` is bundled with Watchflow, so frame thumbnails, automatic subtitle synchronization, clip trimming/export, and HLS-to-MP4 remuxing work out of the box.
 
 ## Development
 

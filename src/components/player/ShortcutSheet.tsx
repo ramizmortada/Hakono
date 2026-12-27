@@ -2,7 +2,35 @@ import {
   PLAYER_ACTIONS,
   bindingLabel,
   type Keymap,
+  type PlayerActionId,
 } from "@/lib/player/shortcuts";
+
+const DISPLAY_ORDER: readonly PlayerActionId[] = [
+  "play-pause",
+  "stop",
+  "seek-back-1",
+  "seek-forward-1",
+  "seek-back-10",
+  "seek-forward-10",
+  "seek-back-30",
+  "seek-forward-30",
+  "seek-back-60",
+  "seek-forward-60",
+  "frame-step-back",
+  "frame-step-forward",
+  "volume-up",
+  "volume-down",
+  "toggle-mute",
+  "toggle-fullscreen",
+  "cycle-subtitles",
+  "toggle-audio-menu",
+  "take-screenshot",
+  "set-clip-start",
+  "set-clip-end",
+  "next-episode",
+  "prev-episode",
+  "show-shortcuts",
+];
 import {
   PLAYER_MOUSE_GESTURES,
   mouseActionLabel,
@@ -27,7 +55,13 @@ export default function ShortcutSheet({ keymap, mouseKeymap }: ShortcutSheetProp
     <div className="flex min-h-full w-full flex-col">
       <h2 className="mb-2 text-[13px] font-medium text-zinc-100">Keyboard</h2>
       <ul className="grid grid-cols-1 gap-x-6">
-        {PLAYER_ACTIONS.map((action) => {
+        {[...PLAYER_ACTIONS]
+          .sort((a, b) => {
+            const ia = DISPLAY_ORDER.indexOf(a.id);
+            const ib = DISPLAY_ORDER.indexOf(b.id);
+            return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+          })
+          .map((action) => {
           const binding = keymap[action.id];
           return (
             <li
