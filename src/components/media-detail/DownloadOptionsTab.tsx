@@ -29,10 +29,12 @@ import type {
   UnifiedTorrentOption,
 } from "@/types";
 import {
+  detectReleaseSource,
   findDirectDownload,
   getOptionDisplayName,
   providerBadge,
   providerLabel,
+  releaseSourceBadgeClass,
 } from "./helpers";
 import { DOWNLOAD_SORT_OPTIONS, type DownloadSortOption } from "./downloadOptionsRules";
 import {
@@ -413,6 +415,10 @@ export function DownloadOptionsTab({
                     ? matchedTorrent.content_path || matchedTorrent.save_path
                     : "";
                   const rowKey = optionRowKey(opt, idx);
+                  const displayName = getOptionDisplayName(opt);
+                  const releaseSource = detectReleaseSource(
+                    `${displayName} ${opt.title}`,
+                  );
                   const optionStream = streamRowState(streamRows, {
                     key: optionStreamKey(rowKey, matchedTorrent),
                     startKeys: optionRowStartKeys(rowKey, matchedTorrent),
@@ -447,6 +453,16 @@ export function DownloadOptionsTab({
                           </span>
                           {opt.quality && (
                             <Badge variant="secondary">{opt.quality}</Badge>
+                          )}
+                          {releaseSource && (
+                            <span
+                              className={cn(
+                                "rounded border px-1.5 py-0.5 text-[10px] font-semibold",
+                                releaseSourceBadgeClass(releaseSource),
+                              )}
+                            >
+                              {releaseSource}
+                            </span>
                           )}
                           {opt.torrent_type && (
                             <span className="text-xs text-[hsl(var(--muted-foreground))]">

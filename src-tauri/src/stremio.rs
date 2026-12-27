@@ -47,6 +47,8 @@ struct StremioBehaviorHints {
     proxy_headers: Option<StremioProxyHeaders>,
     #[serde(default, rename = "videoSize")]
     video_size: Option<u64>,
+    #[serde(default)]
+    filename: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -232,6 +234,24 @@ fn parse_stream_item(
         addon_name.to_string()
     };
 
+    let explicit_filename = raw
+        .behavior_hints
+        .as_ref()
+        .and_then(|bh| bh.filename.as_deref())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let first_title_line = title_part
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with('👤') && !line.starts_with('💾'))
+        .map(str::to_string);
+
+    let display_title = explicit_filename
+        .or(first_title_line)
+        .unwrap_or_else(|| combined.clone());
+
     let quality = detect_quality(&combined);
     let mut size = detect_size(&combined);
     if size.is_empty() {
@@ -251,9 +271,9 @@ fn parse_stream_item(
         .map(|h| h.trim().to_lowercase())
         .filter(|h| !h.is_empty())
     {
-        let magnet = build_magnet_from_hash(&info_hash, &combined, &raw.sources);
+        let magnet = build_magnet_from_hash(&info_hash, &display_title, &raw.sources);
         return Some(UnifiedTorrentOption {
-            title: combined,
+            title: display_title,
             quality,
             torrent_type: "Torrent".to_string(),
             size,
@@ -273,7 +293,7 @@ fn parse_stream_item(
     if let Some(url) = raw.url.map(|u| u.trim().to_string()).filter(|u| !u.is_empty()) {
         if url.starts_with("magnet:?") {
             return Some(UnifiedTorrentOption {
-                title: combined,
+                title: display_title,
                 quality,
                 torrent_type: "Torrent".to_string(),
                 size,
@@ -298,7 +318,7 @@ fn parse_stream_item(
             .filter(|m| !m.is_empty());
 
         return Some(UnifiedTorrentOption {
-            title: combined,
+            title: display_title,
             quality,
             torrent_type: if is_hls { "HLS" } else { "Direct" }.to_string(),
             size,
@@ -564,6 +584,7 @@ mod tests {
         assert_eq!(items.len(), 2);
 
         assert_eq!(items[0].source, "stremio:TestAddon");
+        assert_eq!(items[0].title, "Al.Asleyeen.2017.1080p.WEB-DL");
         assert_eq!(items[0].quality, "1080p");
         assert_eq!(items[0].size, "1.85 GB");
         assert_eq!(items[0].seeds, 24);

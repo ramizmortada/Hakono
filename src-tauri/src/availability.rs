@@ -180,6 +180,39 @@ pub(crate) fn quality_matches_notification_filter(filter: &str, quality: &str, t
     }
 }
 
+fn active_sources_fingerprint(settings: &AppSettings, include_stremio: bool) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    let feed = |h: &mut u64, s: &str| {
+        for b in s.as_bytes() {
+            *h ^= *b as u64;
+            *h = h.wrapping_mul(0x100000001b3);
+        }
+        *h ^= 0xff;
+        *h = h.wrapping_mul(0x100000001b3);
+    };
+
+    let tz = settings.torznab_url.trim();
+    if !tz.is_empty() {
+        feed(&mut hash, "tz");
+        feed(&mut hash, tz);
+    }
+    if include_stremio {
+        let mut urls: Vec<String> = settings
+            .stremio_addons
+            .iter()
+            .filter(|a| a.enabled)
+            .map(|a| stremio::normalize_manifest_url(&a.manifest_url))
+            .filter(|u| !u.is_empty())
+            .collect();
+        urls.sort();
+        for u in urls {
+            feed(&mut hash, "st");
+            feed(&mut hash, &u);
+        }
+    }
+    format!("{:016x}", hash)
+}
+
 pub(crate) async fn check_availability_internal(
     state: State<'_, AppState>,
     items: Vec<AvailabilityCheckInput>,
@@ -188,12 +221,17 @@ pub(crate) async fn check_availability_internal(
     force: bool,
     include_stremio: bool,
 ) -> Result<std::collections::HashMap<String, bool>, String> {
+    let settings = state.db.get_settings()?;
+    let sources_fp = active_sources_fingerprint(&settings, include_stremio);
     let qf_owned = quality_filter.unwrap_or("any").to_string();
     let mut out = std::collections::HashMap::new();
     let mut to_check = Vec::new();
     for item in items {
         let key = format!("{}-{}", item.media_type, item.tmdb_id);
-        let cache_key = format!("avail:{}:{}:{}", item.media_type, item.tmdb_id, qf_owned);
+        let cache_key = format!(
+            "avail:{}:{}:{}:{}",
+            item.media_type, item.tmdb_id, qf_owned, sources_fp
+        );
         if !force {
             if let Some(cached) = state.db.get_cached_response(&cache_key) {
                 out.insert(key, cached == "1");
@@ -207,10 +245,13 @@ pub(crate) async fn check_availability_internal(
         return Ok(out);
     }
 
-    let settings = state.db.get_settings()?;
     let has_torznab = !settings.torznab_url.trim().is_empty();
     let has_stremio = include_stremio && settings.stremio_addons.iter().any(|a| a.enabled);
     if !has_torznab && !has_stremio {
+        for item in to_check {
+            let key = format!("{}-{}", item.media_type, item.tmdb_id);
+            out.insert(key, false);
+        }
         return Ok(out);
     }
     let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(8));
@@ -222,11 +263,12 @@ pub(crate) async fn check_availability_internal(
     for item in to_check {
         let settings_for_item = settings.clone();
         let qf = qf_owned.clone();
+        let fp = sources_fp.clone();
         let sem = semaphore.clone();
         join_set.spawn(async move {
             let _permit = sem.acquire_owned().await.ok();
             let key = format!("{}-{}", item.media_type, item.tmdb_id);
-            let cache_key = format!("avail:{}:{}:{}", item.media_type, item.tmdb_id, qf);
+            let cache_key = format!("avail:{}:{}:{}:{}", item.media_type, item.tmdb_id, qf, fp);
             let (probe_season, probe_episode) = if item.media_type == "tv" {
                 (Some(1), Some(1))
             } else {

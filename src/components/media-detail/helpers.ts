@@ -66,6 +66,46 @@ export function extractMagnetName(magnet: string): string | null {
   }
 }
 
+const RELEASE_SOURCE_PATTERNS: readonly [RegExp, string][] = [
+  [/\bremux\b/i, "REMUX"],
+  [/\b(?:blu-?ray|bd-?rip|br-?rip)\b/i, "BluRay"],
+  [/\bweb-?dl\b/i, "WEB-DL"],
+  [/\bweb-?rip\b/i, "WEBRip"],
+  [/\bhd-?rip\b/i, "HDRip"],
+  [/\bhdtv\b/i, "HDTV"],
+  [/\bdvd-?rip\b/i, "DVDRip"],
+  [/\b(?:hdcam|cam-?rip|cam|telesync|ts)\b/i, "CAM"],
+  [/\bweb\b/i, "WEB"],
+];
+
+export function detectReleaseSource(text: string): string | null {
+  if (!text) return null;
+  for (const [pattern, label] of RELEASE_SOURCE_PATTERNS) {
+    if (pattern.test(text)) return label;
+  }
+  return null;
+}
+
+export function releaseSourceBadgeClass(source: string): string {
+  switch (source) {
+    case "REMUX":
+      return "border-amber-500/40 bg-amber-500/15 text-amber-300";
+    case "BluRay":
+      return "border-sky-500/40 bg-sky-500/15 text-sky-300";
+    case "WEB-DL":
+    case "WEBRip":
+    case "WEB":
+      return "border-emerald-500/40 bg-emerald-500/15 text-emerald-300";
+    case "HDRip":
+    case "HDTV":
+      return "border-indigo-500/40 bg-indigo-500/15 text-indigo-300";
+    case "CAM":
+      return "border-rose-500/40 bg-rose-500/15 text-rose-300";
+    default:
+      return "border-white/20 bg-white/10 text-zinc-300";
+  }
+}
+
 export function getOptionDisplayName(opt: UnifiedTorrentOption, previewName?: string | null): string {
   if (previewName && previewName.trim()) return previewName.trim();
   const dn = extractMagnetName(opt.magnet);

@@ -322,7 +322,7 @@ pub(crate) async fn refresh_wishlist_availability(
             movie_inputs,
             false,
             Some(&settings.notification_quality),
-            false,
+            !baseline,
             true,
         )
         .await?;
