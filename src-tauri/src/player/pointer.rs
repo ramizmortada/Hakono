@@ -10,7 +10,7 @@ use super::gesture::{
     DRAG_THRESHOLD_PX,
 };
 use super::platform::{
-    cursor_position, player_is_foreground, point_in_host, point_over_chrome, point_over_window,
+    cursor_position, point_in_host, point_over_chrome, point_over_window,
     window_rect,
 };
 #[cfg(windows)]
@@ -357,8 +357,7 @@ pub(super) fn spawn_pointer_watcher(
                         && over_host
                         && !over_chrome
                         && !any_button_down
-                        && cursor.is_some()
-                        && player_is_foreground(window_hwnd);
+                        && cursor.is_some();
                     if moved || !may_hide_cursor {
                         last_pointer_activity = Instant::now();
                     }

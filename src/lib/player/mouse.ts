@@ -124,9 +124,9 @@ export const PLAYER_MOUSE_ACTIONS: readonly PlayerMouseActionDef[] = [
   },
   {
     id: "playback-panel",
-    label: "Playback panel",
+    label: "Toggle panel (last opened)",
     group: "Panels",
-    hint: "Open or toggle the Playback panel (audio, speed, seek, screenshots).",
+    hint: "Close the open panel, or reopen the last panel you used (defaults to Playback).",
   },
   {
     id: "chapters-panel",

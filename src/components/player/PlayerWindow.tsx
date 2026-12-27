@@ -148,6 +148,10 @@ export default function PlayerWindow() {
   // and shortcuts are each their own docked panel (D5, E3, E4). Only one
   // panel is open at a time (D3).
   const [panel, setPanel] = useState<PlayerPanel>(null);
+  const lastPanelRef = useRef<Exclude<PlayerPanel, null>>("playback");
+  if (panel !== null) {
+    lastPanelRef.current = panel;
+  }
   const subMenuOpen = panel === "subtitles";
   const playbackOpen = panel === "playback";
   const playlistOpen = panel === "playlist";
@@ -2192,13 +2196,27 @@ export default function PlayerWindow() {
         cycleSubtitles();
         break;
       }
-      case "toggle-audio-menu":
-      case "playback-panel": {
+      case "toggle-audio-menu": {
         const current = snapRef.current;
         if (!current || current.error || !current.loaded) break;
         // Panels are unavailable in the mini player (D4).
         if (miniRef.current) break;
         togglePanel("playback");
+        break;
+      }
+      case "playback-panel": {
+        const current = snapRef.current;
+        if (!current || current.error || !current.loaded) break;
+        // Panels are unavailable in the mini player (D4).
+        if (miniRef.current) break;
+        setPanel((open) => {
+          if (open !== null) return null;
+          const last = lastPanelRef.current;
+          if (last === "chapters" && chaptersListRef.current.length === 0) {
+            return "playback";
+          }
+          return last;
+        });
         break;
       }
       case "subtitles-panel": {

@@ -1,23 +1,5 @@
 use std::sync::{Mutex, OnceLock};
 
-/// True when the player window is the foreground window (the fullscreen chrome
-/// overlay windows are not focusable, so the player keeps foreground there).
-#[cfg(windows)]
-pub(super) fn player_is_foreground(window_hwnd: isize) -> bool {
-    use windows::Win32::Foundation::HWND;
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    if window_hwnd == 0 {
-        return false;
-    }
-    let foreground = unsafe { GetForegroundWindow() };
-    !foreground.0.is_null() && foreground == HWND(window_hwnd as *mut core::ffi::c_void)
-}
-
-#[cfg(not(windows))]
-pub(super) fn player_is_foreground(_window_hwnd: isize) -> bool {
-    false
-}
-
 /// Returns the cursor position in screen coordinates.
 #[cfg(windows)]
 pub(super) fn cursor_position() -> Option<(i32, i32)> {

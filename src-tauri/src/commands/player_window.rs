@@ -79,6 +79,32 @@ fn sync_chrome_hwnds(app: &tauri::AppHandle) {
     player::set_chrome_hwnds(hwnds);
 }
 
+/// Re-asserts `HWND_TOPMOST` on a chrome overlay window so it always sits
+/// above the fullscreen `player` window even when `player` itself is
+/// `always_on_top(true)`.
+fn ensure_chrome_topmost(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        };
+        unsafe {
+            let _ = SetWindowPos(
+                HWND(hwnd.0),
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
 /// Gets (or lazily builds) one of the transparent chrome overlay windows,
 /// owned by the player window.
 async fn chrome_window(
@@ -169,6 +195,7 @@ pub(crate) async fn player_seek_preview_set(
     if !preview.is_visible().unwrap_or(false) {
         preview.show().map_err(|e| e.to_string())?;
     }
+    ensure_chrome_topmost(&preview);
     Ok(())
 }
 
@@ -227,6 +254,7 @@ pub(crate) async fn player_chrome_set(
                 if !window.is_visible().unwrap_or(false) {
                     window.show().map_err(|e| e.to_string())?;
                 }
+                ensure_chrome_topmost(&window);
             }
             None => {
                 let _ = window.hide();
