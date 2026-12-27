@@ -48,6 +48,7 @@ import type {
   StreamBufferStatus,
   StreamSession,
   SubtitleOption,
+  SubtitleSyncResult,
   TagSummary,
   TmdbPeopleResponse,
   TmdbPersonProfile,
@@ -823,6 +824,25 @@ export const api = {
       episode: params.episode ?? null,
       title: params.title ?? null,
     }),
+  syncSubtitle: (params: {
+    videoPath: string;
+    subtitlePath: string;
+    audioStreamIndex?: number | null;
+    referenceSubStreamIndex?: number | null;
+    durationMs?: number | null;
+  }) =>
+    invoke<SubtitleSyncResult>("sync_subtitle", {
+      videoPath: params.videoPath,
+      subtitlePath: params.subtitlePath,
+      audioStreamIndex: params.audioStreamIndex ?? null,
+      referenceSubStreamIndex: params.referenceSubStreamIndex ?? null,
+      durationMs: params.durationMs ?? null,
+    }),
+  revertSubtitleSync: (subtitlePath: string) =>
+    invoke<void>("revert_subtitle_sync", { subtitlePath }),
+  hasSubtitleSyncBackup: (subtitlePath: string) =>
+    invoke<boolean>("has_subtitle_sync_backup", { subtitlePath }),
+  cancelSubtitleSync: () => invoke<void>("cancel_subtitle_sync"),
   resolveTmdbMovieByImdb: (params: {
     imdbId: string;
     title: string;

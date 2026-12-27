@@ -53,8 +53,10 @@ pub(crate) async fn get_file_thumbnail(
         std::fs::create_dir_all(&thumbs_dir).map_err(|e| e.to_string())?;
         let dest_str = dest.to_string_lossy().to_string();
 
+        let ffmpeg = crate::subtitle_sync::find_ffmpeg_bin()
+            .unwrap_or_else(|_| std::path::PathBuf::from("ffmpeg"));
         for seek in ["00:01:30", "00:00:03"] {
-            let mut cmd = Command::new("ffmpeg");
+            let mut cmd = Command::new(&ffmpeg);
             cmd.args([
                 "-hide_banner",
                 "-loglevel",

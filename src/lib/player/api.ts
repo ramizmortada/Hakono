@@ -310,4 +310,9 @@ export const playerCommands = {
     title && title.trim()
       ? ["sub-add", path, flag, title.trim()]
       : ["sub-add", path, flag],
+  /** Reloads an external subtitle file from disk in mpv. */
+  reloadSubtitle: (id?: number | null) =>
+    id != null ? ["sub-reload", id] : ["sub-reload"],
+  /** Removes an external subtitle track from mpv by track id. */
+  removeSubtitle: (id: number) => ["sub-remove", id],
 };

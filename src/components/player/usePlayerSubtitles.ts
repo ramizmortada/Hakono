@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 import { api } from "@/lib/api";
-import type { SubtitleOption } from "@/types";
+import type { SubtitleOption, SubtitleSyncProgress } from "@/types";
 import { playerApi, playerCommands, type PlayerSnapshot } from "@/lib/player/api";
 import type { ToastContent } from "@/components/ui/toast";
 import {
@@ -29,6 +29,7 @@ export interface PlayerSubtitlesParams {
   setDragSources: Setter<DragSources>;
   showNotice: (text: string) => void;
   showToast: (input: ToastContent) => void;
+  onDelayReset: () => void;
   wake: () => void;
 }
 
@@ -38,6 +39,16 @@ export interface PlayerSubtitlesResult {
   handleDownloadSubtitle: (option: SubtitleOption) => Promise<string>;
   subtitleSearchFile: string | null;
   searchDisabledReason: string | null;
+  canSyncSubtitle: boolean;
+  syncDisabledReason: string | null;
+  hasEmbeddedReference: boolean;
+  syncingSubtitle: boolean;
+  syncProgress: SubtitleSyncProgress | null;
+  canRevertSync: boolean;
+  lastSyncSummary: string | null;
+  handleAutoSyncSubtitle: (preferEmbedded?: boolean) => Promise<void>;
+  handleCancelSyncSubtitle: () => void;
+  handleRevertSyncSubtitle: () => Promise<void>;
 }
 
 /**
@@ -58,6 +69,7 @@ export function usePlayerSubtitles(
     setDragSources,
     showNotice,
     showToast,
+    onDelayReset,
     wake,
   } = params;
 
@@ -263,11 +275,218 @@ export function usePlayerSubtitles(
       for (const fn of unlisteners) fn();
     };
   }, [handleDroppedPaths, setDragSource]);
+  const [syncingSubtitle, setSyncingSubtitle] = useState(false);
+  const [syncProgress, setSyncProgress] = useState<SubtitleSyncProgress | null>(null);
+  const [canRevertSync, setCanRevertSync] = useState(false);
+  const [lastSyncSummary, setLastSyncSummary] = useState<string | null>(null);
+
+  const activeExternalSub = useMemo(() => {
+    if (!snap || snap.sid == null) return null;
+    const track = snap.trackList.find(
+      (t) =>
+        t.type === "sub" &&
+        t.id === snap.sid &&
+        t.external === true &&
+        typeof t["external-filename"] === "string",
+    );
+    return track ?? null;
+  }, [snap]);
+
+  const activeExternalPath = activeExternalSub?.["external-filename"] ?? null;
+  const isSyncableFormat = useMemo(() => {
+    if (!activeExternalPath) return false;
+    return /\.(srt|vtt)$/i.test(activeExternalPath);
+  }, [activeExternalPath]);
+
+  const syncVideoPath = useMemo(() => {
+    const playbackFile = snap?.playback?.filePath ?? null;
+    if (playbackFile) return playbackFile;
+    return snap?.path ?? currentPath ?? null;
+  }, [snap?.playback?.filePath, snap?.path, currentPath]);
+
+  const embeddedTextSubIndex = useMemo(() => {
+    if (!snap) return null;
+    const embeddedSubs = snap.trackList.filter(
+      (t) => t.type === "sub" && !t.external,
+    );
+    const TEXT_CODECS = new Set([
+      "subrip",
+      "srt",
+      "ass",
+      "ssa",
+      "webvtt",
+      "mov_text",
+      "text",
+    ]);
+    const idx = embeddedSubs.findIndex((t) =>
+      t.codec ? TEXT_CODECS.has(t.codec.toLowerCase()) : false,
+    );
+    return idx >= 0 ? idx : null;
+  }, [snap]);
+
+  const selectedAudioStreamIndex = useMemo(() => {
+    if (!snap || snap.aid == null) return null;
+    const audioTracks = snap.trackList.filter((t) => t.type === "audio");
+    const idx = audioTracks.findIndex((t) => t.id === snap.aid);
+    return idx >= 0 ? idx : null;
+  }, [snap]);
+
+  const canSyncSubtitle = !!syncVideoPath && !!activeExternalPath && isSyncableFormat;
+  const syncDisabledReason = useMemo(() => {
+    if (!activeExternalPath) return "Select an external .srt or .vtt subtitle track to auto-sync.";
+    if (!isSyncableFormat) return "Auto-sync supports .srt and .vtt subtitle files.";
+    if (!syncVideoPath) return "No video source available for syncing.";
+    return null;
+  }, [activeExternalPath, isSyncableFormat, syncVideoPath]);
+
+  useEffect(() => {
+    setLastSyncSummary(null);
+    if (!activeExternalPath || !isSyncableFormat) {
+      setCanRevertSync(false);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .hasSubtitleSyncBackup(activeExternalPath)
+      .then((has) => {
+        if (!cancelled) setCanRevertSync(has);
+      })
+      .catch(() => {
+        if (!cancelled) setCanRevertSync(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeExternalPath, isSyncableFormat]);
+
+  const reloadExternalTrack = useCallback(
+    async (trackId: number, path: string, title?: string | null) => {
+      try {
+        await playerApi.command(playerCommands.removeSubtitle(trackId));
+      } catch {
+        // Ignore if track was already removed; sub-add below will load & select it.
+      }
+      await playerApi.command(
+        playerCommands.addSubtitle(path, "select", title ?? fileName(path)),
+      );
+    },
+    [],
+  );
+
+  const handleAutoSyncSubtitle = useCallback(
+    async (preferEmbedded = false) => {
+      if (!syncVideoPath || !activeExternalPath || !activeExternalSub || syncingSubtitle) {
+        return;
+      }
+      setSyncingSubtitle(true);
+      setSyncProgress({ stage: "starting", percent: 0, detail: "Preparing…" });
+      let unlisten: UnlistenFn | null = null;
+      try {
+        unlisten = await listen<SubtitleSyncProgress>("subtitle-sync-progress", (event) => {
+          if (event.payload) setSyncProgress(event.payload);
+        });
+        const res = await api.syncSubtitle({
+          videoPath: syncVideoPath,
+          subtitlePath: activeExternalPath,
+          audioStreamIndex: selectedAudioStreamIndex,
+          referenceSubStreamIndex:
+            preferEmbedded && embeddedTextSubIndex != null
+              ? embeddedTextSubIndex
+              : null,
+          durationMs:
+            snap?.durationMs != null ? Math.round(snap.durationMs) : null,
+        });
+        onDelayReset();
+        await reloadExternalTrack(
+          activeExternalSub.id,
+          activeExternalPath,
+          activeExternalSub.title,
+        );
+        setCanRevertSync(res.canRevert);
+        const shiftSec = res.averageShiftMs / 1000;
+        const shiftLabel =
+          Math.abs(shiftSec) < 0.05
+            ? "0.0 s"
+            : `${shiftSec > 0 ? "+" : "−"}${Math.abs(shiftSec).toFixed(1)} s`;
+        const summary =
+          res.splitCount > 0
+            ? `Synced (${shiftLabel}, ${res.splitCount} cut${res.splitCount === 1 ? "" : "s"})`
+            : `Synced (${shiftLabel})`;
+        setLastSyncSummary(summary);
+        showNotice(`Subtitles synced (${shiftLabel})`);
+      } catch (err) {
+        const msg = errorText(err);
+        if (!msg.toLowerCase().includes("cancelled")) {
+          showToast(`Subtitle sync failed: ${msg}`);
+        } else {
+          showNotice("Subtitle sync cancelled");
+        }
+      } finally {
+        if (unlisten) unlisten();
+        setSyncingSubtitle(false);
+        setSyncProgress(null);
+      }
+    },
+    [
+      syncVideoPath,
+      activeExternalPath,
+      activeExternalSub,
+      syncingSubtitle,
+      selectedAudioStreamIndex,
+      embeddedTextSubIndex,
+      snap?.durationMs,
+      onDelayReset,
+      reloadExternalTrack,
+      showNotice,
+      showToast,
+    ],
+  );
+
+  const handleCancelSyncSubtitle = useCallback(() => {
+    void api.cancelSubtitleSync();
+  }, []);
+
+  const handleRevertSyncSubtitle = useCallback(async () => {
+    if (!activeExternalPath || !activeExternalSub || syncingSubtitle) return;
+    try {
+      await api.revertSubtitleSync(activeExternalPath);
+      onDelayReset();
+      await reloadExternalTrack(
+        activeExternalSub.id,
+        activeExternalPath,
+        activeExternalSub.title,
+      );
+      setCanRevertSync(false);
+      setLastSyncSummary(null);
+      showNotice("Reverted subtitle timing");
+    } catch (err) {
+      showToast(`Could not revert subtitle: ${errorText(err)}`);
+    }
+  }, [
+    activeExternalPath,
+    activeExternalSub,
+    syncingSubtitle,
+    onDelayReset,
+    reloadExternalTrack,
+    showNotice,
+    showToast,
+  ]);
+
   return {
     handlePickSubtitleFile,
     handleSearchSubtitles,
     handleDownloadSubtitle,
     subtitleSearchFile,
     searchDisabledReason,
+    canSyncSubtitle,
+    syncDisabledReason,
+    hasEmbeddedReference: embeddedTextSubIndex != null,
+    syncingSubtitle,
+    syncProgress,
+    canRevertSync,
+    lastSyncSummary,
+    handleAutoSyncSubtitle,
+    handleCancelSyncSubtitle,
+    handleRevertSyncSubtitle,
   };
 }

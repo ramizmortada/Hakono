@@ -6,7 +6,7 @@ use crate::parser;
 use crate::player;
 use crate::subtitles;
 use crate::tmdb;
-use tauri::State;
+use tauri::{Emitter, State};
 use std::path::{PathBuf};
 
 fn subtitle_cache_path(
@@ -405,4 +405,56 @@ pub(crate) fn player_subtitle_delay_set(
         Some(key) => state.db.set_subtitle_delay_ms(&key, delay_ms),
         None => Ok(()),
     }
+}
+
+#[tauri::command]
+pub(crate) async fn sync_subtitle(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    video_path: String,
+    subtitle_path: String,
+    audio_stream_index: Option<usize>,
+    reference_sub_stream_index: Option<usize>,
+    duration_ms: Option<f64>,
+) -> Result<crate::subtitle_sync::SubtitleSyncResult, String> {
+    let cache_dir = state.cache_dir.clone();
+    let cancel_flag = state.sync_cancel.clone();
+    let duration_ms_i64 = duration_ms.filter(|d| d.is_finite() && *d > 0.0).map(|d| d.round() as i64);
+    tokio::task::spawn_blocking(move || {
+        crate::subtitle_sync::sync_subtitle_blocking(
+            &cache_dir,
+            &video_path,
+            &subtitle_path,
+            audio_stream_index,
+            reference_sub_stream_index,
+            duration_ms_i64,
+            cancel_flag,
+            |progress| {
+                let _ = app.emit("subtitle-sync-progress", progress);
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("Subtitle sync task failed: {e}"))?
+}
+
+#[tauri::command]
+pub(crate) fn revert_subtitle_sync(
+    state: State<'_, AppState>,
+    subtitle_path: String,
+) -> Result<(), String> {
+    crate::subtitle_sync::revert_subtitle_sync(&state.cache_dir, &subtitle_path)
+}
+
+#[tauri::command]
+pub(crate) fn has_subtitle_sync_backup(
+    state: State<'_, AppState>,
+    subtitle_path: String,
+) -> bool {
+    crate::subtitle_sync::has_backup(&state.cache_dir, &subtitle_path)
+}
+
+#[tauri::command]
+pub(crate) fn cancel_subtitle_sync(state: State<'_, AppState>) {
+    state.sync_cancel.store(true, std::sync::atomic::Ordering::SeqCst);
 }

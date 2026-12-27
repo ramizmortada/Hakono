@@ -10,7 +10,9 @@ import {
   Loader2,
   Palette,
   RefreshCw,
+  RotateCcw,
   Search,
+  Wand2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -19,7 +21,7 @@ import { SubtitleStyleControls } from "@/components/SubtitleStyleControls";
 import { Tooltip } from "@/components/ui/tooltip";
 import { hasOpenPicker } from "@/lib/ui/pickers";
 import type { SubtitleStyle } from "@/lib/subtitles/style";
-import type { SubtitleOption } from "@/types";
+import type { SubtitleOption, SubtitleSyncProgress } from "@/types";
 import PlayerDockedPanel from "./PlayerDockedPanel";
 
 interface SubtitleMenuProps {
@@ -43,6 +45,17 @@ interface SubtitleMenuProps {
   onDelayChange: (deltaMs: number) => void;
   /** Sets the delay back to 0. */
   onDelayReset: () => void;
+  /** Auto-sync props for external .srt/.vtt tracks. */
+  canSyncSubtitle: boolean;
+  syncDisabledReason: string | null;
+  hasEmbeddedReference: boolean;
+  syncingSubtitle: boolean;
+  syncProgress: SubtitleSyncProgress | null;
+  canRevertSync: boolean;
+  lastSyncSummary: string | null;
+  onAutoSync: (preferEmbedded?: boolean) => void;
+  onCancelSync: () => void;
+  onRevertSync: () => void;
   /** Global subtitle style (C5); `null` while loading or when unavailable. */
   style: SubtitleStyle | null;
   /** Applies a style change live and persists it globally. */
@@ -98,6 +111,16 @@ export default function SubtitleMenu({
   delayMs,
   onDelayChange,
   onDelayReset,
+  canSyncSubtitle,
+  syncDisabledReason,
+  hasEmbeddedReference,
+  syncingSubtitle,
+  syncProgress,
+  canRevertSync,
+  lastSyncSummary,
+  onAutoSync,
+  onCancelSync,
+  onRevertSync,
   style,
   onStyleChange,
   onStyleReset,
@@ -407,6 +430,83 @@ export default function SubtitleMenu({
               <p className="mt-2 text-[11px] text-zinc-500">
                 Positive values show subtitles later. Saved for this video.
               </p>
+
+              <div className="mt-2.5 border-t border-white/5 pt-2.5">
+                {syncingSubtitle ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="flex items-center gap-1.5 text-zinc-200">
+                        <Loader2 className="h-3 w-3 animate-spin text-emerald-400" strokeWidth={2} />
+                        {syncProgress?.detail ?? "Syncing subtitles…"}
+                      </span>
+                      <span className="tabular-nums text-zinc-400">
+                        {syncProgress ? `${syncProgress.percent}%` : ""}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-emerald-500 transition-all duration-200"
+                        style={{ width: `${Math.max(4, syncProgress?.percent ?? 0)}%` }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={onCancelSync}
+                      className={cn(
+                        actionButton,
+                        "h-7 w-full border-amber-500/30 bg-amber-500/10 text-[11px] text-amber-200 hover:bg-amber-500/15",
+                      )}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <Tooltip
+                      content={syncDisabledReason ?? "Align subtitle timing to the audio track"}
+                      side="top"
+                      className="flex-1"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onAutoSync(false)}
+                        disabled={!canSyncSubtitle}
+                        className={cn(actionButton, "h-8 w-full")}
+                      >
+                        <Wand2 className="h-3.5 w-3.5 text-emerald-400" strokeWidth={1.75} />
+                        Auto-sync to audio
+                      </button>
+                    </Tooltip>
+
+                    {canRevertSync && (
+                      <Tooltip content="Restore original subtitle timing" side="top">
+                        <button
+                          type="button"
+                          onClick={onRevertSync}
+                          aria-label="Revert subtitle sync"
+                          className={cn(quietButton, "h-8 border border-white/5 bg-white/[0.03] px-2")}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </button>
+                      </Tooltip>
+                    )}
+                  </div>
+                )}
+
+                {!syncingSubtitle && canSyncSubtitle && hasEmbeddedReference && (
+                  <button
+                    type="button"
+                    onClick={() => onAutoSync(true)}
+                    className="mt-1.5 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-md border border-white/5 bg-white/[0.02] px-2 py-1 text-[11px] text-zinc-300 transition-colors hover:border-white/10 hover:bg-white/[0.05] hover:text-white"
+                  >
+                    Instant sync to embedded track
+                  </button>
+                )}
+
+                {lastSyncSummary && (
+                  <p className="mt-1.5 text-[11px] text-emerald-400">{lastSyncSummary}</p>
+                )}
+              </div>
             </div>
 
             <button

@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "node scripts/ensure-thumb-dll.mjs && npm run dev",
     "devUrl": "http://127.0.0.1:5173",
-    "beforeBuildCommand": "npm run build && npm run player:fetch-mpv",
+    "beforeBuildCommand": "npm run build && npm run player:fetch-mpv && npm run player:fetch-ffmpeg",
     "frontendDist": "../dist"
   },
   "app": {
@@ -36,7 +36,7 @@
     "active": true,
     "targets": ["nsis"],
     "createUpdaterArtifacts": true,
-    "externalBin": ["binaries/mpv"],
+    "externalBin": ["binaries/mpv", "binaries/ffmpeg"],
     "resources": {
       "target/release/watchflow_thumb.dll": "watchflow_thumb.dll",
       "mpv-LICENSE.txt": "mpv-LICENSE.txt"

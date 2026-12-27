@@ -13,6 +13,7 @@ mod scanner;
 mod stream;
 mod stremio;
 mod subtitles;
+mod subtitle_sync;
 mod tmdb;
 mod torrent_engine;
 mod torrent_enrichment;
@@ -82,6 +83,7 @@ pub struct AppState {
     pub watcher: Mutex<Option<RecommendedWatcher>>,
     pub is_scanning: AtomicBool,
     pub cancel_requested: Arc<AtomicBool>,
+    pub sync_cancel: Arc<AtomicBool>,
     pub ai_cancel: Arc<tokio::sync::Notify>,
     pub qbt_client: reqwest::Client,
     pub builtin_torrent: Arc<builtin_torrent::BuiltinTorrentEngine>,
@@ -250,6 +252,7 @@ pub fn run() {
                 watcher: Mutex::new(None),
                 is_scanning: AtomicBool::new(false),
                 cancel_requested: Arc::new(AtomicBool::new(false)),
+                sync_cancel: Arc::new(AtomicBool::new(false)),
                 ai_cancel: Arc::new(tokio::sync::Notify::new()),
                 qbt_client,
                 builtin_torrent,
@@ -552,6 +555,10 @@ pub fn run() {
             commands::subtitles::search_subtitles,
             commands::subtitles::list_downloaded_subtitles,
             commands::subtitles::download_subtitle,
+            commands::subtitles::sync_subtitle,
+            commands::subtitles::revert_subtitle_sync,
+            commands::subtitles::has_subtitle_sync_backup,
+            commands::subtitles::cancel_subtitle_sync,
             commands::streams::start_torrent_stream,
             commands::streams::stream_existing_torrent,
             commands::streams::get_stream_buffer_status,

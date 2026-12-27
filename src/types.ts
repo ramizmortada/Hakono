@@ -1041,6 +1041,21 @@ export interface SubtitleOption {
   match_score: number;
 }
 
+export interface SubtitleSyncProgress {
+  stage: string;
+  percent: number;
+  detail: string;
+}
+
+export interface SubtitleSyncResult {
+  subtitlePath: string;
+  mode: "embedded" | "audio" | string;
+  averageShiftMs: number;
+  splitCount: number;
+  cueCount: number;
+  canRevert: boolean;
+}
+
 export interface TmdbPersonProfile {
   id: number;
   person_id?: number | null;

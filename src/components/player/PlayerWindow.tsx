@@ -1493,6 +1493,16 @@ export default function PlayerWindow() {
     handleDownloadSubtitle,
     subtitleSearchFile,
     searchDisabledReason,
+    canSyncSubtitle,
+    syncDisabledReason,
+    hasEmbeddedReference,
+    syncingSubtitle,
+    syncProgress,
+    canRevertSync,
+    lastSyncSummary,
+    handleAutoSyncSubtitle,
+    handleCancelSyncSubtitle,
+    handleRevertSyncSubtitle,
   } = usePlayerSubtitles({
     snap,
     setSnap,
@@ -1501,6 +1511,7 @@ export default function PlayerWindow() {
     setDragSources,
     showNotice,
     showToast,
+    onDelayReset: handleDelayReset,
     wake,
   });
 
@@ -2353,6 +2364,16 @@ export default function PlayerWindow() {
           delayMs={subDelayMs}
           onDelayChange={handleDelayChange}
           onDelayReset={handleDelayReset}
+          canSyncSubtitle={canSyncSubtitle}
+          syncDisabledReason={syncDisabledReason}
+          hasEmbeddedReference={hasEmbeddedReference}
+          syncingSubtitle={syncingSubtitle}
+          syncProgress={syncProgress}
+          canRevertSync={canRevertSync}
+          lastSyncSummary={lastSyncSummary}
+          onAutoSync={(preferEmbedded) => void handleAutoSyncSubtitle(preferEmbedded)}
+          onCancelSync={handleCancelSyncSubtitle}
+          onRevertSync={() => void handleRevertSyncSubtitle()}
           style={subtitleStyle}
           onStyleChange={handleStyleChange}
           onStyleReset={handleStyleReset}

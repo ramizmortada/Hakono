@@ -241,7 +241,9 @@ fn move_into_place(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 fn try_ffmpeg_remux(part: &Path, mp4: &Path) -> Option<PathBuf> {
-    let mut cmd = std::process::Command::new("ffmpeg");
+    let ffmpeg = crate::subtitle_sync::find_ffmpeg_bin()
+        .unwrap_or_else(|_| PathBuf::from("ffmpeg"));
+    let mut cmd = std::process::Command::new(&ffmpeg);
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
