@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/icon.svg" alt="Watchflow logo" width="84" />
   <h1>Watchflow</h1>
-  <p>A fast, local-first desktop media library explorer, watch tracker, and torrent client for Windows built with <strong>Tauri v2</strong>, <strong>React</strong>, <strong>TypeScript</strong>, <strong>Rust</strong>, and <strong>SQLite</strong>.</p>
+  <p>A local-first Windows app to organize your movies and shows, track what you watch, and download or stream torrents in one place. Built with <strong>Tauri v2</strong>, <strong>React</strong>, <strong>TypeScript</strong>, <strong>Rust</strong>, and <strong>SQLite</strong>.</p>
 
   <p>
     <a href="https://github.com/ramizmortada/watchflow/releases"><img src="https://img.shields.io/github/v/release/ramizmortada/watchflow?label=release&color=06c86f" alt="Latest release" /></a>
@@ -46,6 +46,12 @@ Watchflow indexes your local movie and TV show folders, fetches posters and meta
 - **Keyboard & Mouse Controls**: Remappable shortcuts (`←`/`→` for 10 s, `J`/`L` for 1 s, `Shift+←`/`→` for 30 s, `Ctrl+←`/`→` for 1 min, `,`/`.` for frame step, `[`/`]` for clip markers, `S` for screenshot) and mouse/wheel gestures.
 - **In-App Updates & Settings**: Auto-saves settings, organizes preferences in a dedicated sidebar layout, supports launching at Windows startup, and checks GitHub Releases via Tauri's updater plugin.
 
+## Installation
+
+1. Download the latest Windows setup installer (`Watchflow_*_x64-setup.exe`) from [GitHub Releases](https://github.com/ramizmortada/watchflow/releases/latest).
+2. Run the installer on Windows 10 or Windows 11 (64-bit). `mpv` and `ffmpeg` are bundled, so playback, thumbnails, subtitle sync, and clip export work out of the box.
+3. Future releases can be installed directly from **Settings → Updates** inside the app.
+
 ## Setup
 
 1. **Follow the Setup Guide**: On first launch (or when adding a fresh profile), pick a profile name and add your Movie and/or TV Show folders.
@@ -65,7 +71,7 @@ npm run tauri dev
 
 ## Building & Releases
 
-Push a `v*` tag (e.g. `v0.2.13`) to trigger the GitHub Actions release workflow in `.github/workflows/release.yml` (requires `TAURI_SIGNING_PRIVATE_KEY` configured in repository secrets).
+Push a `v*` tag (e.g. `v1.0.0`) to trigger the GitHub Actions release workflow in `.github/workflows/release.yml` (requires `TAURI_SIGNING_PRIVATE_KEY` configured in repository secrets).
 
 ## License
 
