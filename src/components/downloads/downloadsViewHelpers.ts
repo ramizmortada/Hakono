@@ -10,6 +10,8 @@ export interface DownloadsViewProps {
   onTypeFilterChange?: (value: MediaTypeFilter) => void;
   searchText: string;
   onSearchChange?: (q: string) => void;
+  page?: number;
+  onPageChange?: (page: number) => void;
   onOpenSettings: () => void;
   onOpenMedia?: (mediaId: number) => void;
   onOpenDiscoverDetail?: (target: DiscoverDetailTarget) => void;

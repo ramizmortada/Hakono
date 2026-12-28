@@ -46,7 +46,7 @@ import {
   DownloadsColumnMenu,
 } from "./downloads/DownloadsMenus";
 
-export function DownloadsView({ mediaType = "all", typeFilter, searchText, onSearchChange, onOpenSettings, onOpenMedia, onOpenDiscoverDetail, onOpenYts, onOpenDirector }: DownloadsViewProps) {
+export function DownloadsView({ mediaType = "all", typeFilter, searchText, onSearchChange, page, onPageChange, onOpenSettings, onOpenMedia, onOpenDiscoverDetail, onOpenYts, onOpenDirector }: DownloadsViewProps) {
   return (
     <DownloadsErrorBoundary>
       <DownloadsViewInner
@@ -54,6 +54,8 @@ export function DownloadsView({ mediaType = "all", typeFilter, searchText, onSea
         typeFilter={typeFilter}
         searchText={searchText}
         onSearchChange={onSearchChange}
+        page={page}
+        onPageChange={onPageChange}
         onOpenSettings={onOpenSettings}
         onOpenMedia={onOpenMedia}
         onOpenDiscoverDetail={onOpenDiscoverDetail}
@@ -64,7 +66,7 @@ export function DownloadsView({ mediaType = "all", typeFilter, searchText, onSea
   );
 }
 
-function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSearchChange, onOpenSettings, onOpenMedia, onOpenDiscoverDetail, onOpenYts, onOpenDirector }: DownloadsViewProps) {
+function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSearchChange, page: controlledPage, onPageChange, onOpenSettings, onOpenMedia, onOpenDiscoverDetail, onOpenYts, onOpenDirector }: DownloadsViewProps) {
   const queryClient = useQueryClient();
   const {
     stateFilter,
@@ -732,10 +734,24 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
     onSearchChange?.("");
   }
 
-  const [page, setPage] = useState(1);
+  const [localPage, setLocalPage] = useState(1);
+  const page = controlledPage ?? localPage;
+  const setPage = (nextPage: number) => {
+    if (onPageChange) onPageChange(nextPage);
+    else setLocalPage(nextPage);
+  };
   const pageSize = DOWNLOADS_PAGE_SIZE;
+  const prevDownloadsFilterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setPage(1);
+    const key = JSON.stringify([searchText, stateFilter, mediaTypeFilter, selectedGenres, selectedYear, sortBy, tableSort]);
+    if (prevDownloadsFilterKeyRef.current === null) {
+      prevDownloadsFilterKeyRef.current = key;
+      return;
+    }
+    if (prevDownloadsFilterKeyRef.current !== key) {
+      prevDownloadsFilterKeyRef.current = key;
+      setPage(1);
+    }
   }, [searchText, stateFilter, mediaTypeFilter, selectedGenres, selectedYear, sortBy, tableSort]);
   const { totalPages, safePage, items: paginatedTorrents } = paginateDownloads(sortedTorrents, page);
 

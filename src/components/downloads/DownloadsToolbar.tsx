@@ -11,12 +11,10 @@ import {
   Pause,
   Play,
   RefreshCw,
-  Search,
   Settings,
   Sparkles,
   Table2,
   Turtle,
-  X,
   Zap,
 } from "lucide-react";
 
@@ -26,7 +24,6 @@ import type { AppSettings } from "@/types";
 import type { ToastContent } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
@@ -81,12 +78,10 @@ export default function DownloadsToolbar(props: DownloadsToolbarProps) {
     hasActiveFilters,
     isQbt,
     onOpenSettings,
-    onSearchChange,
     openMagnetDialog,
     queryClient,
     refetchTorrents,
     rematching,
-    searchText,
     selectedGenres,
     selectedYear,
     selectionMode,
@@ -110,33 +105,6 @@ export default function DownloadsToolbar(props: DownloadsToolbarProps) {
     <>
           <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex h-16 flex-nowrap items-center justify-between gap-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 backdrop-blur-md">
             <div className="flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 [&>*]:shrink-0">
-              {onSearchChange && (
-                <div className="relative w-44">
-                  <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[hsl(var(--muted-foreground))]" />
-                  <Input
-                    value={searchText}
-                    onChange={(e) => onSearchChange(e.target.value)}
-                    placeholder="Filter downloads"
-                    className={cn("h-8 text-xs", searchText ? "pl-8 pr-7" : "pl-8")}
-                  />
-                  {searchText && (
-                    <Tooltip
-                      content="Clear search"
-                      side="bottom"
-                      className="absolute right-1.5 top-1.5"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onSearchChange("")}
-                        className="rounded p-0.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </Tooltip>
-                  )}
-                </div>
-              )}
-
               <Select
                 size="sm"
                 value={stateFilter}

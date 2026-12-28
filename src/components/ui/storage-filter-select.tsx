@@ -1,4 +1,4 @@
-import { BellRing, CloudOff, Download, HardDrive, Layers, PenSquare } from "lucide-react";
+import { BellRing, CheckCircle2, CloudOff, Download, HardDrive, Layers, PenSquare } from "lucide-react";
 import { Select } from "@/components/ui/select";
 
 /**
@@ -12,6 +12,7 @@ import { Select } from "@/components/ui/select";
  */
 export type StorageFilter =
   | "all"
+  | "available"
   | "on_disk"
   | "not_on_disk"
   | "downloads"
@@ -20,6 +21,7 @@ export type StorageFilter =
 
 export const STORAGE_FILTER_LABELS: Record<StorageFilter, string> = {
   all: "Any availability",
+  available: "Available",
   on_disk: "On disk",
   not_on_disk: "Not on disk",
   downloads: "In downloads",
@@ -56,6 +58,7 @@ export function StorageFilterSelect({
         all: (
           <Layers className="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
         ),
+        available: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />,
         on_disk: <HardDrive className="h-3.5 w-3.5 text-emerald-400" />,
         not_on_disk: <CloudOff className="h-3.5 w-3.5 text-zinc-400" />,
         downloads: <Download className="h-3.5 w-3.5 text-sky-400" />,
@@ -64,6 +67,7 @@ export function StorageFilterSelect({
       }}
     >
       <option value="all">{STORAGE_FILTER_LABELS.all}</option>
+      <option value="available">{STORAGE_FILTER_LABELS.available}</option>
       <option value="on_disk">{STORAGE_FILTER_LABELS.on_disk}</option>
       <option value="not_on_disk">{STORAGE_FILTER_LABELS.not_on_disk}</option>
       <option value="downloads">{STORAGE_FILTER_LABELS.downloads}</option>

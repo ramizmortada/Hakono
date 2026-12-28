@@ -35,7 +35,6 @@ import {
   ListPlus,
   MessageSquareText,
   Plus,
-  Search,
   Trash2,
   Upload,
   Users,
@@ -43,7 +42,6 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   Dialog,
@@ -216,6 +214,10 @@ function ArtistListCard({
 interface ListDetailViewProps {
   listId: number;
   mediaType?: "all" | "movie" | "tv";
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
+  page?: number;
+  onPageChange?: (page: number) => void;
   onBack: () => void;
   onOpenTitle: (mediaId: number) => void;
   onOpenPerson?: (name: string) => void;
@@ -232,6 +234,10 @@ interface ListDetailViewProps {
 export function ListDetailView({
   listId,
   mediaType = "all",
+  searchQuery: controlledSearch,
+  onSearchChange,
+  page: controlledPage,
+  onPageChange,
   onBack,
   onOpenTitle,
   onOpenPerson,
@@ -244,9 +250,9 @@ export function ListDetailView({
   onOpenTag,
 }: ListDetailViewProps) {
   const queryClient = useQueryClient();
-  const { prefs, updatePrefs, resetFilters } = useListPrefs(listId);
+  const { prefs, updatePrefs, resetFilters: resetListPrefs } = useListPrefs(listId);
   const {
-    search,
+    search: prefsSearch,
     statusFilter,
     selectedGenres,
     selectedYear,
@@ -256,6 +262,11 @@ export function ListDetailView({
     groupBy,
     viewMode,
   } = prefs;
+  const search = controlledSearch ?? prefsSearch;
+  const resetFilters = () => {
+    resetListPrefs();
+    onSearchChange?.("");
+  };
   const [reorderMode, setReorderMode] = useState(false);
 
   // Dialog states
@@ -482,15 +493,42 @@ export function ListDetailView({
     : isTieredView || groupBy !== "none";
   const isPaginated = !isGroupedView;
 
-  const [page, setPage] = useState(1);
+  const [localPage, setLocalPage] = useState(1);
+  const page = controlledPage ?? localPage;
+  const setPage = (nextPage: number) => {
+    if (onPageChange) onPageChange(nextPage);
+    else setLocalPage(nextPage);
+  };
+  const prevListFilterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setPage(1);
+    const key = JSON.stringify([
+      listId,
+      search,
+      mediaType,
+      statusFilter,
+      selectedGenres,
+      selectedYear,
+      departmentFilter,
+      sortBy,
+      sortOrder,
+      groupBy,
+      viewMode,
+    ]);
+    if (prevListFilterKeyRef.current === null) {
+      prevListFilterKeyRef.current = key;
+      return;
+    }
+    if (prevListFilterKeyRef.current !== key) {
+      prevListFilterKeyRef.current = key;
+      setPage(1);
+    }
   }, [
     listId,
     search,
     mediaType,
     statusFilter,
     selectedGenres,
+    selectedYear,
     departmentFilter,
     sortBy,
     sortOrder,
@@ -1414,19 +1452,7 @@ export function ListDetailView({
 
       {/* Borderless Filters & Controls Bar */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[160px] flex-1 max-w-xs">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-          <Input
-            value={search}
-            onChange={(e) => updatePrefs({ search: e.target.value })}
-            placeholder={
-              isPersonList ? "Filter artists or notes..." : "Filter titles or notes..."
-            }
-            className="h-8 pl-8 text-xs"
-          />
-        </div>
-
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-1 flex-wrap items-center justify-start gap-1.5">
           {isPersonList ? (
             availableDepartments.length > 0 && (
               <Select

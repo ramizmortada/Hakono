@@ -28,12 +28,15 @@ import {
   Play,
   RefreshCw,
   RotateCcw,
+  Search,
   Settings,
   Tv,
   User,
+  X,
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { PlannedPriorityIcon, TierIcon } from "@/components/ui/tier-badge";
 import { Tooltip } from "@/components/ui/tooltip";
 import { api, localImageUrl } from "@/lib/api";
@@ -94,6 +97,14 @@ interface AppTopBarProps {
   switchTab: (nextTab: NavTab, nextStatus?: string, nextMood?: string) => void;
   /** True while the full-page "New Custom Title" draft is open. */
   customTitleDraftOpen?: boolean;
+  /** Unified filter/search input rendered in the main header for the active view. */
+  headerSearch?: {
+    value: string;
+    onChange: (value: string) => void;
+    placeholder: string;
+    onSubmit?: () => void;
+    onClear?: () => void;
+  } | null;
 }
 
 export function AppTopBar({
@@ -133,6 +144,7 @@ export function AppTopBar({
   setAiOpen,
   switchTab,
   customTitleDraftOpen = false,
+  headerSearch = null,
 }: AppTopBarProps) {
   return (
     <header className="flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[hsl(var(--border))] px-6">
@@ -446,6 +458,49 @@ export function AppTopBar({
               </span>
             </div>
           )}
+        {headerSearch && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              headerSearch.onSubmit?.();
+            }}
+            className="flex min-w-0 flex-1 max-w-sm items-center gap-1.5"
+          >
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
+              <Input
+                value={headerSearch.value}
+                onChange={(e) => headerSearch.onChange(e.target.value)}
+                placeholder={headerSearch.placeholder}
+                className={cn("h-9 text-xs", headerSearch.value ? "pl-8 pr-7" : "pl-8")}
+              />
+              {headerSearch.value && (
+                <Tooltip
+                  content="Clear search"
+                  side="bottom"
+                  className="absolute right-1.5 top-2"
+                >
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      if (headerSearch.onClear) headerSearch.onClear();
+                      else headerSearch.onChange("");
+                    }}
+                    className="rounded p-0.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+            {headerSearch.onSubmit && (
+              <Button type="submit" size="sm" variant="secondary" className="h-9 shrink-0">
+                Search
+              </Button>
+            )}
+          </form>
+        )}
         {(selectedId !== null || discoverDetailTarget !== null) && (() => {
           const detailItem =
             selectedId !== null ? allItems.find((i) => i.id === selectedId) ?? null : null;

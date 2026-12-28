@@ -3,14 +3,12 @@ import {
   Eye,
   EyeOff,
   LayoutGrid,
-  Search,
   SlidersHorizontal,
   Table2,
   X,
 } from "lucide-react";
 import { FacetCombobox } from "@/components/ui/facet-combobox";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { MediaCard, mediaFromLibraryItem } from "@/components/MediaCard";
@@ -44,12 +42,8 @@ import type { ContextMenuRequest } from "./discoverTitleActions";
 
 interface LibraryPageProps {
   viewMode: ViewMode;
-  /** Search box placeholder; defaults to "Filter library". */
-  searchPlaceholder?: string;
   /** Empty-state line when nothing matches the filters. */
   emptyMessage?: string;
-  search: string;
-  setSearch: Dispatch<SetStateAction<string>>;
   hasActiveFilters: boolean;
   clearFilters: () => void;
   updateViewMode: (mode: ViewMode) => void;
@@ -109,15 +103,12 @@ interface LibraryPageProps {
   safePage: number;
   totalPages: number;
   pageSize: number;
-  setPage: Dispatch<SetStateAction<number>>;
+  setPage: (page: number) => void;
 }
 
 export function LibraryPage({
   viewMode,
-  searchPlaceholder = "Filter library",
   emptyMessage = "No items match your current filters",
-  search,
-  setSearch,
   hasActiveFilters,
   clearFilters,
   updateViewMode,
@@ -193,87 +184,8 @@ export function LibraryPage({
             : "sticky -top-6 z-30 bg-[hsl(var(--background))]/95 backdrop-blur-md",
         )}
       >
-        {/* Contextual Library Search */}
-        <div className="relative w-64 shrink-0">
-          <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[hsl(var(--muted-foreground))]" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder={searchPlaceholder}
-            className={cn("h-8 text-xs", search ? "pl-8 pr-7" : "pl-8")}
-          />
-          {search && (
-            <Tooltip
-              content="Clear search"
-              side="bottom"
-              className="absolute right-1.5 top-1.5"
-            >
-              <button
-                type="button"
-                onClick={() => setSearch("")}
-                className="rounded p-0.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </Tooltip>
-          )}
-        </div>
-
-        {/* Filter Bar */}
-        <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-1.5 [&>*]:shrink-0">
-          {hasActiveFilters && <ClearFiltersButton onClick={clearFilters} />}
-
-          {/* View Mode Toggle */}
-          <div className="inline-flex h-8 items-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-0.5">
-            {(
-              [
-                { id: "table", label: "Table View", Icon: Table2 },
-                { id: "medium", label: "Posters", Icon: LayoutGrid },
-              ] as const
-            ).map(({ id, label, Icon }) => (
-              <Tooltip key={id} content={label} side="bottom">
-                <button
-                  type="button"
-                  onClick={() => updateViewMode(id)}
-                  className={cn(
-                    "flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150 cursor-pointer",
-                    viewMode === id
-                      ? "bg-[hsl(var(--accent))] text-[hsl(var(--foreground))]"
-                      : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]",
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                </button>
-              </Tooltip>
-            ))}
-          </div>
-          <Tooltip
-            content={
-              dimWatched
-                ? "Show watched titles at full brightness"
-                : "Dim watched titles"
-            }
-            side="bottom"
-          >
-            <Button
-              variant={dimWatched ? "secondary" : "outline"}
-              size="sm"
-              onClick={toggleDimWatched}
-              className="px-2.5"
-            >
-              {dimWatched ? (
-                <EyeOff className="h-3.5 w-3.5 text-[#4cc38a]" />
-              ) : (
-                <Eye className="h-3.5 w-3.5" />
-              )}
-            </Button>
-          </Tooltip>
-          <SelectionToggleButton
-            selectionMode={selectionMode}
-            label="Select titles"
-            side="bottom"
-            onToggle={toggleSelectionMode}
-          />
+        {/* Filter Bar: filters left-aligned, view/selection controls on the right */}
+        <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-start gap-1.5 [&>*]:shrink-0">
           {/* Inline Filters on wide screens when AI sidebar is closed */}
           <div
             className={cn(
@@ -327,42 +239,7 @@ export function LibraryPage({
             />
           </div>
 
-          <Select
-            size="sm"
-            align="right"
-            menuClassName="max-h-none overflow-visible"
-            value={sortBy}
-            onChange={(e) =>
-              setSortBy(e.target.value as `${SortField}:${SortDirection}`)
-            }
-          >
-            <option value="added_at:desc">Recently Added</option>
-            <option value="added_at:asc">Oldest Added</option>
-            <option value="year:desc">Release Year (Newest)</option>
-            <option value="year:asc">Release Year (Oldest)</option>
-            <option value="title:asc">Title (A–Z)</option>
-            <option value="title:desc">Title (Z–A)</option>
-            <option value="director:asc">Director (A–Z)</option>
-            <option value="director:desc">Director (Z–A)</option>
-            {(effectiveWatchStatus === "to_watch" ||
-              effectiveWatchStatus === "planned" ||
-              effectiveWatchStatus === "revisit" ||
-              effectiveWatchStatus.startsWith("prio_")) && (
-              <option value="planned_priority:asc">Priority (Up Next First)</option>
-            )}
-            {effectiveWatchStatus !== "to_watch" &&
-              effectiveWatchStatus !== "untracked" && (
-                <>
-                  <option value="last_watched_at:desc">Last Watched (Newest)</option>
-                  <option value="last_watched_at:asc">Last Watched (Oldest)</option>
-                </>
-              )}
-            {effectiveWatchStatus === "all" && (
-              <option value="watch_status:asc">Status</option>
-            )}
-          </Select>
-
-          {/* Collapsed Filters Popover on far right when AI sidebar is open or window is narrower */}
+          {/* Collapsed Filters Popover when AI sidebar is open or window is narrower */}
           {(() => {
             const collapsedFilterCount =
               (showInlineStatusFilter && moodWatchStatus !== "all" ? 1 : 0) +
@@ -396,7 +273,7 @@ export function LibraryPage({
                   </Button>
                 </Tooltip>
                 {filtersPopoverOpen && (
-                  <div className="absolute right-0 z-50 mt-1.5 w-72 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-3 shadow-xl space-y-2.5">
+                  <div className="absolute left-0 z-50 mt-1.5 w-72 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-3 shadow-xl space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
                         Filters
@@ -468,7 +345,7 @@ export function LibraryPage({
                         options={languageSelectOptions}
                         allLabel="All Languages"
                         searchPlaceholder="Search languages..."
-                        align="right"
+                        align="left"
                         className="w-full"
                         popoverClassName="w-60"
                       />
@@ -482,7 +359,7 @@ export function LibraryPage({
                         allLabel="All Countries"
                         searchPlaceholder="Search countries..."
                         showFlags
-                        align="right"
+                        align="left"
                         className="w-full"
                         popoverClassName="w-64"
                       />
@@ -492,6 +369,95 @@ export function LibraryPage({
               </div>
             );
           })()}
+
+          <Select
+            size="sm"
+            align="left"
+            menuClassName="max-h-none overflow-visible"
+            value={sortBy}
+            onChange={(e) =>
+              setSortBy(e.target.value as `${SortField}:${SortDirection}`)
+            }
+          >
+            <option value="added_at:desc">Recently Added</option>
+            <option value="added_at:asc">Oldest Added</option>
+            <option value="year:desc">Release Year (Newest)</option>
+            <option value="year:asc">Release Year (Oldest)</option>
+            <option value="title:asc">Title (A–Z)</option>
+            <option value="title:desc">Title (Z–A)</option>
+            <option value="director:asc">Director (A–Z)</option>
+            <option value="director:desc">Director (Z–A)</option>
+            {(effectiveWatchStatus === "to_watch" ||
+              effectiveWatchStatus === "planned" ||
+              effectiveWatchStatus === "revisit" ||
+              effectiveWatchStatus.startsWith("prio_")) && (
+              <option value="planned_priority:asc">Priority (Up Next First)</option>
+            )}
+            {effectiveWatchStatus !== "to_watch" &&
+              effectiveWatchStatus !== "untracked" && (
+                <>
+                  <option value="last_watched_at:desc">Last Watched (Newest)</option>
+                  <option value="last_watched_at:asc">Last Watched (Oldest)</option>
+                </>
+              )}
+            {effectiveWatchStatus === "all" && (
+              <option value="watch_status:asc">Status</option>
+            )}
+          </Select>
+
+          {hasActiveFilters && <ClearFiltersButton onClick={clearFilters} />}
+
+          {/* View Mode Toggle */}
+          <div className="ml-auto inline-flex h-8 items-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-0.5">
+            {(
+              [
+                { id: "table", label: "Table View", Icon: Table2 },
+                { id: "medium", label: "Posters", Icon: LayoutGrid },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <Tooltip key={id} content={label} side="bottom">
+                <button
+                  type="button"
+                  onClick={() => updateViewMode(id)}
+                  className={cn(
+                    "flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150 cursor-pointer",
+                    viewMode === id
+                      ? "bg-[hsl(var(--accent))] text-[hsl(var(--foreground))]"
+                      : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]",
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+            ))}
+          </div>
+          <Tooltip
+            content={
+              dimWatched
+                ? "Show watched titles at full brightness"
+                : "Dim watched titles"
+            }
+            side="bottom"
+          >
+            <Button
+              variant={dimWatched ? "secondary" : "outline"}
+              size="sm"
+              onClick={toggleDimWatched}
+              className="px-2.5"
+            >
+              {dimWatched ? (
+                <EyeOff className="h-3.5 w-3.5 text-[#4cc38a]" />
+              ) : (
+                <Eye className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </Tooltip>
+          <SelectionToggleButton
+            selectionMode={selectionMode}
+            label="Select titles"
+            side="bottom"
+            onToggle={toggleSelectionMode}
+          />
         </div>
       </div>
 

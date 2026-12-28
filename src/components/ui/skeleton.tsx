@@ -125,14 +125,17 @@ export function DiaryLedgerSkeleton() {
 
 /** Shared toolbar placeholder for the Diary and Entries page shells. */
 function PageToolbarSkeleton() {
-  const controlWidths = ["w-24", "w-24", "w-24", "w-28", "w-8", "w-28", "w-24"];
+  const controlWidths = ["w-24", "w-24", "w-24", "w-28", "w-28", "w-24"];
   return (
-    <div className="flex min-h-16 shrink-0 -mx-6 -mt-6 flex-wrap items-center justify-between gap-2 border-b border-[hsl(var(--border))] px-6 py-2">
-      <Skeleton className="h-8 w-56 rounded-lg" />
+    <div className="flex min-h-16 shrink-0 -mx-6 -mt-6 flex-wrap items-center justify-start gap-2 border-b border-[hsl(var(--border))] px-6 py-2">
       <div className="flex flex-wrap items-center gap-1.5">
         {controlWidths.map((width, i) => (
           <Skeleton key={i} className={cn("h-8 rounded-lg", width)} />
         ))}
+      </div>
+      <div className="ml-auto flex items-center gap-1.5">
+        <Skeleton className="h-8 w-8 rounded-lg" />
+        <Skeleton className="h-8 w-24 rounded-lg" />
       </div>
     </div>
   );

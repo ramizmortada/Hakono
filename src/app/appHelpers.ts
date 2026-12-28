@@ -98,7 +98,9 @@ export function loadSavedFilters(): SavedFilters {
         const p = parsed.libraryPresence as string | undefined;
         if (p === "on_disk" || p === "in_library") return "on_disk";
         if (p === "not_on_disk" || p === "not_in_library") return "not_on_disk";
-        if (p === "downloads" || p === "wishlist" || p === "custom") return p;
+        if (p === "available" || p === "downloads" || p === "wishlist" || p === "custom") {
+          return p;
+        }
         return "all";
       })(),
       tierFilter:
@@ -134,6 +136,8 @@ export type NavEntry = {
   genres?: string[];
   /** Discover year when navigated from a title page's year link. */
   discoverYear?: string;
+  /** Current pagination page (1-indexed) for paginated views. */
+  page?: number;
   scrollTop?: number;
 };
 

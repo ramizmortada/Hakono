@@ -236,6 +236,12 @@ export function App() {
   const [wishlistSearch, setWishlistSearch] = useState("");
   const [discoverQuery, setDiscoverQuery] = useState("");
   const [discoverSubmitted, setDiscoverSubmitted] = useState("");
+  const [directorsSearch, setDirectorsSearch] = useState("");
+  const [personSearch, setPersonSearch] = useState("");
+  const [diarySearch, setDiarySearch] = useState("");
+  const [entriesSearch, setEntriesSearch] = useState("");
+  const [listsSearch, setListsSearch] = useState("");
+  const [listDetailSearch, setListDetailSearch] = useState("");
   const discoverYearNonceRef = useRef(0);
   const [discoverYearRequest, setDiscoverYearRequest] = useState<{
     year: string;
@@ -361,7 +367,7 @@ export function App() {
     };
     window.addEventListener("mousedown", onDown);
     window.addEventListener("keydown", onKey);
-    return () => {
+  return () => {
       window.removeEventListener("mousedown", onDown);
       window.removeEventListener("keydown", onKey);
     };
@@ -616,7 +622,7 @@ export function App() {
       }
     };
     window.addEventListener("mousedown", onMouseDown);
-    return () => window.removeEventListener("mousedown", onMouseDown);
+  return () => window.removeEventListener("mousedown", onMouseDown);
   }, [notifOpen]);
 
   const { data: profilesManifest } = useQuery({
@@ -627,7 +633,7 @@ export function App() {
 
   const activeProfile = useMemo(() => {
     if (!profilesManifest) return null;
-    return (
+  return (
       profilesManifest.profiles.find((p) => p.id === profilesManifest.active_profile_id) ??
       profilesManifest.profiles[0] ??
       null
@@ -642,7 +648,7 @@ export function App() {
       }
     };
     window.addEventListener("mousedown", onMouseDown);
-    return () => window.removeEventListener("mousedown", onMouseDown);
+  return () => window.removeEventListener("mousedown", onMouseDown);
   }, [profileMenuOpen]);
 
   async function runProfileTransition(action: () => Promise<unknown>) {
@@ -734,6 +740,16 @@ export function App() {
         libraryPresence,
         qbtTorrents,
         wishlistKeySet,
+        isAvailable: (item) => {
+          const keyId = item.tmdb_id != null && item.tmdb_id > 0 ? item.tmdb_id : -item.id;
+          return (
+            queryClient.getQueryData<boolean>([
+              "title-availability",
+              item.media_type,
+              keyId,
+            ]) === true
+          );
+        },
       }),
     [filteredItems, libraryPresence, qbtTorrents, wishlistKeySet],
   );
@@ -751,8 +767,13 @@ export function App() {
 
   const [page, setPage] = useState(1);
   const pageSize = LIBRARY_PAGE_SIZE;
+  const skipNextLibraryPageResetRef = useRef(false);
 
   useEffect(() => {
+    if (skipNextLibraryPageResetRef.current) {
+      skipNextLibraryPageResetRef.current = false;
+      return;
+    }
     setPage(1);
   }, [tab, libraryMediaTypeFilter, search, genres, year, effectiveWatchStatus, mood, libraryPresence, tierFilter, languageFilter, countryFilter, sortField, sortDir]);
 
@@ -1055,6 +1076,7 @@ export function App() {
         (cur.mood ?? mood) === (next.mood ?? mood) &&
         (cur.year ?? year) === (next.year ?? year) &&
         (cur.discoverYear ?? undefined) === (next.discoverYear ?? undefined) &&
+        (cur.page ?? 1) === (next.page ?? 1) &&
         JSON.stringify(cur.genres ?? genres) === JSON.stringify(next.genres ?? genres)
       ) {
         return prev;
@@ -1088,6 +1110,8 @@ export function App() {
         nonce: discoverYearNonceRef.current,
       });
     }
+    skipNextLibraryPageResetRef.current = true;
+    setPage(entry.page ?? 1);
     setTab(entry.tab);
     const targetScroll = entry.scrollTop ?? 0;
     requestAnimationFrame(() => {
@@ -1146,6 +1170,25 @@ export function App() {
       setNavIndex(nextIdx);
       applyNavEntry(targetEntry);
     }
+  }
+
+  function navigateToPage(nextPage: number) {
+    setPage(nextPage);
+    setNavHistory((prev) => {
+      const cur = prev[navIndex];
+      if (!cur || (cur.page ?? 1) === nextPage) return prev;
+      const currentScroll = mainRef.current?.scrollTop ?? 0;
+      const trimmed = prev.slice(0, navIndex + 1).map((entry, idx) =>
+        idx === navIndex ? { ...entry, scrollTop: currentScroll } : entry,
+      );
+      trimmed.push({ ...cur, page: nextPage, scrollTop: 0 });
+      if (trimmed.length > 50) trimmed.shift();
+      setNavIndex(trimmed.length - 1);
+      return trimmed;
+    });
+    requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = 0;
+    });
   }
 
   function openDetail(id: number, logId?: number) {
@@ -1232,12 +1275,15 @@ export function App() {
   }
 
   function openDirectorPage(dir: string) {
+    setPersonSearch("");
+    setPage(1);
     pushNav({
       tab,
       selectedId: null,
       discoverDetailTarget: null,
       directorTarget: dir,
       selectedListId: tab === "lists" ? selectedListId : null,
+      page: 1,
     });
     requestAnimationFrame(() => {
       if (mainRef.current) mainRef.current.scrollTop = 0;
@@ -1267,6 +1313,7 @@ export function App() {
     if (nextLibraryType !== undefined) {
       setLibraryType(nextLibraryType);
     }
+    setPage(1);
     pushNav({
       tab: nextTab,
       selectedId: null,
@@ -1278,6 +1325,7 @@ export function App() {
       mood: targetMood,
       year,
       genres,
+      page: 1,
     });
     if (nextStatus !== undefined) {
       setWatchStatus(nextStatus);
@@ -1304,12 +1352,15 @@ export function App() {
     if (selectionMode || selectedIds.size > 0) {
       clearSelection();
     }
+    setListDetailSearch("");
+    setPage(1);
     pushNav({
       tab: "lists",
       selectedId: null,
       discoverDetailTarget: null,
       directorTarget: null,
       selectedListId: listId,
+      page: 1,
     });
     requestAnimationFrame(() => {
       if (mainRef.current) mainRef.current.scrollTop = 0;
@@ -1390,7 +1441,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("mouseup", onMouseUp);
-    return () => {
+  return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("mouseup", onMouseUp);
     };
@@ -1529,6 +1580,85 @@ export function App() {
 
   const appWindow = getCurrentWindow();
 
+  const headerSearch = (() => {
+    if (createCustomRequest !== null || selectedId !== null || discoverDetailTarget !== null) {
+      return null;
+    }
+    if (directorTarget !== null) {
+      return {
+        value: personSearch,
+        onChange: setPersonSearch,
+        placeholder: `Search ${directorTarget}'s titles`,
+      };
+    }
+    switch (tab) {
+      case "library":
+        return {
+          value: search,
+          onChange: setSearch,
+          placeholder: "Filter library",
+        };
+      case "discover":
+        return {
+          value: discoverQuery,
+          onChange: setDiscoverQuery,
+          placeholder: "Search movies & TV shows",
+          onSubmit: () => setDiscoverSubmitted(discoverQuery.trim()),
+          onClear: () => {
+            setDiscoverQuery("");
+            setDiscoverSubmitted("");
+          },
+        };
+      case "directors":
+        return {
+          value: directorsSearch,
+          onChange: setDirectorsSearch,
+          placeholder: "Filter directors",
+        };
+      case "diary":
+        return {
+          value: diarySearch,
+          onChange: setDiarySearch,
+          placeholder: "Search diary...",
+        };
+      case "entries":
+        return {
+          value: entriesSearch,
+          onChange: setEntriesSearch,
+          placeholder: "Search entries...",
+        };
+      case "lists":
+        return selectedListId !== null
+          ? {
+              value: listDetailSearch,
+              onChange: setListDetailSearch,
+              placeholder:
+                activeListSummary?.list_type === "person"
+                  ? "Filter artists..."
+                  : "Filter titles...",
+            }
+          : {
+              value: listsSearch,
+              onChange: setListsSearch,
+              placeholder: "Filter lists...",
+            };
+      case "wishlist":
+        return {
+          value: wishlistSearch,
+          onChange: setWishlistSearch,
+          placeholder: "Filter notifying",
+        };
+      case "downloads":
+        return {
+          value: downloadsSearch,
+          onChange: setDownloadsSearch,
+          placeholder: "Filter downloads",
+        };
+      default:
+        return null;
+    }
+  })();
+
   return (
     <PaginationFooterProvider value={paginationFooter.contextValue}>
     <div className="flex h-screen flex-col overflow-hidden bg-[hsl(var(--background))] text-[hsl(var(--foreground))]">
@@ -1629,6 +1759,7 @@ export function App() {
         setAiOpen={setAiOpen}
         switchTab={switchTab}
         customTitleDraftOpen={createCustomRequest !== null}
+        headerSearch={headerSearch}
       />
 
         {/* Scrollable Body */}
@@ -1705,6 +1836,10 @@ export function App() {
             <PersonView
               personName={directorTarget}
               mediaType={mediaTypeFilter}
+              searchQuery={personSearch}
+              onSearchChange={setPersonSearch}
+              page={page}
+              onPageChange={navigateToPage}
               onBack={goBack}
               onOpenMedia={(id) => openDetail(id)}
               onOpenDiscoverDetail={openDiscoverDetail}
@@ -1722,6 +1857,8 @@ export function App() {
               submittedQuery={discoverSubmitted}
               onSubmitQuery={(q) => setDiscoverSubmitted(q)}
               yearOverride={discoverYearRequest}
+              page={page}
+              onPageChange={navigateToPage}
               onOpenSettings={() => {
                 setSettingsSection("yts");
                 switchTab("settings");
@@ -1739,12 +1876,20 @@ export function App() {
           ) : tab === "diary" ? (
             <DiaryView
               mediaType={mediaTypeFilter}
+              searchQuery={diarySearch}
+              onSearchChange={setDiarySearch}
+              page={page}
+              onPageChange={navigateToPage}
               onOpenDetail={(id, entryId) => openDetail(id, entryId)}
               onNotify={notifyMessage}
             />
           ) : tab === "entries" ? (
             <EntriesView
               mediaType={mediaTypeFilter}
+              searchQuery={entriesSearch}
+              onSearchChange={setEntriesSearch}
+              page={page}
+              onPageChange={navigateToPage}
               onOpenDetail={(id, entryId) => openDetail(id, entryId)}
               onNotify={notifyMessage}
             />
@@ -1753,6 +1898,10 @@ export function App() {
               <ListDetailView
                 listId={selectedListId}
                 mediaType={mediaTypeFilter}
+                searchQuery={listDetailSearch}
+                onSearchChange={setListDetailSearch}
+                page={page}
+                onPageChange={navigateToPage}
                 onBack={goBack}
                 onOpenTitle={(id) => openDetail(id)}
                 onOpenPerson={(name) => openDirectorPage(name)}
@@ -1770,6 +1919,8 @@ export function App() {
               <ListsView
                 onOpenList={openList}
                 onNotify={notifyMessage}
+                searchQuery={listsSearch}
+                onSearchChange={setListsSearch}
                 selectedTags={listTagFilter}
                 onSelectedTagsChange={setListTagFilter}
               />
@@ -1817,6 +1968,8 @@ export function App() {
               onTypeFilterChange={setDownloadsTypeFilter}
               searchText={downloadsSearch}
               onSearchChange={setDownloadsSearch}
+              page={page}
+              onPageChange={navigateToPage}
               onOpenSettings={() => {
                 setSettingsSection("torrents");
                 switchTab("settings");
@@ -1841,6 +1994,10 @@ export function App() {
             <DirectorsView
               items={libraryItems}
               mediaType="all"
+              searchQuery={directorsSearch}
+              onSearchChange={setDirectorsSearch}
+              page={page}
+              onPageChange={navigateToPage}
               onOpenDirector={openDirectorPage}
             />
           ) : null}
@@ -1892,10 +2049,7 @@ export function App() {
             tab === "library" ? (
       <LibraryPage
         viewMode={viewMode}
-        searchPlaceholder="Filter library"
         emptyMessage="No items match your current filters"
-        search={search}
-        setSearch={setSearch}
         hasActiveFilters={hasActiveFilters}
         clearFilters={clearFilters}
         updateViewMode={updateViewMode}
@@ -1952,7 +2106,7 @@ export function App() {
         safePage={safePage}
         totalPages={totalPages}
         pageSize={pageSize}
-        setPage={setPage}
+        setPage={navigateToPage}
       />
           ) : null}
         </main>

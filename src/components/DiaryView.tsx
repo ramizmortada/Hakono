@@ -8,10 +8,8 @@ import {
   Film,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
   Tv,
-  X,
 } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
 import { entriesToCsv } from "@/lib/entriesExport";
@@ -34,7 +32,6 @@ import { ManageTagsDialog } from "@/components/ManageTagsDialog";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
 import { BulkTagAction } from "@/components/ui/bulk-tag-action";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { MediaTypeBadge } from "@/components/ui/media-type-badge";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 import { Select } from "@/components/ui/select";
@@ -49,6 +46,10 @@ import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
 
 interface DiaryViewProps {
   mediaType: "all" | "movie" | "tv";
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
+  page?: number;
+  onPageChange?: (page: number) => void;
   onOpenDetail: (mediaItemId: number, entryId?: number) => void;
   onNotify?: (msg: string) => void;
 }
@@ -134,14 +135,24 @@ function toEditableEntry(item: DiaryEntryItem): Entry {
   };
 }
 
-export function DiaryView({ mediaType, onOpenDetail, onNotify }: DiaryViewProps) {
+export function DiaryView({
+  mediaType,
+  searchQuery: controlledSearch,
+  onSearchChange,
+  page: controlledPage,
+  onPageChange,
+  onOpenDetail,
+  onNotify,
+}: DiaryViewProps) {
   const queryClient = useQueryClient();
   const [entryType, setEntryType] = useState<"all" | "logs_only" | "reviews_only">("all");
   const [tierFilter, setTierFilter] = useState<"all" | Tier | "unrated">("all");
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
   const [rewatchesOnly, setRewatchesOnly] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [search, setSearch] = useState("");
+  const [localSearch] = useState("");
+  const search = controlledSearch ?? localSearch;
+  void onSearchChange;
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<DiaryEntryItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DiaryEntryItem | null>(null);
@@ -211,12 +222,26 @@ export function DiaryView({ mediaType, onOpenDetail, onNotify }: DiaryViewProps)
     [tagFilteredItems, search, searchActive],
   );
 
-  const [page, setPage] = useState(1);
+  const [localPage, setLocalPage] = useState(1);
+  const page = controlledPage ?? localPage;
+  const setPage = (nextPage: number) => {
+    if (onPageChange) onPageChange(nextPage);
+    else setLocalPage(nextPage);
+  };
   const rootRef = useRef<HTMLDivElement>(null);
   const skipScrollResetRef = useRef(true);
 
+  const prevDiaryFilterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setPage(1);
+    const key = JSON.stringify([mediaType, entryType, tierFilter, selectedMonth, rewatchesOnly, selectedTags, search]);
+    if (prevDiaryFilterKeyRef.current === null) {
+      prevDiaryFilterKeyRef.current = key;
+      return;
+    }
+    if (prevDiaryFilterKeyRef.current !== key) {
+      prevDiaryFilterKeyRef.current = key;
+      setPage(1);
+    }
   }, [mediaType, entryType, tierFilter, selectedMonth, rewatchesOnly, selectedTags, search]);
 
   const { items: pageItems, totalPages, safePage } = useMemo(
@@ -374,26 +399,7 @@ export function DiaryView({ mediaType, onOpenDetail, onNotify }: DiaryViewProps)
   return (
     <div ref={rootRef} className="flex flex-col gap-4">
       {/* Compact Header Toolbar */}
-      <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex min-h-16 flex-wrap items-center justify-between gap-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 py-2 backdrop-blur-md">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search diary..."
-            className="h-8 w-56 pl-8 pr-7 text-xs"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-
+      <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex min-h-16 flex-wrap items-center justify-start gap-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 py-2 backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-1.5">
           <EntryTypeFilterSelect
             value={entryType}

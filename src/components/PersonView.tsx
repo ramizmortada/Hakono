@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownWideNarrow,
@@ -6,10 +6,8 @@ import {
   Link2,
   Loader2,
   MapPin,
-  Search,
   Unlink,
   User,
-  X,
 } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
@@ -24,7 +22,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
-import { Input } from "@/components/ui/input";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 import { Select } from "@/components/ui/select";
 import {
@@ -33,10 +30,8 @@ import {
 } from "@/components/ui/storage-filter-select";
 import { StatusFilterSelect } from "@/components/ui/status-filter-select";
 import { Toast, useToast } from "@/components/ui/toast";
-import { Tooltip } from "@/components/ui/tooltip";
 import { YearDecadePicker } from "@/components/ui/year-decade-picker";
 import { matchesStatusFilter } from "@/lib/mediaStatus";
-import { cn } from "@/lib/utils";
 
 type PersonFilmographySort =
   | "year_desc"
@@ -48,6 +43,10 @@ type PersonFilmographySort =
 interface PersonViewProps {
   personName: string;
   mediaType: "all" | "movie" | "tv";
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
+  page?: number;
+  onPageChange?: (page: number) => void;
   onBack: () => void;
   onOpenMedia: (id: number) => void;
   onOpenDiscoverDetail: (target: DiscoverDetailTarget) => void;
@@ -58,6 +57,10 @@ interface PersonViewProps {
 export function PersonView({
   personName,
   mediaType: _mediaType,
+  searchQuery: controlledSearch,
+  onSearchChange,
+  page: controlledPage,
+  onPageChange,
   onBack,
   onOpenMedia,
   onOpenDiscoverDetail,
@@ -71,8 +74,15 @@ export function PersonView({
   const [trackStatusFilter, setTrackStatusFilter] = useState<string>("all");
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
   const [selectedYear, setSelectedYear] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [page, setPage] = useState(1);
+  const [localSearchQuery, setLocalSearchQuery] = useState("");
+  const searchQuery = controlledSearch ?? localSearchQuery;
+  const setSearchQuery = onSearchChange ?? setLocalSearchQuery;
+  const [localPage, setLocalPage] = useState(1);
+  const page = controlledPage ?? localPage;
+  const setPage = (nextPage: number) => {
+    if (onPageChange) onPageChange(nextPage);
+    else setLocalPage(nextPage);
+  };
   const pageSize = 36;
   const [linkOpen, setLinkOpen] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
@@ -213,6 +223,17 @@ export function PersonView({
         return false;
       }
       const dl = findInDownloads(i);
+      if (storageFilter === "available") {
+        const avail =
+          Boolean(i.on_disk) ||
+          Boolean(dl) ||
+          queryClient.getQueryData<boolean>([
+            "title-availability",
+            i.media_type,
+            i.tmdb_id,
+          ]) === true;
+        if (!avail) return false;
+      }
       if (storageFilter === "on_disk" && !i.on_disk) return false;
       if (storageFilter === "not_on_disk" && i.on_disk) return false;
       if (storageFilter === "downloads" && !dl) return false;
@@ -289,8 +310,17 @@ export function PersonView({
     setSearchQuery("");
   }
 
+  const prevPersonFilterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setPage(1);
+    const key = JSON.stringify([personName, storageFilter, trackStatusFilter, roleFilter, searchQuery, selectedGenres, selectedYear, sortBy]);
+    if (prevPersonFilterKeyRef.current === null) {
+      prevPersonFilterKeyRef.current = key;
+      return;
+    }
+    if (prevPersonFilterKeyRef.current !== key) {
+      prevPersonFilterKeyRef.current = key;
+      setPage(1);
+    }
   }, [personName, storageFilter, trackStatusFilter, roleFilter, searchQuery, selectedGenres, selectedYear, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
@@ -446,32 +476,7 @@ export function PersonView({
       </div>
 
       {/* Filmography Filters */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-64 shrink-0">
-          <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[hsl(var(--muted-foreground))]" />
-          <Input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={`Search ${profile.name}'s titles`}
-            className={cn("h-8 text-xs", searchQuery ? "pl-8 pr-7" : "pl-8")}
-          />
-          {searchQuery && (
-            <Tooltip
-              content="Clear search"
-              side="bottom"
-              className="absolute right-1.5 top-1.5"
-            >
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                className="rounded p-0.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </Tooltip>
-          )}
-        </div>
-
+      <div className="flex flex-wrap items-center justify-start gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="mr-1 font-mono text-xs text-[hsl(var(--muted-foreground))] tabular-nums">
             {filteredItems.length} title{filteredItems.length === 1 ? "" : "s"}

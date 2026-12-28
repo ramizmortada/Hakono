@@ -7,12 +7,10 @@ import {
   List as ListIcon,
   ListOrdered,
   Plus,
-  Search,
   Trash2,
   Users,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { CreateListDialog } from "@/components/CreateListDialog";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
 import { ListSummaryCard } from "@/components/ListSummaryCard";
@@ -58,6 +56,8 @@ import type { CustomListSummary, ListMode, ListType } from "@/types";
 interface ListsViewProps {
   onOpenList: (listId: number) => void;
   onNotify?: (msg: string) => void;
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
   /** Controlled tag filter so list-detail tag clicks can navigate here filtered. */
   selectedTags: string[];
   onSelectedTagsChange: (tags: string[]) => void;
@@ -66,11 +66,15 @@ interface ListsViewProps {
 export function ListsView({
   onOpenList,
   onNotify,
+  searchQuery: controlledSearch,
+  onSearchChange,
   selectedTags,
   onSelectedTagsChange,
 }: ListsViewProps) {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const [localSearch] = useState("");
+  const search = controlledSearch ?? localSearch;
+  void onSearchChange;
   const [filter, setFilter] = useState<ListsFilter>("all");
   const [sortOrder, setSortOrder] = useState<ListSortOrder>(DEFAULT_LIST_SORT);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -272,16 +276,6 @@ export function ListsView({
       {/* F2: standard sticky full-bleed toolbar row (filters + actions) — the
           page name lives in the header pill. Wraps cleanly on narrow widths. */}
       <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex min-h-16 flex-wrap items-center gap-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 py-2 backdrop-blur-md">
-        <div className="relative min-w-[180px] flex-1 max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[hsl(var(--muted-foreground))]" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter lists..."
-            className="pl-8"
-          />
-        </div>
-
         <ListFilterSelect value={filter} onChange={setFilter} />
 
         <TagFilter

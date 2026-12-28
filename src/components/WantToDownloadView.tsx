@@ -3,8 +3,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Loader2,
   RefreshCw,
-  Search,
-  X,
 } from "lucide-react";
 import { api, localImageUrl } from "../lib/api";
 import { discoverDetailTargetFromWishlistItem } from "@/app/discoverTitleActions";
@@ -25,12 +23,10 @@ import { MediaCard, mediaFromWishlistItem } from "./MediaCard";
 import { MediaGridSkeleton } from "./ui/skeleton";
 import { Button } from "./ui/button";
 import { ClearFiltersButton } from "./ui/clear-filters-button";
-import { Input } from "./ui/input";
 import { Select } from "./ui/select";
 import { Toast, useToast } from "./ui/toast";
 import { Tooltip } from "./ui/tooltip";
 import { DiscoverContextMenu } from "./DiscoverContextMenu";
-import { cn } from "../lib/utils";
 
 interface WantToDownloadViewProps {
   mediaType: "all" | "movie" | "tv";
@@ -209,33 +205,8 @@ export function WantToDownloadView({
   return (
     <div className="space-y-5 pb-12">
       {/* Filter Toolbar */}
-      <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex h-16 flex-nowrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 backdrop-blur-md">
-        <div className="relative w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[hsl(var(--muted-foreground))]" />
-          <Input
-            value={searchText}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Filter notifying"
-            className={cn("h-8 text-xs", searchText ? "pl-8 pr-7" : "pl-8")}
-          />
-          {searchText && (
-            <Tooltip
-              content="Clear search"
-              side="bottom"
-              className="absolute right-1.5 top-1.5"
-            >
-              <button
-                type="button"
-                onClick={() => onSearchChange("")}
-                className="rounded p-0.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </Tooltip>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex h-16 flex-nowrap items-center justify-start gap-3 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 backdrop-blur-md">
+        <div className="flex flex-1 flex-wrap items-center gap-2">
           <div>
             <Select
               size="sm"
@@ -327,6 +298,7 @@ export function WantToDownloadView({
             type="button"
             size="sm"
             variant="outline"
+            className="ml-auto"
             disabled={checking || savingQuality || items.length === 0}
             onClick={handleCheckAvailability}
           >

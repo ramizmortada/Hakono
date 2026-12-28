@@ -38,6 +38,7 @@ import type { FacetOption } from "../lib/tmdbFacets.ts";
 export type LibraryMediaTypeFilter = "all" | "movie" | "tv";
 export type LibraryPresenceFilter =
   | "all"
+  | "available"
   | "on_disk"
   | "not_on_disk"
   | "downloads"
@@ -336,12 +337,21 @@ export interface PresenceFilterInput {
   libraryPresence: LibraryPresenceFilter;
   qbtTorrents: TorrentItem[];
   wishlistKeySet: Set<string>;
+  isAvailable?: (item: MediaItem) => boolean;
 }
 
 export function applyPresenceFilter(
   items: MediaItem[],
   input: PresenceFilterInput,
 ): MediaItem[] {
+  if (input.libraryPresence === "available") {
+    return items.filter(
+      (item) =>
+        item.file_count > 0 ||
+        Boolean(findDownloadTorrentForItem(item, input.qbtTorrents)) ||
+        Boolean(input.isAvailable?.(item)),
+    );
+  }
   if (input.libraryPresence === "downloads") {
     return items.filter((item) =>
       Boolean(findDownloadTorrentForItem(item, input.qbtTorrents)),

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpDown, Plus, Search, Settings, X } from "lucide-react";
+import { ArrowUpDown, Plus, Settings, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { OFFICIAL_GENRES, normalizeGenreNames } from "@/lib/genres";
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
@@ -11,7 +11,6 @@ import { MediaGridSkeleton } from "@/components/ui/skeleton";
 import { DiscoverContextMenu } from "@/components/DiscoverContextMenu";
 import { Button } from "@/components/ui/button";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
   StorageFilterSelect,
@@ -24,7 +23,6 @@ import { YearDecadePicker } from "@/components/ui/year-decade-picker";
 import { Toast, useToast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { PaginationBar } from "@/components/ui/pagination-bar";
-import { cn } from "@/lib/utils";
 import { TMDB_COUNTRY_OPTIONS, TMDB_LANGUAGE_OPTIONS } from "@/lib/tmdbFacets";
 import { matchesStatusFilter } from "@/lib/mediaStatus";
 import {
@@ -43,6 +41,8 @@ interface DiscoverViewProps {
   submittedQuery: string;
   onSubmitQuery: (q: string) => void;
   yearOverride?: { year: string; nonce: number } | null;
+  page?: number;
+  onPageChange?: (page: number) => void;
   onOpenSettings: () => void;
   onOpenMedia: (id: number) => void;
   onOpenDiscoverDetail: (target: DiscoverDetailTarget) => void;
@@ -111,11 +111,13 @@ function loadSavedDiscoverFilters(): SavedDiscoverFilters {
 
 export function DiscoverView({
   mediaType,
-  query,
+  query: _query,
   onQueryChange,
   submittedQuery,
   onSubmitQuery,
   yearOverride,
+  page: controlledPage,
+  onPageChange,
   onOpenSettings,
   onOpenMedia,
   onOpenDiscoverDetail,
@@ -139,7 +141,12 @@ export function DiscoverView({
   const [sortBy, setSortBy] = useState<DiscoverSort>(initialFilters.sortBy);
   const [selectedLanguage, setSelectedLanguage] = useState<string>(initialFilters.language);
   const [selectedCountry, setSelectedCountry] = useState<string>(initialFilters.country);
-  const [page, setPage] = useState(1);
+  const [localPage, setLocalPage] = useState(1);
+  const page = controlledPage ?? localPage;
+  const setPage = (nextPage: number) => {
+    if (onPageChange) onPageChange(nextPage);
+    else setLocalPage(nextPage);
+  };
 
   useEffect(() => {
     if (!yearOverride) return;
@@ -152,9 +159,18 @@ export function DiscoverView({
     null,
   );
 
+  const prevDiscoverFilterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setPage(1);
-    setBypassCorrectionFor(null);
+    const key = JSON.stringify([submittedQuery, mediaType, selectedYear, selectedGenres, sortBy, selectedLanguage, selectedCountry]);
+    if (prevDiscoverFilterKeyRef.current === null) {
+      prevDiscoverFilterKeyRef.current = key;
+      return;
+    }
+    if (prevDiscoverFilterKeyRef.current !== key) {
+      prevDiscoverFilterKeyRef.current = key;
+      setPage(1);
+      setBypassCorrectionFor(null);
+    }
   }, [submittedQuery, mediaType, selectedYear, selectedGenres, sortBy, selectedLanguage, selectedCountry]);
 
   useEffect(() => {
@@ -277,6 +293,17 @@ export function DiscoverView({
 
   const filteredItems = items.filter((i) => {
     const dl = findInDownloads(i);
+    if (storageFilter === "available") {
+      const avail =
+        Boolean(i.on_disk) ||
+        Boolean(dl) ||
+        queryClient.getQueryData<boolean>([
+          "title-availability",
+          i.media_type,
+          i.tmdb_id,
+        ]) === true;
+      if (!avail) return false;
+    }
     if (storageFilter === "on_disk" && !i.on_disk) return false;
     if (storageFilter === "not_on_disk" && i.on_disk) return false;
     if (storageFilter === "downloads" && !dl) return false;
@@ -349,47 +376,9 @@ export function DiscoverView({
       <Toast message={toast} />
 
       {/* Filter Toolbar */}
-      <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex h-16 flex-nowrap items-center justify-between gap-3 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 backdrop-blur-md">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSubmitQuery(query.trim());
-          }}
-          className="flex items-center gap-1.5"
-        >
-          <div className="relative w-60">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[hsl(var(--muted-foreground))]" />
-            <Input
-              value={query}
-              onChange={(e) => onQueryChange(e.target.value)}
-              placeholder="Search movies & TV shows"
-              className={cn("h-8 text-xs", query ? "pl-8 pr-7" : "pl-8")}
-            />
-            {query && (
-              <Tooltip
-                content="Clear search"
-                side="bottom"
-                className="absolute right-1.5 top-1.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    onQueryChange("");
-                    onSubmitQuery("");
-                  }}
-                  className="rounded p-0.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-          <Button type="submit" size="sm" variant="secondary" className="h-8">
-            Search
-          </Button>
-        </form>
+      <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex h-16 flex-nowrap items-center justify-start gap-3 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 backdrop-blur-md">
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-1 flex-wrap items-center justify-start gap-2">
           <StorageFilterSelect
             value={storageFilter}
             onChange={setStorageFilter}

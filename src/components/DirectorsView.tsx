@@ -8,7 +8,7 @@ import {
 } from "@/lib/search";
 import { fetchPeopleSearch } from "@/lib/searchRecovery";
 import { rankByQuery, rerankByQuery } from "@/lib/fuzzy";
-import { ArrowUpDown, Search, User, X } from "lucide-react";
+import { ArrowUpDown, User } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
 import {
   buildDirectorSummaries,
@@ -26,16 +26,17 @@ import type { MediaItem } from "@/types";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { FacetCombobox } from "@/components/ui/facet-combobox";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
-import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { Tooltip } from "@/components/ui/tooltip";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 import { YearDecadePicker } from "@/components/ui/year-decade-picker";
-import { cn } from "@/lib/utils";
 
 interface DirectorsViewProps {
   items: MediaItem[];
   mediaType?: "all" | "movie" | "tv";
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
+  page?: number;
+  onPageChange?: (page: number) => void;
   onOpenDirector: (director: string) => void;
 }
 
@@ -55,17 +56,28 @@ const SORT_ICONS = {
 export function DirectorsView({
   items,
   mediaType = "all",
+  searchQuery: controlledSearch,
+  onSearchChange,
+  page: controlledPage,
+  onPageChange,
   onOpenDirector,
 }: DirectorsViewProps) {
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const [localSearch] = useState("");
+  const search = controlledSearch ?? localSearch;
+  void onSearchChange;
   const [sortBy, setSortBy] = useState<DirectorSort>("count_desc");
   const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "tv">("all");
   const [filters, setFilters] = useState<DirectorFilters>({
     ...DEFAULT_DIRECTOR_FILTERS,
     genres: [],
   });
-  const [page, setPage] = useState(1);
+  const [localPage, setLocalPage] = useState(1);
+  const page = controlledPage ?? localPage;
+  const setPage = (nextPage: number) => {
+    if (onPageChange) onPageChange(nextPage);
+    else setLocalPage(nextPage);
+  };
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState({ cols: 4, rows: 6 });
   const pageSize = layout.cols * layout.rows;
@@ -198,8 +210,17 @@ export function DirectorsView({
     })).map((r) => r.item);
   }, [directors, filters, search, sortBy, watchYears]);
 
+  const prevDirectorsFilterKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    setPage(1);
+    const key = JSON.stringify([search, sortBy, mediaType, typeFilter, filters, pageSize, watchYears]);
+    if (prevDirectorsFilterKeyRef.current === null) {
+      prevDirectorsFilterKeyRef.current = key;
+      return;
+    }
+    if (prevDirectorsFilterKeyRef.current !== key) {
+      prevDirectorsFilterKeyRef.current = key;
+      setPage(1);
+    }
   }, [search, sortBy, mediaType, typeFilter, filters, pageSize, watchYears]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -257,27 +278,6 @@ export function DirectorsView({
       {/* Sticky Toolbar: shared filter controls directly in the header */}
       <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 py-2 backdrop-blur-md">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <div className="relative w-44">
-            <Search className="pointer-events-none absolute left-2.5 top-2 h-4 w-4 text-[hsl(var(--muted-foreground))]" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter directors"
-              className={cn("h-8 text-xs", search ? "pl-8 pr-7" : "pl-8")}
-            />
-            {search && (
-              <Tooltip content="Clear search" side="bottom" className="absolute right-1.5 top-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSearch("")}
-                  className="rounded p-0.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-
           <Select
             size="sm"
             value={typeFilter}
