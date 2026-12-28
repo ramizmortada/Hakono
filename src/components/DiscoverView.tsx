@@ -4,13 +4,13 @@ import { ArrowUpDown, Plus, Search, Settings, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { OFFICIAL_GENRES, normalizeGenreNames } from "@/lib/genres";
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
-import { discoverWishlistToggleKey } from "@/lib/wishlistIdentity";
 import { toggleDiscoverItemWishlist } from "@/lib/wishlistActions";
 import type { DiscoverDetailTarget, DiscoverItem, TorrentItem } from "@/types";
 import { MediaCard, mediaFromDiscoverItem } from "@/components/MediaCard";
 import { MediaGridSkeleton } from "@/components/ui/skeleton";
 import { DiscoverContextMenu } from "@/components/DiscoverContextMenu";
 import { Button } from "@/components/ui/button";
+import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
@@ -42,6 +42,7 @@ interface DiscoverViewProps {
   onQueryChange: (q: string) => void;
   submittedQuery: string;
   onSubmitQuery: (q: string) => void;
+  yearOverride?: { year: string; nonce: number } | null;
   onOpenSettings: () => void;
   onOpenMedia: (id: number) => void;
   onOpenDiscoverDetail: (target: DiscoverDetailTarget) => void;
@@ -114,6 +115,7 @@ export function DiscoverView({
   onQueryChange,
   submittedQuery,
   onSubmitQuery,
+  yearOverride,
   onOpenSettings,
   onOpenMedia,
   onOpenDiscoverDetail,
@@ -131,11 +133,19 @@ export function DiscoverView({
     initialFilters.trackStatusFilter,
   );
   const [selectedGenres, setSelectedGenres] = useState<string[]>(initialFilters.genres);
-  const [selectedYear, setSelectedYear] = useState<string>(initialFilters.year);
+  const [selectedYear, setSelectedYear] = useState<string>(
+    yearOverride?.year ?? initialFilters.year,
+  );
   const [sortBy, setSortBy] = useState<DiscoverSort>(initialFilters.sortBy);
   const [selectedLanguage, setSelectedLanguage] = useState<string>(initialFilters.language);
   const [selectedCountry, setSelectedCountry] = useState<string>(initialFilters.country);
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    if (!yearOverride) return;
+    setSelectedYear(yearOverride.year);
+    setPage(1);
+  }, [yearOverride?.nonce, yearOverride?.year]);
   // Set when the user clicks "Search ... instead" on a corrected search: the
   // next query for this text skips auto-correction and shows TMDB's raw result.
   const [bypassCorrectionFor, setBypassCorrectionFor] = useState<string | null>(
@@ -165,7 +175,6 @@ export function DiscoverView({
     }
   }, [mediaType, storageFilter, trackStatusFilter, selectedGenres, selectedYear, sortBy, selectedLanguage, selectedCountry]);
   const { toast, showToast } = useToast(3500);
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -325,20 +334,14 @@ export function DiscoverView({
   }
 
   async function toggleWishlist(item: DiscoverItem) {
-    const key = discoverWishlistToggleKey(item);
-    setTogglingId(key);
-    try {
-      await toggleDiscoverItemWishlist(item);
-      showToast(
-        item.in_wishlist
-          ? `Removed "${item.title}" from Notifying`
-          : `Added "${item.title}" to Notifying`,
-      );
-      queryClient.invalidateQueries({ queryKey: ["want-to-download"] });
-      queryClient.invalidateQueries({ queryKey: ["discover-media"] });
-    } finally {
-      setTogglingId(null);
-    }
+    await toggleDiscoverItemWishlist(item);
+    showToast(
+      item.in_wishlist
+        ? `Removed "${item.title}" from Notifying`
+        : `Added "${item.title}" to Notifying`,
+    );
+    queryClient.invalidateQueries({ queryKey: ["want-to-download"] });
+    queryClient.invalidateQueries({ queryKey: ["discover-media"] });
   }
 
   return (
@@ -456,6 +459,8 @@ export function DiscoverView({
             </Select>
           )}
 
+          {hasActiveFilters && <ClearFiltersButton onClick={clearFilters} />}
+
           <Tooltip content="TMDB & Torrent Search Settings" side="bottom">
             <Button
               type="button"
@@ -539,14 +544,8 @@ export function DiscoverView({
                 key={key}
                 media={mediaFromDiscoverItem(item)}
                 downloadMatch={findInDownloads(item)}
-                isTogglingWishlist={togglingId === discoverWishlistToggleKey(item)}
                 selectedGenres={selectedGenres}
                 onSelect={() => openDiscoverItem(item)}
-                onOpenLibrary={
-                  item.on_disk && item.in_library_id != null
-                    ? () => onOpenMedia(item.in_library_id as number)
-                    : undefined
-                }
                 onSelectDirector={onOpenDirector}
                 onSelectYear={(y) => setSelectedYear(String(y))}
                 onToggleGenre={(g) =>
@@ -554,7 +553,6 @@ export function DiscoverView({
                     prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g],
                   )
                 }
-                onToggleWishlist={() => toggleWishlist(item)}
                 onContextMenu={(e) => {
                   if (onDiscoverContextMenu) {
                     onDiscoverContextMenu(e, item);

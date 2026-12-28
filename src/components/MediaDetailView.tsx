@@ -113,6 +113,7 @@ interface MediaDetailViewProps {
   onOpenMedia: (mediaId: number) => void;
   onFilterByDirector: (director: string) => void;
   onFilterByGenre: (genre: string) => void;
+  onOpenYearInDiscover?: (year: number) => void;
   /** Opens Settings → Search Providers (yts) from the download options toolbar. */
   onOpenSettings: () => void;
   /** Opens a custom list from the Lists tab. */
@@ -131,6 +132,7 @@ export function MediaDetailView({
   onOpenMedia,
   onFilterByDirector,
   onFilterByGenre,
+  onOpenYearInDiscover,
   onOpenSettings,
   onOpenList,
 }: MediaDetailViewProps) {
@@ -1481,6 +1483,7 @@ export function MediaDetailView({
         notifyEnabled={availabilityId !== null}
         onFilterByDirector={onFilterByDirector}
         onFilterByGenre={onFilterByGenre}
+        onOpenYearInDiscover={onOpenYearInDiscover}
         onEditDetails={() => setEditingDetails(true)}
         onPlayTrailer={() => setTrailerOpen(true)}
         overview={overview}

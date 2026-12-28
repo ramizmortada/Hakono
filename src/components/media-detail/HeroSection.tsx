@@ -29,7 +29,9 @@ import { api } from "@/lib/api";
 import { isCustomTitle } from "@/lib/titleMetadata";
 import { cn, formatDuration } from "@/lib/utils";
 import { MediaTypeBadge } from "@/components/ui/media-type-badge";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
+  NotifyingBadge,
   StorageStateBadge,
   type StorageAvailability,
 } from "@/components/ui/storage-state-badge";
@@ -70,6 +72,7 @@ export interface HeroSectionProps {
   notifyEnabled: boolean;
   onFilterByDirector: (director: string) => void;
   onFilterByGenre: (genre: string) => void;
+  onOpenYearInDiscover?: (year: number) => void;
   onEditDetails: () => void;
   onPlayTrailer: () => void;
   overview: string | null;
@@ -119,6 +122,7 @@ export function HeroSection({
   notifyEnabled,
   onFilterByDirector,
   onFilterByGenre,
+  onOpenYearInDiscover,
   onEditDetails,
   onPlayTrailer,
   overview,
@@ -202,11 +206,11 @@ export function HeroSection({
                     )}
                     <StorageStateBadge
                       onDisk={Boolean(item && item.file_count > 0)}
-                      notifying={isInWishlist}
                       downloadMatch={detailDownloadMatch ?? undefined}
                       availability={detailAvailability}
                       className="h-6 gap-1.5 px-2.5 text-[11px]"
                     />
+                    {isInWishlist && <NotifyingBadge className="h-6 px-2" />}
                     {item?.resolution && (
                       <Badge variant="secondary">{item.resolution}</Badge>
                     )}
@@ -358,9 +362,21 @@ export function HeroSection({
                 <h1 className="mt-3 text-3xl font-medium tracking-tight tabular-nums">
                   {title}{" "}
                   {year != null && year > 0 && (
-                    <span className="font-normal text-[hsl(var(--muted-foreground))]">
-                      ({year})
-                    </span>
+                    onOpenYearInDiscover ? (
+                      <Tooltip content={`Discover titles from ${year}`} side="top">
+                        <button
+                          type="button"
+                          onClick={() => onOpenYearInDiscover(year)}
+                          className="font-normal text-[hsl(var(--muted-foreground))] transition-colors hover:text-[hsl(var(--primary))] cursor-pointer"
+                        >
+                          ({year})
+                        </button>
+                      </Tooltip>
+                    ) : (
+                      <span className="font-normal text-[hsl(var(--muted-foreground))]">
+                        ({year})
+                      </span>
+                    )
                   )}
                 </h1>
               </div>

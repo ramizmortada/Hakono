@@ -25,6 +25,7 @@ import { cn } from "@/lib/utils";
 import type { AppSettings } from "@/types";
 import type { ToastContent } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
+import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -37,9 +38,11 @@ import type { SortOption, StateFilter } from "./downloadsFilters";
 export interface DownloadsToolbarProps {
   appSettings: AppSettings | undefined;
   availableYears: number[];
+  clearFilters: () => void;
   clearSelection: () => void;
   engineLabel: string;
   genreOptions: { name: string; count: number }[];
+  hasActiveFilters: boolean;
   isQbt: boolean;
   onOpenSettings: () => void;
   onSearchChange?: (q: string) => void;
@@ -71,9 +74,11 @@ export default function DownloadsToolbar(props: DownloadsToolbarProps) {
   const {
     appSettings,
     availableYears,
+    clearFilters,
     clearSelection,
     engineLabel,
     genreOptions,
+    hasActiveFilters,
     isQbt,
     onOpenSettings,
     onSearchChange,
@@ -187,6 +192,8 @@ export default function DownloadsToolbar(props: DownloadsToolbarProps) {
                 <option value="size_desc">Sort: Size</option>
                 <option value="title_asc">Sort: Title (A–Z)</option>
               </Select>
+
+              {hasActiveFilters && <ClearFiltersButton onClick={clearFilters} />}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {!isQbt && appSettings && (

@@ -126,6 +126,14 @@ export type NavEntry = {
   directorTarget: string | null;
   /** Open custom list when `tab === "lists"`; part of history so Back/Forward restore it. */
   selectedListId?: number | null;
+  /** Library filter snapshot so switching Movies/Shows/status/mood/year/genre is recorded in history. */
+  libraryType?: MediaTypeFilter;
+  watchStatus?: string;
+  mood?: string;
+  year?: string;
+  genres?: string[];
+  /** Discover year when navigated from a title page's year link. */
+  discoverYear?: string;
   scrollTop?: number;
 };
 

@@ -12,6 +12,7 @@ import { FacetCombobox } from "@/components/ui/facet-combobox";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { MediaCard, mediaFromLibraryItem } from "@/components/MediaCard";
 import { MediaGridSkeleton } from "@/components/ui/skeleton";
 import {
@@ -220,19 +221,7 @@ export function LibraryPage({
 
         {/* Filter Bar */}
         <div className="flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-1.5 [&>*]:shrink-0">
-          {hasActiveFilters && (
-            <Tooltip content="Clear filters" side="bottom">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="Clear filters"
-                className="h-8 w-8 p-0"
-                onClick={clearFilters}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </Tooltip>
-          )}
+          {hasActiveFilters && <ClearFiltersButton onClick={clearFilters} />}
 
           {/* View Mode Toggle */}
           <div className="inline-flex h-8 items-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-0.5">
@@ -572,6 +561,7 @@ export function LibraryPage({
               onSelectYear={filterByYear}
               onSelectDirector={filterByDirector}
               onToggleGenre={filterByGenre}
+              selectedGenres={genres}
               selectionMode={selectionMode}
               selected={selectedIds.has(item.id)}
               onToggleSelect={(shiftKey) => toggleSelectId(item.id, shiftKey)}

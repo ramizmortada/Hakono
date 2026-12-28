@@ -23,7 +23,7 @@ import {
 } from "@/lib/directorStats";
 import { countryLabel, type FacetOption } from "@/lib/tmdbFacets";
 import type { MediaItem } from "@/types";
-import { Button } from "@/components/ui/button";
+import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { FacetCombobox } from "@/components/ui/facet-combobox";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
 import { Input } from "@/components/ui/input";
@@ -350,19 +350,7 @@ export function DirectorsView({
             <option value="complete">All Watched</option>
           </Select>
 
-          {activeFilterCount > 0 && (
-            <Tooltip content="Clear filters" side="bottom">
-              <Button
-                variant="ghost"
-                size="sm"
-                aria-label="Clear filters"
-                className="h-8 w-8 p-0"
-                onClick={clearFilters}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </Tooltip>
-          )}
+          {activeFilterCount > 0 && <ClearFiltersButton onClick={clearFilters} />}
         </div>
 
         <div className="flex shrink-0 items-center gap-2">

@@ -117,8 +117,14 @@ export function useLibrarySelection(params: LibrarySelectionParams) {
   }
 
   async function refreshAllLists() {
-    await queryClient.invalidateQueries({ queryKey: ["media-list"] });
-    await queryClient.invalidateQueries({ queryKey: ["filter-options"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["media-list"] }),
+      queryClient.invalidateQueries({ queryKey: ["filter-options"] }),
+      queryClient.invalidateQueries({ queryKey: ["discover-media"] }),
+      queryClient.invalidateQueries({ queryKey: ["person"] }),
+      queryClient.invalidateQueries({ queryKey: ["custom-list-detail"] }),
+      queryClient.invalidateQueries({ queryKey: ["want-to-download"] }),
+    ]);
   }
 
   async function runBulkInChunks<T>(

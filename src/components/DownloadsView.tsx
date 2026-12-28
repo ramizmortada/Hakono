@@ -810,9 +810,11 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
           <DownloadsToolbar
             appSettings={appSettings}
             availableYears={availableYears}
+            clearFilters={clearFilters}
             clearSelection={clearSelection}
             engineLabel={engineLabel}
             genreOptions={genreOptions}
+            hasActiveFilters={hasActiveFilters}
             isQbt={isQbt}
             onOpenSettings={onOpenSettings}
             onSearchChange={onSearchChange}

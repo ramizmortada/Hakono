@@ -1,9 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  BellOff,
-  Clock,
-  Download,
   Loader2,
   RefreshCw,
   Search,
@@ -11,18 +8,23 @@ import {
 } from "lucide-react";
 import { api, localImageUrl } from "../lib/api";
 import { discoverDetailTargetFromWishlistItem } from "@/app/discoverTitleActions";
-import { wishlistItemKey } from "@/lib/wishlistIdentity";
+import { localMediaIdFromExternalKey, wishlistItemKey } from "@/lib/wishlistIdentity";
 import { removeWishlistItem } from "@/lib/wishlistActions";
+import type { QuickPlayContext } from "@/lib/playback";
 import { rankByQuery } from "../lib/fuzzy";
 import type {
   AppSettings,
   DiscoverDetailTarget,
+  DiscoverItem,
+  MediaItem,
+  TorrentItem,
   UnifiedTorrentOption,
   WantToDownloadItem,
 } from "../types";
 import { MediaCard, mediaFromWishlistItem } from "./MediaCard";
 import { MediaGridSkeleton } from "./ui/skeleton";
 import { Button } from "./ui/button";
+import { ClearFiltersButton } from "./ui/clear-filters-button";
 import { Input } from "./ui/input";
 import { Select } from "./ui/select";
 import { Toast, useToast } from "./ui/toast";
@@ -34,30 +36,42 @@ interface WantToDownloadViewProps {
   mediaType: "all" | "movie" | "tv";
   searchText: string;
   onSearchChange: (q: string) => void;
+  allItems?: MediaItem[];
+  findDownloadForItem?: (item: MediaItem) => TorrentItem | undefined;
   onOpenDetail?: (id: number) => void;
   onOpenDiscoverDetail: (target: DiscoverDetailTarget) => void;
   onOpenDirector?: (director: string) => void;
+  onSelectYear?: (year: number) => void;
+  onToggleGenre?: (genre: string) => void;
+  onQuickPlay?: (filePath: string, context?: QuickPlayContext) => void;
   onLibraryContextMenu?: (
     e: React.MouseEvent,
     tmdbId: number,
     mediaType: "movie" | "tv",
   ) => boolean;
+  onDiscoverContextMenu?: (e: React.MouseEvent, item: DiscoverItem) => void;
 }
 
 export function WantToDownloadView({
   mediaType,
   searchText,
   onSearchChange,
+  allItems = [],
+  findDownloadForItem,
+  onOpenDetail,
   onOpenDiscoverDetail,
   onOpenDirector,
+  onSelectYear,
+  onToggleGenre,
+  onQuickPlay,
   onLibraryContextMenu,
+  onDiscoverContextMenu,
 }: WantToDownloadViewProps) {
   const queryClient = useQueryClient();
   const [checking, setChecking] = useState(false);
   const [availabilityFilter, setAvailabilityFilter] = useState<"all" | "available" | "waiting">("all");
   const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "tv">("all");
   const [qualityFilter, setQualityFilter] = useState<"all" | "2160p" | "1080p" | "720p">("all");
-  const [removingKey, setRemovingKey] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -83,6 +97,30 @@ export function WantToDownloadView({
   });
 
   const [savingQuality, setSavingQuality] = useState(false);
+
+  const libraryLookup = useMemo(() => {
+    const byId = new Map<number, MediaItem>();
+    const byTmdb = new Map<string, MediaItem>();
+    for (const m of allItems) {
+      byId.set(m.id, m);
+      if (m.tmdb_id != null) {
+        byTmdb.set(`${m.media_type}:${m.tmdb_id}`, m);
+      }
+    }
+    return { byId, byTmdb };
+  }, [allItems]);
+
+  const resolveLibraryMatch = (item: WantToDownloadItem): MediaItem | undefined => {
+    const localId = localMediaIdFromExternalKey(item.external_key);
+    if (localId != null) {
+      const byId = libraryLookup.byId.get(localId);
+      if (byId) return byId;
+    }
+    if (item.tmdb_id != null) {
+      return libraryLookup.byTmdb.get(`${item.media_type}:${item.tmdb_id}`);
+    }
+    return undefined;
+  };
 
   const handleQualityChange = async (
     nextQuality: AppSettings["notification_quality"],
@@ -156,8 +194,6 @@ export function WantToDownloadView({
   };
 
   const handleRemove = async (item: WantToDownloadItem) => {
-    const key = wishlistItemKey(item);
-    setRemovingKey(key);
     try {
       await removeWishlistItem(item);
       await queryClient.invalidateQueries({ queryKey: ["want-to-download"] });
@@ -165,8 +201,6 @@ export function WantToDownloadView({
       showToast(`Removed "${item.title}" from Notifying`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setRemovingKey(null);
     }
   };
 
@@ -247,6 +281,19 @@ export function WantToDownloadView({
               <option value="720p">720p</option>
             </Select>
           </div>
+          {(availabilityFilter !== "all" ||
+            typeFilter !== "all" ||
+            qualityFilter !== "all" ||
+            searchText.trim() !== "") && (
+            <ClearFiltersButton
+              onClick={() => {
+                setAvailabilityFilter("all");
+                setTypeFilter("all");
+                setQualityFilter("all");
+                onSearchChange("");
+              }}
+            />
+          )}
           <Tooltip
             content="Sets which release quality triggers notifications. Titles already available for this quality won't re-notify."
             side="bottom"
@@ -318,16 +365,18 @@ export function WantToDownloadView({
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
           {filteredItems.map((item) => {
             const key = wishlistItemKey(item);
-            const isRemoving = removingKey === key;
             const isUpcoming =
               !item.is_available &&
               item.year !== null &&
               item.year > currentYear;
+            const libMatch = resolveLibraryMatch(item);
+            const posterSrc = localImageUrl(item.poster_local_path);
 
             return (
               <MediaCard
                 key={key}
-                media={mediaFromWishlistItem(item)}
+                media={mediaFromWishlistItem(item, { libraryItem: libMatch })}
+                downloadMatch={libMatch ? findDownloadForItem?.(libMatch) : undefined}
                 availabilityOverride={
                   item.is_available
                     ? "available"
@@ -335,68 +384,51 @@ export function WantToDownloadView({
                       ? "upcoming"
                       : "not_available"
                 }
-                onSelect={() =>
+                onSelect={() => {
+                  if (libMatch && onOpenDetail) {
+                    onOpenDetail(libMatch.id);
+                    return;
+                  }
                   onOpenDiscoverDetail(
-                    discoverDetailTargetFromWishlistItem(
-                      item,
-                      localImageUrl(item.poster_local_path),
-                    ),
-                  )
-                }
+                    discoverDetailTargetFromWishlistItem(item, posterSrc),
+                  );
+                }}
+                onQuickPlay={onQuickPlay}
+                onSelectYear={onSelectYear}
                 onSelectDirector={onOpenDirector}
+                onToggleGenre={onToggleGenre}
                 onContextMenu={(e) => {
-                  if (item.tmdb_id != null && onLibraryContextMenu?.(e, item.tmdb_id, item.media_type)) {
+                  if (
+                    item.tmdb_id != null &&
+                    onLibraryContextMenu?.(e, item.tmdb_id, item.media_type)
+                  ) {
+                    return;
+                  }
+                  if (onDiscoverContextMenu) {
+                    onDiscoverContextMenu(e, {
+                      tmdb_id: item.tmdb_id ?? 0,
+                      media_type: item.media_type,
+                      title: item.title,
+                      year: item.year,
+                      director: item.director,
+                      genres: item.genres ?? [],
+                      runtime: item.runtime,
+                      overview: item.overview,
+                      poster_url: posterSrc,
+                      poster_local_path: item.poster_local_path,
+                      imdb_id: item.imdb_id ?? null,
+                      in_library_id: libMatch?.id ?? localMediaIdFromExternalKey(item.external_key),
+                      on_disk: Boolean(libMatch && libMatch.file_count > 0),
+                      track_status: libMatch?.track_status ?? "none",
+                      want_to_watch: Boolean(libMatch?.want_to_watch),
+                      planned_priority: libMatch?.planned_priority ?? null,
+                      tier: libMatch?.tier ?? null,
+                      in_wishlist: true,
+                    });
                     return;
                   }
                   setContextMenu({ x: e.clientX, y: e.clientY, item });
                 }}
-                footer={
-                  <div className="flex items-center gap-1.5 pt-1">
-                    {item.is_available ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-7 flex-1 px-2 text-[11px]"
-                        onClick={() =>
-                          onOpenDiscoverDetail(
-                            discoverDetailTargetFromWishlistItem(
-                              item,
-                              localImageUrl(item.poster_local_path),
-                            ),
-                          )
-                        }
-                      >
-                        <Download className="h-3 w-3" />
-                        Download
-                      </Button>
-                    ) : (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled
-                        className="h-7 flex-1 px-2 text-[11px] opacity-60"
-                      >
-                        <Clock className="h-3 w-3" />
-                        Not available yet
-                      </Button>
-                    )}
-                    <Tooltip content="Remove from Notifying" side="top">
-                      <button
-                        type="button"
-                        disabled={isRemoving}
-                        onClick={() => handleRemove(item)}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-zinc-400 transition hover:border-red-500/40 hover:bg-red-500/15 hover:text-red-300 disabled:opacity-50 cursor-pointer"
-                      >
-                        {isRemoving ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <BellOff className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    </Tooltip>
-                  </div>
-                }
               />
             );
           })}

@@ -13,7 +13,6 @@ import {
 } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
-import { discoverWishlistToggleKey } from "@/lib/wishlistIdentity";
 import { toggleDiscoverItemWishlist } from "@/lib/wishlistActions";
 import { rankByQuery } from "@/lib/fuzzy";
 import type { DiscoverDetailTarget, DiscoverItem, TorrentItem } from "@/types";
@@ -23,6 +22,7 @@ import { DiscoverContextMenu } from "@/components/DiscoverContextMenu";
 import { LinkTmdbPersonDialog } from "@/components/LinkTmdbPersonDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
 import { Input } from "@/components/ui/input";
 import { PaginationBar } from "@/components/ui/pagination-bar";
@@ -74,7 +74,6 @@ export function PersonView({
   const [searchQuery, setSearchQuery] = useState("");
   const [page, setPage] = useState(1);
   const pageSize = 36;
-  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
@@ -273,6 +272,23 @@ export function PersonView({
     sortBy,
   ]);
 
+  const hasActiveFilters =
+    storageFilter !== "all" ||
+    roleFilter !== "all" ||
+    trackStatusFilter !== "all" ||
+    selectedGenres.length > 0 ||
+    selectedYear !== "all" ||
+    searchQuery.trim() !== "";
+
+  function clearFilters() {
+    setStorageFilter("all");
+    setRoleFilter("all");
+    setTrackStatusFilter("all");
+    setSelectedGenres([]);
+    setSelectedYear("all");
+    setSearchQuery("");
+  }
+
   useEffect(() => {
     setPage(1);
   }, [personName, storageFilter, trackStatusFilter, roleFilter, searchQuery, selectedGenres, selectedYear, sortBy]);
@@ -285,20 +301,14 @@ export function PersonView({
   }, [filteredItems, safePage, pageSize]);
 
   async function toggleWishlist(item: DiscoverItem) {
-    const key = discoverWishlistToggleKey(item);
-    setTogglingId(key);
-    try {
-      await toggleDiscoverItemWishlist(item);
-      showToast(
-        item.in_wishlist
-          ? `Removed "${item.title}" from Notifying`
-          : `Added "${item.title}" to Notifying`,
-      );
-      queryClient.invalidateQueries({ queryKey: ["want-to-download"] });
-      queryClient.invalidateQueries({ queryKey: ["person"] });
-    } finally {
-      setTogglingId(null);
-    }
+    await toggleDiscoverItemWishlist(item);
+    showToast(
+      item.in_wishlist
+        ? `Removed "${item.title}" from Notifying`
+        : `Added "${item.title}" to Notifying`,
+    );
+    queryClient.invalidateQueries({ queryKey: ["want-to-download"] });
+    queryClient.invalidateQueries({ queryKey: ["person"] });
   }
 
   async function handleUnlink() {
@@ -532,6 +542,8 @@ export function PersonView({
             availableYears={availableYears}
             align="right"
           />
+
+          {hasActiveFilters && <ClearFiltersButton onClick={clearFilters} />}
         </div>
       </div>
 
@@ -544,14 +556,8 @@ export function PersonView({
               key={key}
               media={mediaFromDiscoverItem(item)}
               downloadMatch={findInDownloads(item)}
-              isTogglingWishlist={togglingId === discoverWishlistToggleKey(item)}
               selectedGenres={selectedGenres}
               onSelect={() => openDiscoverItem(item)}
-              onOpenLibrary={
-                item.on_disk && item.in_library_id != null
-                  ? () => onOpenMedia(item.in_library_id as number)
-                  : undefined
-              }
               onSelectYear={(y) =>
                 setSelectedYear((prev) => (prev === String(y) ? "all" : String(y)))
               }
@@ -559,11 +565,6 @@ export function PersonView({
                 setSelectedGenres((prev) =>
                   prev.includes(g) ? prev.filter((x) => x !== g) : [...prev, g],
                 )
-              }
-              onToggleWishlist={
-                item.tmdb_id > 0 || item.in_library_id != null
-                  ? () => toggleWishlist(item)
-                  : undefined
               }
               onContextMenu={(e) => {
                 if (onDiscoverContextMenu) {

@@ -476,9 +476,6 @@ export class PlaybackTracker {
     outcome: { can_undo: boolean; media_type: string; series_complete: boolean },
   ): void {
     const canUndo = outcome.can_undo;
-    // "Log entry" logs the title itself, so it is offered only for a movie or
-    // when the final unwatched episode of a TV show was just completed.
-    const canLogEntry = outcome.media_type === "movie" || outcome.series_complete;
     const actions: ProgressToastAction[] = [];
     if (canUndo) {
       actions.push({
@@ -486,26 +483,18 @@ export class PlaybackTracker {
         onAction: () => this.undoCompletion(session),
       });
     }
-    if (canLogEntry) {
-      actions.push({
-        label: "Log entry",
-        onAction: () => this.callbacks.onLogEntry(params.mediaItemId),
-      });
-    }
-    // Nothing meaningful to offer (already ticked regular episode): no card.
     if (actions.length === 0) return;
     const code =
       params.seasonNumber > 0 && params.episodeNumber > 0
         ? `S${String(params.seasonNumber).padStart(2, "0")}E${String(params.episodeNumber).padStart(2, "0")}`
         : "";
-    const episodeMeta =
-      !canLogEntry && code
-        ? params.episodeTitle
-          ? `${code} · ${params.episodeTitle}`
-          : code
-        : undefined;
+    const episodeMeta = code
+      ? params.episodeTitle
+        ? `${code} · ${params.episodeTitle}`
+        : code
+      : undefined;
     this.callbacks.notify({
-      message: canUndo ? "Marked as watched" : "Finished",
+      message: "Marked as watched",
       meta: episodeMeta,
       actions,
       durationMs: 8000,

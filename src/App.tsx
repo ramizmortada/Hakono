@@ -236,6 +236,11 @@ export function App() {
   const [wishlistSearch, setWishlistSearch] = useState("");
   const [discoverQuery, setDiscoverQuery] = useState("");
   const [discoverSubmitted, setDiscoverSubmitted] = useState("");
+  const discoverYearNonceRef = useRef(0);
+  const [discoverYearRequest, setDiscoverYearRequest] = useState<{
+    year: string;
+    nonce: number;
+  } | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
     const saved = localStorage.getItem("watchflow_card_size");
     return saved === "table" ? "table" : "medium";
@@ -1044,7 +1049,13 @@ export function App() {
         cur.directorTarget === next.directorTarget &&
         cur.discoverDetailTarget?.tmdbId === next.discoverDetailTarget?.tmdbId &&
         cur.discoverDetailTarget?.imdbId === next.discoverDetailTarget?.imdbId &&
-        cur.discoverDetailTarget?.mediaType === next.discoverDetailTarget?.mediaType
+        cur.discoverDetailTarget?.mediaType === next.discoverDetailTarget?.mediaType &&
+        (cur.libraryType ?? libraryType) === (next.libraryType ?? libraryType) &&
+        (cur.watchStatus ?? watchStatus) === (next.watchStatus ?? watchStatus) &&
+        (cur.mood ?? mood) === (next.mood ?? mood) &&
+        (cur.year ?? year) === (next.year ?? year) &&
+        (cur.discoverYear ?? undefined) === (next.discoverYear ?? undefined) &&
+        JSON.stringify(cur.genres ?? genres) === JSON.stringify(next.genres ?? genres)
       ) {
         return prev;
       }
@@ -1065,6 +1076,18 @@ export function App() {
     setDiscoverDetailTarget(entry.discoverDetailTarget);
     setDirectorTarget(entry.directorTarget);
     setSelectedListId(entry.selectedListId ?? null);
+    if (entry.libraryType !== undefined) setLibraryType(entry.libraryType);
+    if (entry.watchStatus !== undefined) setWatchStatus(entry.watchStatus);
+    if (entry.mood !== undefined) setMood(entry.mood);
+    if (entry.year !== undefined) setYear(entry.year);
+    if (entry.genres !== undefined) setGenres(entry.genres);
+    if (entry.discoverYear !== undefined) {
+      discoverYearNonceRef.current += 1;
+      setDiscoverYearRequest({
+        year: entry.discoverYear,
+        nonce: discoverYearNonceRef.current,
+      });
+    }
     setTab(entry.tab);
     const targetScroll = entry.scrollTop ?? 0;
     requestAnimationFrame(() => {
@@ -1221,7 +1244,12 @@ export function App() {
     });
   }
 
-  function switchTab(nextTab: NavTab, nextStatus?: string, nextMood?: string) {
+  function switchTab(
+    nextTab: NavTab,
+    nextStatus?: string,
+    nextMood?: string,
+    nextLibraryType?: MediaTypeFilter,
+  ) {
     if (nextTab === "lists") {
       setListTagFilter([]);
     }
@@ -1233,12 +1261,23 @@ export function App() {
       clearSelection();
     }
     setCreateCustomRequest(null);
+    const targetStatus = nextStatus ?? watchStatus;
+    const targetMood = nextMood ?? mood;
+    const targetLibraryType = nextLibraryType ?? libraryType;
+    if (nextLibraryType !== undefined) {
+      setLibraryType(nextLibraryType);
+    }
     pushNav({
       tab: nextTab,
       selectedId: null,
       discoverDetailTarget: null,
       directorTarget: null,
       selectedListId: null,
+      libraryType: targetLibraryType,
+      watchStatus: targetStatus,
+      mood: targetMood,
+      year,
+      genres,
     });
     if (nextStatus !== undefined) {
       setWatchStatus(nextStatus);
@@ -1254,9 +1293,7 @@ export function App() {
     if (nextMood !== undefined) {
       setMood(nextMood);
     }
-    const targetStatus = nextStatus ?? watchStatus;
-    const targetMood = nextMood ?? mood;
-    const nextKey = `${nextTab}:${mediaTypeFilter}:${libraryType}:${targetStatus}:${targetMood}`;
+    const nextKey = `${nextTab}:${mediaTypeFilter}:${targetLibraryType}:${targetStatus}:${targetMood}`;
     const saved = scrollPositionsRef.current[nextKey] ?? 0;
     requestAnimationFrame(() => {
       if (mainRef.current) mainRef.current.scrollTop = saved;
@@ -1360,14 +1397,56 @@ export function App() {
   }, [selectedId, tab, watchStatus, paginatedItems, navIndex, navHistory, selectedListId]);
 
   function filterByYear(y: number) {
-    setSelectedId(null);
+    const nextLibraryType = tab === "library" ? libraryType : "all";
+    const nextWatchStatus = tab === "library" ? watchStatus : "all";
+    const nextMood = tab === "library" ? mood : "all";
+    const nextGenres = tab === "library" ? genres : [];
+    const nextYear = String(y);
     if (tab !== "library") {
-      setTab("library");
       setMediaTypeFilter("all");
       setLibraryType("all");
       setWatchStatus("all");
+      setMood("all");
+      setGenres([]);
     }
-    setYear(String(y));
+    setYear(nextYear);
+    pushNav({
+      tab: "library",
+      selectedId: null,
+      discoverDetailTarget: null,
+      directorTarget: null,
+      selectedListId: null,
+      libraryType: nextLibraryType,
+      watchStatus: nextWatchStatus,
+      mood: nextMood,
+      year: nextYear,
+      genres: nextGenres,
+    });
+    requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = 0;
+    });
+  }
+
+  function openDiscoverYear(y: number) {
+    const nextYear = String(y);
+    setDiscoverQuery("");
+    setDiscoverSubmitted("");
+    discoverYearNonceRef.current += 1;
+    setDiscoverYearRequest({
+      year: nextYear,
+      nonce: discoverYearNonceRef.current,
+    });
+    pushNav({
+      tab: "discover",
+      selectedId: null,
+      discoverDetailTarget: null,
+      directorTarget: null,
+      selectedListId: null,
+      discoverYear: nextYear,
+    });
+    requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = 0;
+    });
   }
 
   function filterByDirector(dir: string) {
@@ -1395,23 +1474,57 @@ export function App() {
   }
 
   function filterByGenre(g: string) {
-    setSelectedId(null);
+    const nextLibraryType = tab === "library" ? libraryType : "all";
+    const nextWatchStatus = tab === "library" ? watchStatus : "all";
+    const nextMood = tab === "library" ? mood : "all";
+    const nextYear = tab === "library" ? year : "all";
     if (tab !== "library") {
-      setTab("library");
       setMediaTypeFilter("all");
       setLibraryType("all");
       setWatchStatus("all");
+      setMood("all");
+      setYear("all");
     }
     setGenres([g]);
+    pushNav({
+      tab: "library",
+      selectedId: null,
+      discoverDetailTarget: null,
+      directorTarget: null,
+      selectedListId: null,
+      libraryType: nextLibraryType,
+      watchStatus: nextWatchStatus,
+      mood: nextMood,
+      year: nextYear,
+      genres: [g],
+    });
+    requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = 0;
+    });
   }
 
   function openGenreFilter(g: string) {
-    setSelectedId(null);
-    setTab("library");
     setMediaTypeFilter("all");
     setLibraryType("all");
     setWatchStatus("all");
+    setMood("all");
+    setYear("all");
     setGenres([g]);
+    pushNav({
+      tab: "library",
+      selectedId: null,
+      discoverDetailTarget: null,
+      directorTarget: null,
+      selectedListId: null,
+      libraryType: "all",
+      watchStatus: "all",
+      mood: "all",
+      year: "all",
+      genres: [g],
+    });
+    requestAnimationFrame(() => {
+      if (mainRef.current) mainRef.current.scrollTop = 0;
+    });
   }
 
   const appWindow = getCurrentWindow();
@@ -1462,7 +1575,6 @@ export function App() {
         setBrowseOpen={setBrowseOpen}
         mood={mood}
         watchStatus={watchStatus}
-        setLibraryType={setLibraryType}
         isLibraryTypePage={isLibraryTypePage}
         libraryType={libraryType}
         directorTarget={directorTarget}
@@ -1582,6 +1694,7 @@ export function App() {
               onOpenMedia={(id) => replaceDetail(id)}
               onFilterByDirector={openDirectorPage}
               onFilterByGenre={openGenreFilter}
+              onOpenYearInDiscover={openDiscoverYear}
               onOpenSettings={() => {
                 setSettingsSection("yts");
                 switchTab("settings");
@@ -1608,6 +1721,7 @@ export function App() {
               onQueryChange={setDiscoverQuery}
               submittedQuery={discoverSubmitted}
               onSubmitQuery={(q) => setDiscoverSubmitted(q)}
+              yearOverride={discoverYearRequest}
               onOpenSettings={() => {
                 setSettingsSection("yts");
                 switchTab("settings");
@@ -1678,9 +1792,14 @@ export function App() {
               mediaType={mediaTypeFilter}
               searchText={wishlistSearch}
               onSearchChange={setWishlistSearch}
+              allItems={allItems}
+              findDownloadForItem={findDownloadForItem}
               onOpenDetail={(id) => openDetail(id)}
               onOpenDiscoverDetail={openDiscoverDetail}
               onOpenDirector={openDirectorPage}
+              onSelectYear={filterByYear}
+              onToggleGenre={filterByGenre}
+              onQuickPlay={handleQuickPlay}
               onLibraryContextMenu={(e, tmdbId, mt) => {
                 const found = allItems.find((i) => i.tmdb_id === tmdbId && i.media_type === mt);
                 if (found) {
@@ -1689,6 +1808,7 @@ export function App() {
                 }
                 return false;
               }}
+              onDiscoverContextMenu={openDiscoverContextMenu}
             />
           ) : tab === "downloads" ? (
             <DownloadsView
@@ -1908,6 +2028,7 @@ export function App() {
         openRemoveFromLibraryConfirm={openRemoveFromLibraryConfirm}
         openDiskDeleteConfirm={openDiskDeleteConfirm}
         onDeleteCustomTitle={openCustomTitleDeleteConfirm}
+        wishlistKeySet={wishlistKeySet}
         setContextMenu={setContextMenu}
       />
 

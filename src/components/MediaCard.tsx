@@ -1,13 +1,8 @@
 import type React from "react";
 import { useEffect, useState } from "react";
 import {
-  Bell,
-  BellRing,
   Check,
-  Download,
   Film,
-  Library,
-  Loader2,
   Play,
   Tv,
 } from "lucide-react";
@@ -32,10 +27,10 @@ import type {
   TrackStatus,
   WantToDownloadItem,
 } from "@/types";
-import { Button } from "@/components/ui/button";
 import { CardBadge } from "@/components/ui/card-badge";
 import { MediaTypeBadge } from "@/components/ui/media-type-badge";
 import {
+  NotifyingBadge,
   StorageStateBadge,
   type StorageAvailability,
 } from "@/components/ui/storage-state-badge";
@@ -139,10 +134,17 @@ export function mediaFromDiscoverItem(item: DiscoverItem): CardMedia {
   };
 }
 
-export function mediaFromWishlistItem(item: WantToDownloadItem): CardMedia {
+export function mediaFromWishlistItem(
+  item: WantToDownloadItem,
+  opts?: { libraryItem?: MediaItem },
+): CardMedia {
+  if (opts?.libraryItem) {
+    return mediaFromLibraryItem(opts.libraryItem, { inWishlist: true });
+  }
   return {
     libraryId: localMediaIdFromExternalKey(item.external_key),
     tmdbId: item.tmdb_id,
+    imdbId: item.imdb_id ?? null,
     mediaType: item.media_type === "tv" ? "tv" : "movie",
     title: item.title,
     year: item.year,
@@ -151,9 +153,7 @@ export function mediaFromWishlistItem(item: WantToDownloadItem): CardMedia {
     runtime: item.runtime,
     posterUrl: localImageUrl(item.poster_local_path),
     onDisk: false,
-    // The Notifying list is already "notifying" as a whole; showing the
-    // actionable state (Available / Upcoming / Check availability) is more useful.
-    inWishlist: false,
+    inWishlist: true,
     trackStatus: "none",
     wantToWatch: false,
     plannedPriority: null,
@@ -174,17 +174,13 @@ export interface MediaCardProps {
   rankNumber?: number;
   onToggleSelect?: (shiftKey?: boolean) => void;
   onSelect: () => void;
-  /** Shows an "Open in Library" footer button on on-disk titles (Discover, director, YTS pages). */
-  onOpenLibrary?: () => void;
   onQuickPlay?: (filePath: string, context?: QuickPlayContext) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   onSelectYear?: (year: number) => void;
   onSelectDirector?: (director: string) => void;
   onToggleGenre?: (genre: string) => void;
   selectedGenres?: string[];
-  onToggleWishlist?: () => void;
-  isTogglingWishlist?: boolean;
-  /** Custom footer content (e.g. the Notifying list's remove button). */
+  /** Custom footer content when a view explicitly needs one. */
   footer?: React.ReactNode;
   className?: string;
 }
@@ -203,15 +199,12 @@ export function MediaCard({
   rankNumber,
   onToggleSelect,
   onSelect,
-  onOpenLibrary,
   onQuickPlay,
   onContextMenu,
   onSelectYear,
   onSelectDirector,
   onToggleGenre,
   selectedGenres = [],
-  onToggleWishlist,
-  isTogglingWishlist = false,
   footer,
   className,
 }: MediaCardProps) {
@@ -226,7 +219,7 @@ export function MediaCard({
     mediaType: media.mediaType,
     title: media.title,
     year: media.year,
-    enabled: !media.onDisk && !media.inWishlist && !downloadMatch,
+    enabled: !media.onDisk && !downloadMatch,
     override: availabilityOverride,
   });
 
@@ -249,7 +242,6 @@ export function MediaCard({
   const needsAvailabilityCheck =
     availabilityId != null &&
     !media.onDisk &&
-    !media.inWishlist &&
     !downloadMatch &&
     (availability === "not_available" || availability === undefined);
   const metaFallback =
@@ -398,13 +390,15 @@ export function MediaCard({
                 </CardBadge>
               )}
             </div>
-            <StorageStateBadge
-              onDisk={media.onDisk}
-              notifying={media.inWishlist}
-              downloadMatch={downloadMatch}
-              availability={availability}
-              className="shrink-0 text-[10px]"
-            />
+            <div className="flex shrink-0 items-center gap-1">
+              {media.inWishlist && <NotifyingBadge className="text-[10px]" />}
+              <StorageStateBadge
+                onDisk={media.onDisk}
+                downloadMatch={downloadMatch}
+                availability={availability}
+                className="shrink-0 text-[10px]"
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -513,80 +507,14 @@ export function MediaCard({
           )}
         </div>
 
-        {footer ? (
+        {footer && (
           <div
             className="border-t border-[hsl(var(--border))] pt-2"
             onClick={(e) => e.stopPropagation()}
           >
             {footer}
           </div>
-        ) : media.onDisk && onOpenLibrary ? (
-          <div className="flex items-center border-t border-[hsl(var(--border))] pt-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-7 w-full px-2 text-[11px]"
-              onClick={(e) => {
-                e.stopPropagation();
-                onOpenLibrary();
-              }}
-            >
-              <Library className="h-3 w-3" />
-              Open in Library
-            </Button>
-          </div>
-        ) : !media.onDisk && onToggleWishlist ? (
-          <div className="flex items-center border-t border-[hsl(var(--border))] pt-2">
-            {availability === "available" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 w-full px-2 text-[11px]"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelect();
-                }}
-              >
-                <Download className="h-3 w-3" />
-                Download
-              </Button>
-            ) : availability === "checking" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 w-full px-2 text-[11px]"
-                disabled
-              >
-                <Loader2 className="h-3 w-3 animate-spin" />
-                <span>Checking...</span>
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                variant={media.inWishlist ? "secondary" : "outline"}
-                className="h-7 w-full px-2 text-[11px]"
-                disabled={isTogglingWishlist}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleWishlist();
-                }}
-              >
-                {isTogglingWishlist ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : media.inWishlist ? (
-                  <BellRing className="h-3 w-3 text-sky-400" />
-                ) : (
-                  <Bell className="h-3 w-3" />
-                )}
-                <span>{media.inWishlist ? "Notifying" : "Notify Me"}</span>
-              </Button>
-            )}
-          </div>
-        ) : null}
+        )}
       </div>
     </div>
   );

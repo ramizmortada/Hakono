@@ -22,6 +22,10 @@ import {
   titleActionTargetFromModel,
   type ContextMenuRequest,
 } from "./discoverTitleActions";
+import {
+  optimisticPatchTitleTracking,
+  optimisticPatchWishlist,
+} from "./optimisticCardUpdates";
 
 interface AppContextMenuProps {
   contextMenu: ContextMenuRequest | null;
@@ -53,6 +57,7 @@ interface AppContextMenuProps {
     targets: { id: number; title: string }[],
   ) => Promise<void>;
   onDeleteCustomTitle: (targets: { id: number; title: string }[]) => void;
+  wishlistKeySet: Set<string>;
   setContextMenu: Dispatch<SetStateAction<ContextMenuRequest | null>>;
 }
 
@@ -79,6 +84,7 @@ export function AppContextMenu({
   openRemoveFromLibraryConfirm,
   openDiskDeleteConfirm,
   onDeleteCustomTitle,
+  wishlistKeySet,
   setContextMenu,
 }: AppContextMenuProps) {
   const model = contextMenu
@@ -89,6 +95,18 @@ export function AppContextMenu({
     refresh: refreshAllLists,
     showAppToast,
   });
+
+  const tmdbWishlistKey =
+    model?.identity.tmdbId != null && model.identity.tmdbId > 0
+      ? `${model.identity.mediaType}:${model.identity.tmdbId}`
+      : null;
+  const isInWishlist =
+    (tmdbWishlistKey != null && wishlistKeySet.has(tmdbWishlistKey)) ||
+    Boolean(contextMenu?.discoverItem?.in_wishlist);
+  const canToggleWishlist =
+    Boolean(model) &&
+    ((model!.identity.tmdbId != null && model!.identity.tmdbId > 0) ||
+      Boolean(contextMenu?.discoverItem));
 
   return (
     <>
@@ -110,24 +128,57 @@ export function AppContextMenu({
               await refreshAllLists();
             }
           }}
-          onSetTrackStatus={(target, status) =>
-            actions.setTrackStatus(titleActionTargetFromModel(target), status)
-          }
-          onToggleWantToWatch={(target) =>
-            actions.toggleWantToWatch(titleActionTargetFromModel(target))
-          }
-          onSetPlannedPriority={(target, prio) =>
-            actions.setPlannedPriority(titleActionTargetFromModel(target), prio)
-          }
-          onSetTier={(target, tier) =>
-            actions.setTier(titleActionTargetFromModel(target), tier)
-          }
+          onSetTrackStatus={(target, status) => {
+            const actionTarget = titleActionTargetFromModel(target);
+            optimisticPatchTitleTracking(queryClient, actionTarget, {
+              track_status: status,
+            });
+            return actions.setTrackStatus(actionTarget, status);
+          }}
+          onToggleWantToWatch={(target) => {
+            const actionTarget = titleActionTargetFromModel(target);
+            const nextWant = !target.wantToWatch;
+            optimisticPatchTitleTracking(queryClient, actionTarget, {
+              want_to_watch: nextWant,
+              planned_priority: nextWant ? target.plannedPriority ?? "normal" : null,
+              ...(nextWant && (target.trackStatus ?? "none") === "none"
+                ? { track_status: "planned" }
+                : {}),
+            });
+            return actions.toggleWantToWatch(actionTarget);
+          }}
+          onSetPlannedPriority={(target, prio) => {
+            const actionTarget = titleActionTargetFromModel(target);
+            optimisticPatchTitleTracking(queryClient, actionTarget, {
+              want_to_watch: prio !== null,
+              planned_priority: prio,
+              ...(prio !== null && (target.trackStatus ?? "none") === "none"
+                ? { track_status: "planned" }
+                : {}),
+            });
+            return actions.setPlannedPriority(actionTarget, prio);
+          }}
+          onSetTier={(target, tier) => {
+            const actionTarget = titleActionTargetFromModel(target);
+            optimisticPatchTitleTracking(queryClient, actionTarget, {
+              tier,
+              ...(tier !== null ? { track_status: "completed", want_to_watch: false, planned_priority: null } : {}),
+            });
+            return actions.setTier(actionTarget, tier);
+          }}
           onToggleFavorite={(target) =>
             actions.toggleFavorite(titleActionTargetFromModel(target))
           }
-          onClearTracking={(target) =>
-            actions.clearTracking(titleActionTargetFromModel(target))
-          }
+          onClearTracking={(target) => {
+            const actionTarget = titleActionTargetFromModel(target);
+            optimisticPatchTitleTracking(queryClient, actionTarget, {
+              track_status: "none",
+              want_to_watch: false,
+              planned_priority: null,
+              tier: null,
+            });
+            return actions.clearTracking(actionTarget);
+          }}
           onLogEntry={async (target) =>
             setLogTarget(
               await actions.logEntry(titleActionTargetFromModel(target)),
@@ -162,15 +213,41 @@ export function AppContextMenu({
               : undefined
           }
           onOpenDirector={(dir) => openDirectorPage(dir)}
-          inWishlist={contextMenu.discoverItem?.in_wishlist}
+          inWishlist={isInWishlist}
           onToggleWishlist={
-            contextMenu.discoverItem && !contextMenu.discoverItem.on_disk
+            canToggleWishlist && model
               ? async () => {
-                  const d = contextMenu.discoverItem!;
-                  await toggleDiscoverItemWishlist(d);
-                  await queryClient.invalidateQueries({ queryKey: ["want-to-download"] });
-                  await queryClient.invalidateQueries({ queryKey: ["tmdb-discover"] });
-                  await queryClient.invalidateQueries({ queryKey: ["person"] });
+                  const d = contextMenu?.discoverItem;
+                  const nextInWishlist = !isInWishlist;
+                  optimisticPatchWishlist(
+                    queryClient,
+                    {
+                      libraryId: d?.in_library_id ?? model.libraryId,
+                      tmdbId: d?.tmdb_id ?? model.identity.tmdbId ?? 0,
+                      mediaType: model.identity.mediaType,
+                      title: model.identity.title,
+                      year: model.identity.year,
+                      overview: model.identity.overview,
+                      posterLocalPath: model.posterLocalPath,
+                    },
+                    nextInWishlist,
+                  );
+                  await toggleDiscoverItemWishlist({
+                    tmdb_id: d?.tmdb_id ?? model.identity.tmdbId ?? 0,
+                    in_library_id: d?.in_library_id ?? model.libraryId,
+                    media_type: model.identity.mediaType,
+                    title: model.identity.title,
+                    year: model.identity.year,
+                    overview: model.identity.overview,
+                    in_wishlist: isInWishlist,
+                  });
+                  await Promise.all([
+                    queryClient.invalidateQueries({ queryKey: ["want-to-download"] }),
+                    queryClient.invalidateQueries({ queryKey: ["discover-media"] }),
+                    queryClient.invalidateQueries({ queryKey: ["person"] }),
+                    queryClient.invalidateQueries({ queryKey: ["media-list"] }),
+                    queryClient.invalidateQueries({ queryKey: ["custom-list-detail"] }),
+                  ]);
                 }
               : undefined
           }

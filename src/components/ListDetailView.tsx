@@ -35,7 +35,6 @@ import {
   ListPlus,
   MessageSquareText,
   Plus,
-  RotateCcw,
   Search,
   Trash2,
   Upload,
@@ -43,6 +42,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import {
@@ -54,6 +54,7 @@ import {
 } from "@/components/ui/dialog";
 import { StatusFilterSelect } from "@/components/ui/status-filter-select";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
+import { YearDecadePicker } from "@/components/ui/year-decade-picker";
 import { TagList } from "@/components/ui/tag-chip";
 import { Tooltip } from "@/components/ui/tooltip";
 import { BulkActionBar } from "@/components/ui/bulk-action-bar";
@@ -248,6 +249,7 @@ export function ListDetailView({
     search,
     statusFilter,
     selectedGenres,
+    selectedYear,
     departmentFilter,
     sortBy,
     sortOrder,
@@ -369,10 +371,19 @@ export function ListDetailView({
     return Array.from(set).sort();
   }, [people]);
 
+  const availableYears = useMemo(() => {
+    const years = new Set<number>();
+    for (const item of items) {
+      if (item.media.year && item.media.year > 0) years.add(item.media.year);
+    }
+    return Array.from(years).sort((a, b) => b - a);
+  }, [items]);
+
   const hasActiveFilters =
     search.trim() !== "" ||
     statusFilter !== "all" ||
     selectedGenres.length > 0 ||
+    selectedYear !== "all" ||
     departmentFilter !== "all" ||
     sortBy !== "order";
 
@@ -387,6 +398,16 @@ export function ListDetailView({
         !selectedGenres.some((g) => item.media.genres.includes(g))
       ) {
         return false;
+      }
+      if (selectedYear !== "all") {
+        if (/^\d{4}s$/.test(selectedYear)) {
+          const dec = Number(selectedYear.slice(0, 4));
+          if (item.media.year === null || item.media.year < dec || item.media.year > dec + 9) {
+            return false;
+          }
+        } else if (item.media.year !== Number(selectedYear)) {
+          return false;
+        }
       }
       return true;
     });
@@ -413,7 +434,7 @@ export function ListDetailView({
       altTitles: item.media.original_title ? [item.media.original_title] : [],
       notes: item.notes ? [item.notes] : [],
     })).map((r) => r.item);
-  }, [items, search, mediaType, statusFilter, selectedGenres, sortBy, sortOrder]);
+  }, [items, search, mediaType, statusFilter, selectedGenres, selectedYear, sortBy, sortOrder]);
 
   const filteredPeople = useMemo(() => {
     const listCopy = people.filter((p) => {
@@ -734,6 +755,7 @@ export function ListDetailView({
   const canDragReorder =
     !hasActiveFilters &&
     !selectionMode &&
+    (!isGroupedView || isTieredView) &&
     (reorderMode || list?.list_mode === "ranked" || isTieredView);
 
   const handleDragStart = (event: DragStartEvent) => {
@@ -816,8 +838,8 @@ export function ListDetailView({
           });
         }
         await invalidateList();
-        return;
       }
+      return;
     }
 
     if (overStr.startsWith("item-") && activeStr !== overStr) {
@@ -877,6 +899,20 @@ export function ListDetailView({
     const pid = Number(activeDragId.replace("item-", ""));
     return people.find((p) => p.id === pid) ?? null;
   }, [isPersonList, activeDragId, people]);
+
+  const mediaRankById = useMemo(() => {
+    const sorted = [...items].sort((a, b) => a.sort_order - b.sort_order);
+    const map = new Map<number, number>();
+    sorted.forEach((item, idx) => map.set(item.media_item_id, idx + 1));
+    return map;
+  }, [items]);
+
+  const personRankById = useMemo(() => {
+    const sorted = [...people].sort((a, b) => a.sort_order - b.sort_order);
+    const map = new Map<number, number>();
+    sorted.forEach((person, idx) => map.set(person.id, idx + 1));
+    return map;
+  }, [people]);
 
   // Grouping helper for non-tier groupBy options
   const groupedMediaSections = useMemo(() => {
@@ -1010,7 +1046,7 @@ export function ListDetailView({
           downloadMatch={findDownloadForItem?.(item.media)}
           selectionMode={selectionMode}
           selected={selectedIds.has(item.media_item_id)}
-          rankNumber={showRank ? idx + 1 : undefined}
+          rankNumber={showRank ? mediaRankById.get(item.media_item_id) : undefined}
           onToggleSelect={(shiftKey) =>
             handleToggleSelect(item.media_item_id, idx, Boolean(shiftKey))
           }
@@ -1018,7 +1054,23 @@ export function ListDetailView({
             if (selectionMode) return;
             onOpenTitle(item.media_item_id);
           }}
+          selectedGenres={selectedGenres}
           onQuickPlay={onQuickPlay}
+          onSelectYear={(y) =>
+            updatePrefs((p) => ({
+              ...p,
+              selectedYear: p.selectedYear === String(y) ? "all" : String(y),
+            }))
+          }
+          onSelectDirector={onOpenPerson}
+          onToggleGenre={(g) =>
+            updatePrefs((p) => ({
+              ...p,
+              selectedGenres: p.selectedGenres.includes(g)
+                ? p.selectedGenres.filter((x) => x !== g)
+                : [...p.selectedGenres, g],
+            }))
+          }
           onContextMenu={(e) => onContextMenu?.(e, item.media)}
         />
       </SortableMediaWrapper>
@@ -1041,7 +1093,7 @@ export function ListDetailView({
         person={person}
         selectionMode={selectionMode}
         selected={selectedIds.has(person.id)}
-        rankNumber={showRank ? idx + 1 : undefined}
+        rankNumber={showRank ? personRankById.get(person.id) : undefined}
         onToggleSelect={(shiftKey) => handleToggleSelect(person.id, idx, shiftKey)}
         onOpen={() => onOpenPerson?.(person.name)}
       />
@@ -1072,6 +1124,9 @@ export function ListDetailView({
       : (entry.tier ?? (entry as CustomListItemView).media.tier);
     const isEditingThis = editingNoteId === entryId;
     const selected = selectedIds.has(entryId);
+    const trueRank = isPersonList
+      ? personRankById.get(entryId)
+      : mediaRankById.get(entryId);
 
     return (
       <SortableMediaWrapper
@@ -1114,9 +1169,9 @@ export function ListDetailView({
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                {showRank && (
+                {showRank && trueRank !== undefined && (
                   <span className="font-mono text-xs font-bold text-amber-400">
-                    #{idx + 1}
+                    #{trueRank}
                   </span>
                 )}
                 <button
@@ -1401,6 +1456,13 @@ export function ListDetailView({
                 options={availableGenreOptions}
                 align="left"
               />
+
+              <YearDecadePicker
+                value={selectedYear}
+                onChange={(year) => updatePrefs({ selectedYear: year })}
+                availableYears={availableYears}
+                align="left"
+              />
             </>
           )}
 
@@ -1521,17 +1583,11 @@ export function ListDetailView({
           />
 
           {hasActiveFilters && (
-            <Tooltip content="Reset Filters" side="top">
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="h-8 w-8"
-                onClick={resetFilters}
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </Button>
-            </Tooltip>
+            <ClearFiltersButton
+              onClick={resetFilters}
+              label="Reset Filters"
+              side="top"
+            />
           )}
         </div>
       </div>
@@ -1641,20 +1697,20 @@ export function ListDetailView({
                         <div className="space-y-2.5">
                           {isPersonList
                             ? bucketPeople.map((p, idx) =>
-                                renderNoteRow(p, idx, false),
+                                renderNoteRow(p, idx, list.list_mode === "ranked"),
                               )
                             : bucketMedia.map((item, idx) =>
-                                renderNoteRow(item, idx, false),
+                                renderNoteRow(item, idx, list.list_mode === "ranked"),
                               )}
                         </div>
                       ) : (
                         <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
                           {isPersonList
                             ? bucketPeople.map((p, idx) =>
-                                renderPersonCard(p, idx, false),
+                                renderPersonCard(p, idx, list.list_mode === "ranked"),
                               )
                             : bucketMedia.map((item, idx) =>
-                                renderMediaCard(item, idx, false),
+                                renderMediaCard(item, idx, list.list_mode === "ranked"),
                               )}
                         </div>
                       )}

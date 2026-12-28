@@ -5,7 +5,6 @@ import {
   Download,
   HardDrive,
   Loader2,
-  Search,
 } from "lucide-react";
 import type { TorrentItem } from "@/types";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -23,7 +22,6 @@ export type StorageAvailability =
 
 export interface StorageStateBadgeProps {
   onDisk: boolean;
-  notifying?: boolean;
   downloadMatch?: TorrentItem;
   availability?: StorageAvailability;
   className?: string;
@@ -31,12 +29,11 @@ export interface StorageStateBadgeProps {
 
 /**
  * Single intelligent storage-state pill for media cards.
- * Priority: In Downloads / Downloaded > On disk > Available > Notifying >
- * Checking... > Upcoming > Check availability > Not on disk (unknown).
+ * Priority: In Downloads / Downloaded > On disk > Available >
+ * Checking... > Upcoming > Check availability > Not Available > Not on disk.
  */
 export function StorageStateBadge({
   onDisk,
-  notifying = false,
   downloadMatch,
   availability,
   className,
@@ -106,26 +103,6 @@ export function StorageStateBadge({
     );
   }
 
-  if (notifying) {
-    return (
-      <Tooltip
-        content="Notifying — alerts when a downloadable release appears"
-        side="top"
-      >
-        <span
-          className={cn(
-            base,
-            "border-sky-500/40 bg-zinc-900/90 text-sky-300",
-            className,
-          )}
-        >
-          <BellRing className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
-          Notifying
-        </span>
-      </Tooltip>
-    );
-  }
-
   if (availability === "checking") {
     return (
       <Tooltip content="Checking download availability..." side="top">
@@ -166,27 +143,7 @@ export function StorageStateBadge({
     );
   }
 
-  if (availability === "not_available") {
-    return (
-      <Tooltip
-        content="Click refresh or open title to check sources"
-        side="top"
-      >
-        <span
-          className={cn(
-            base,
-            "border-white/15 bg-zinc-900/90 text-zinc-300",
-            className,
-          )}
-        >
-          <Search className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
-          Check availability
-        </span>
-      </Tooltip>
-    );
-  }
-
-  if (availability === "unavailable") {
+  if (availability === "not_available" || availability === "unavailable") {
     return (
       <Tooltip
         content="No downloadable releases found across sources"
@@ -217,6 +174,29 @@ export function StorageStateBadge({
       >
         <HardDrive className="h-2.5 w-2.5 shrink-0 opacity-70" />
         Not on disk
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * Compact icon-only indicator showing that a title is in the Notifying list,
+ * rendered beside StorageStateBadge so availability and notifying stay independent.
+ */
+export function NotifyingBadge({ className }: { className?: string }) {
+  return (
+    <Tooltip
+      content="Notifying — alerts when a downloadable release appears"
+      side="top"
+    >
+      <span
+        className={cn(
+          "inline-flex items-center justify-center rounded border border-sky-500/40 bg-zinc-900/90 px-1 py-0.5 text-sky-300 leading-none",
+          className,
+        )}
+        aria-label="In Notifying list"
+      >
+        <BellRing className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
       </span>
     </Tooltip>
   );

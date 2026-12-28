@@ -17,6 +17,7 @@ export interface ListPrefs {
   search: string;
   statusFilter: string;
   selectedGenres: string[];
+  selectedYear: string;
   departmentFilter: string;
   sortBy: ListSortBy;
   sortOrder: ListSortOrder;
@@ -44,6 +45,7 @@ export const DEFAULT_LIST_PREFS: ListPrefs = {
   search: "",
   statusFilter: "all",
   selectedGenres: [],
+  selectedYear: "all",
   departmentFilter: "all",
   sortBy: "order",
   sortOrder: "asc",
@@ -80,6 +82,7 @@ export function normalizeListPrefs(raw: unknown): ListPrefs {
     selectedGenres: Array.isArray(p.selectedGenres)
       ? p.selectedGenres.filter((g): g is string => typeof g === "string")
       : [],
+    selectedYear: typeof p.selectedYear === "string" ? p.selectedYear : "all",
     departmentFilter: typeof p.departmentFilter === "string" ? p.departmentFilter : "all",
     sortBy,
     sortOrder,
@@ -127,6 +130,7 @@ export function saveListPrefs(
       search: prefs.search,
       statusFilter: prefs.statusFilter,
       selectedGenres: prefs.selectedGenres,
+      selectedYear: prefs.selectedYear,
       departmentFilter: prefs.departmentFilter,
       sortBy: prefs.sortBy,
       sortOrder: prefs.sortOrder,
@@ -146,6 +150,7 @@ export function resetListFilters(prefs: ListPrefs): ListPrefs {
     search: "",
     statusFilter: "all",
     selectedGenres: [],
+    selectedYear: "all",
     departmentFilter: "all",
     sortBy: "order",
     sortOrder: "asc",

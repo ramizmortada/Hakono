@@ -40,7 +40,12 @@ interface AppSidebarProps {
   unreadNotifications: WantToDownloadItem[];
   tab: NavTab;
   selectedId: number | null;
-  switchTab: (nextTab: NavTab, nextStatus?: string, nextMood?: string) => void;
+  switchTab: (
+    nextTab: NavTab,
+    nextStatus?: string,
+    nextMood?: string,
+    nextLibraryType?: MediaTypeFilter,
+  ) => void;
   setCmdOpen: Dispatch<SetStateAction<boolean>>;
   setLogTarget: Dispatch<SetStateAction<EntryComposerTarget | null>>;
   setGlobalLogOpen: Dispatch<SetStateAction<boolean>>;
@@ -66,7 +71,6 @@ interface AppSidebarProps {
   setBrowseOpen: (updater: boolean | ((prev: boolean) => boolean)) => void;
   mood: string;
   watchStatus: string;
-  setLibraryType: Dispatch<SetStateAction<MediaTypeFilter>>;
   isLibraryTypePage: boolean;
   libraryType: MediaTypeFilter;
   directorTarget: string | null;
@@ -103,7 +107,6 @@ export function AppSidebar({
   setBrowseOpen,
   mood,
   watchStatus,
-  setLibraryType,
   isLibraryTypePage,
   libraryType,
   directorTarget,
@@ -364,8 +367,7 @@ export function AppSidebar({
           <>
           <button
             onClick={() => {
-              setLibraryType("movie");
-              switchTab("library", "all", "all");
+              switchTab("library", "all", "all", "movie");
             }}
             className={cn(
               "flex h-9 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-colors duration-150 cursor-pointer",
@@ -385,8 +387,7 @@ export function AppSidebar({
 
           <button
             onClick={() => {
-              setLibraryType("tv");
-              switchTab("library", "all", "all");
+              switchTab("library", "all", "all", "tv");
             }}
             className={cn(
               "flex h-9 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-colors duration-150 cursor-pointer",

@@ -71,12 +71,8 @@ export function HomeShelf({
   });
 
   if (!shelf) return null;
-  const { continue_watching, next_episode, continue_rewatching } = shelf;
-  if (
-    continue_watching.length === 0 &&
-    next_episode.length === 0 &&
-    continue_rewatching.length === 0
-  ) {
+  const { next_episode, continue_rewatching } = shelf;
+  if (next_episode.length === 0 && continue_rewatching.length === 0) {
     return null;
   }
 
@@ -192,11 +188,6 @@ export function HomeShelf({
 
   return (
     <div className="space-y-6">
-      {continue_watching.length > 0 && (
-        <ShelfSection title="Continue Watching">
-          {continue_watching.map(renderPaused)}
-        </ShelfSection>
-      )}
       {next_episode.length > 0 && (
         <ShelfSection title="Next Episode">
           {next_episode.map((card) => {
