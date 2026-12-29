@@ -47,7 +47,7 @@ import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
 import { shareCardFromDiaryEntry, type ShareCardData } from "@/lib/shareImage";
 
 interface DiaryViewProps {
-  mediaType: "all" | "movie" | "tv";
+  mediaType: "all" | "movie" | "tv" | "book";
   searchQuery?: string;
   onSearchChange?: (q: string) => void;
   page?: number;

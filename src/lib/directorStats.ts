@@ -142,7 +142,7 @@ export function collectActivityYears(
  */
 export function buildDirectorSummaries(
   items: MediaItem[],
-  mediaType: "all" | "movie" | "tv" = "all",
+  mediaType: "all" | "movie" | "tv" | "book" = "all",
 ): DirectorSummary[] {
   const map = new Map<string, MediaItem[]>();
   for (const item of items) {

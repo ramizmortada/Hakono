@@ -36,7 +36,7 @@ export interface ActiveDownloadsTabProps {
   effectiveMediaId: number | null;
   filteredInProgressTorrents: TorrentItem[];
   handleToggleActiveTorrent: (torrent?: TorrentItem) => void;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   runtime: number | null;
   setActiveSearchQuery: Dispatch<SetStateAction<string>>;
   setActiveSeasonFilter: Dispatch<SetStateAction<string>>;

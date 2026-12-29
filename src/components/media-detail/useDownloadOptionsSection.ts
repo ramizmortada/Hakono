@@ -61,7 +61,7 @@ export interface DownloadOptionsSectionParams {
   imdbId: string | null;
   isInWishlist: boolean;
   itemId: number | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   rating: number | null;
   runtime: number | null;
   title: string;

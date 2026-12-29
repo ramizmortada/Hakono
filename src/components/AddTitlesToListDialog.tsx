@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpen,
   Check,
   Film,
   LayoutGrid,
@@ -10,6 +11,7 @@ import {
   Tv,
   Users,
 } from "lucide-react";
+import { getTrendingBooks, searchBooks, type BookItem } from "@/lib/books/client";
 import {
   Dialog,
   DialogContent,
@@ -58,6 +60,7 @@ const MEDIA_TYPE_FILTERS = [
   { id: "all", label: "All", Icon: LayoutGrid },
   { id: "movie", label: "Movies", Icon: Film },
   { id: "tv", label: "TV Shows", Icon: Tv },
+  { id: "book", label: "Books", Icon: BookOpen },
 ] as const;
 
 export function AddTitlesToListDialog({
@@ -76,8 +79,11 @@ export function AddTitlesToListDialog({
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "tv">("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "tv" | "book">("all");
   const [selectedMedia, setSelectedMedia] = useState<Map<string, ListMediaInput>>(
+    new Map(),
+  );
+  const [selectedBooks, setSelectedBooks] = useState<Map<string, BookItem>>(
     new Map(),
   );
   const [selectedPeople, setSelectedPeople] = useState<Map<string, ListPersonInput>>(
@@ -99,6 +105,7 @@ export function AddTitlesToListDialog({
       setDebouncedSearch("");
       setTypeFilter("all");
       setSelectedMedia(new Map());
+      setSelectedBooks(new Map());
       setSelectedPeople(new Map());
       setSubmitting(false);
     }
@@ -117,12 +124,27 @@ export function AddTitlesToListDialog({
     retry: false,
   });
 
+  const tmdbTypeFilter: "all" | "movie" | "tv" =
+    typeFilter === "book" ? "all" : typeFilter;
   const { data: tmdbRes, isLoading: loadingTmdb } = useQuery({
-    queryKey: discoverMediaQueryKey(debouncedSearch, typeFilter, { page: 1 }),
+    queryKey: discoverMediaQueryKey(debouncedSearch, tmdbTypeFilter, { page: 1 }),
     queryFn: () =>
-      fetchDiscoverSearch(queryClient, debouncedSearch, typeFilter, { page: 1 }),
-    enabled: open && !isPersonList,
+      fetchDiscoverSearch(queryClient, debouncedSearch, tmdbTypeFilter, { page: 1 }),
+    enabled: open && !isPersonList && typeFilter !== "book",
     ...TMDB_SEARCH_QUERY_OPTIONS,
+  });
+
+  const { data: olBooksRes, isLoading: loadingBooks } = useQuery({
+    queryKey: ["list-dialog-books", debouncedSearch, typeFilter],
+    queryFn: () =>
+      debouncedSearch
+        ? searchBooks(debouncedSearch, 1, 20)
+        : getTrendingBooks(1, 20),
+    enabled:
+      open &&
+      !isPersonList &&
+      (typeFilter === "book" || (typeFilter === "all" && debouncedSearch.length >= 2)),
+    staleTime: 10 * 60 * 1000,
   });
 
   const peopleQuery = debouncedSearch || "popular";
@@ -168,13 +190,38 @@ export function AddTitlesToListDialog({
     return out;
   }, [tmdbRes, typeFilter, libraryTmdbKeys]);
 
-  const toggleMedia = (key: string, input: ListMediaInput) => {
+  const libraryWorkIds = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const item of libraryAll) {
+      if (item.media_type === "book" && item.work_id) {
+        map.set(item.work_id, item.id);
+      }
+    }
+    return map;
+  }, [libraryAll]);
+
+  const openLibraryBooks = useMemo(() => {
+    if (typeFilter !== "book" && !(typeFilter === "all" && debouncedSearch.length >= 2)) {
+      return [];
+    }
+    return (olBooksRes?.items ?? []).filter((b) => !libraryWorkIds.has(b.id));
+  }, [olBooksRes, typeFilter, debouncedSearch, libraryWorkIds]);
+
+  const toggleMedia = (key: string, input: ListMediaInput, bookMeta?: BookItem) => {
     setSelectedMedia((prev) => {
       const next = new Map(prev);
       if (next.has(key)) next.delete(key);
       else next.set(key, input);
       return next;
     });
+    if (bookMeta) {
+      setSelectedBooks((prev) => {
+        const next = new Map(prev);
+        if (next.has(key)) next.delete(key);
+        else next.set(key, bookMeta);
+        return next;
+      });
+    }
   };
 
   const togglePerson = (key: string, input: ListPersonInput) => {
@@ -200,10 +247,35 @@ export function AddTitlesToListDialog({
         }));
         added = await api.addPeopleToList(listId, payload);
       } else {
-        const payload = Array.from(selectedMedia.values()).map((item) => ({
-          ...item,
-          tier: defaultTier ?? item.tier ?? null,
-        }));
+        const payload: ListMediaInput[] = [];
+        for (const [key, item] of selectedMedia.entries()) {
+          const bookMeta = selectedBooks.get(key);
+          if (bookMeta && !item.media_item_id) {
+            const mediaId = await api.trackBook({
+              work_id: bookMeta.id,
+              title: bookMeta.title,
+              authors: bookMeta.authors,
+              year: bookMeta.firstPublishYear,
+              overview: bookMeta.overview || null,
+              genres: bookMeta.genres,
+              themes: bookMeta.themes,
+              rating: bookMeta.rating,
+              cover_url: bookMeta.coverImage,
+              page_count: bookMeta.pageCount,
+              publishers: [],
+            });
+            payload.push({
+              media_item_id: mediaId,
+              title: bookMeta.title,
+              tier: defaultTier ?? item.tier ?? null,
+            });
+          } else {
+            payload.push({
+              ...item,
+              tier: defaultTier ?? item.tier ?? null,
+            });
+          }
+        }
         added = await api.addItemsToList(listId, payload);
       }
       await Promise.all([
@@ -220,13 +292,19 @@ export function AddTitlesToListDialog({
 
   const peopleItems = useMemo(() => peopleRes?.items ?? [], [peopleRes]);
   const hasQuery = search.trim().length > 0;
-  const loadingInitial = loadingLibrary && loadingTmdb && tmdbItems.length === 0;
+  const loadingInitial =
+    loadingLibrary &&
+    (typeFilter === "book" ? loadingBooks : loadingTmdb) &&
+    tmdbItems.length === 0 &&
+    openLibraryBooks.length === 0;
   const libraryResults = libraryItems.slice(0, 80);
   const noMediaResults =
     !loadingLibrary &&
     !loadingTmdb &&
+    !loadingBooks &&
     libraryResults.length === 0 &&
-    tmdbItems.length === 0;
+    tmdbItems.length === 0 &&
+    openLibraryBooks.length === 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -438,6 +516,76 @@ export function AddTitlesToListDialog({
                         {alreadyIn ? (
                           <span className="text-[11px] text-emerald-400">In list</span>
                         ) : checked ? (
+                          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-black">
+                            <Check className="h-3 w-3" strokeWidth={2.5} />
+                          </span>
+                        ) : (
+                          <Plus className="h-4 w-4 text-[hsl(var(--muted-foreground))]" />
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {openLibraryBooks.length > 0 && (
+                  <div className="flex items-center justify-between px-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
+                    <span>{hasQuery ? "Books on Open Library" : "Trending Books"}</span>
+                    <span className="font-mono">{openLibraryBooks.length}</span>
+                  </div>
+                )}
+                {openLibraryBooks.map((book) => {
+                  const key = `book:${book.id}`;
+                  const checked = selectedMedia.has(key);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() =>
+                        toggleMedia(
+                          key,
+                          {
+                            media_item_id: null,
+                            tmdb_id: null,
+                            media_type: "book",
+                            title: book.title,
+                            year: book.firstPublishYear ?? null,
+                            overview: book.overview || null,
+                          },
+                          book,
+                        )
+                      }
+                      className={cn(
+                        "flex w-full items-center gap-3 rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer",
+                        checked
+                          ? "border-emerald-500/60 bg-emerald-500/10"
+                          : "border-[hsl(var(--border))] bg-[hsl(var(--background))]/50 hover:bg-[hsl(var(--accent))]/35",
+                      )}
+                    >
+                      <div className="h-11 w-8 shrink-0 overflow-hidden rounded bg-[hsl(var(--muted))]/40">
+                        {book.coverImage ? (
+                          <img
+                            src={book.coverImage}
+                            alt=""
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-[hsl(var(--muted-foreground))]">
+                            <BookOpen className="h-3.5 w-3.5" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[hsl(var(--foreground))]">
+                          {book.title}
+                        </p>
+                        <p className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">
+                          Book
+                          {book.authors[0] ? ` · ${book.authors[0]}` : ""}
+                          {book.firstPublishYear ? ` · ${book.firstPublishYear}` : ""}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-xs">
+                        {checked ? (
                           <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-500 text-black">
                             <Check className="h-3 w-3" strokeWidth={2.5} />
                           </span>

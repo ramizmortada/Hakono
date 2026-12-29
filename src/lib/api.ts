@@ -64,7 +64,10 @@ import type {
   TrackStatusOutcome,
   UpdateMediaDetailsInput,
   PlannedPriority,
+  SwitchBookEditionInput,
   Tier,
+  TrackBookInput,
+  UpdateBookProgressInput,
   LetterboxdExportFiles,
   ImportDiaryEntryInput,
   ImportDiaryEntriesResult,
@@ -77,6 +80,13 @@ import type {
 
 export function localImageUrl(path: string | null): string | null {
   if (!path) return null;
+  if (
+    path.startsWith("http://") ||
+    path.startsWith("https://") ||
+    path.startsWith("data:")
+  ) {
+    return path;
+  }
   return convertFileSrc(path);
 }
 
@@ -110,6 +120,14 @@ export const api = {
   listMedia: (query: MediaQuery) => invoke<MediaItem[]>("list_media", { query }),
   getMediaDetail: (mediaId: number) =>
     invoke<MediaDetail>("get_media_detail", { mediaId }),
+  findBookByWorkId: (workId: string) =>
+    invoke<number | null>("find_book_by_work_id", { workId }),
+  trackBook: (input: TrackBookInput) =>
+    invoke<number>("track_book", { input }),
+  updateBookReadingProgress: (input: UpdateBookProgressInput) =>
+    invoke<MediaItem>("update_book_reading_progress", { input }),
+  switchBookEdition: (input: SwitchBookEditionInput) =>
+    invoke<MediaItem>("switch_book_edition", { input }),
   getFilterOptions: (mediaType?: string) =>
     invoke<FilterOptions>("get_filter_options", {
       mediaType: mediaType ?? null,
@@ -192,7 +210,7 @@ export const api = {
     externalId?: string | null;
     /** Target an existing media item (e.g. an imported custom title). */
     mediaId?: number | null;
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     title: string;
     year?: number | null;
     status?: TrackStatus | null;
@@ -333,7 +351,7 @@ export const api = {
   trackDiscoverTitle: (params: {
     tmdbId?: number | null;
     imdbId?: string | null;
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     title: string;
     year?: number | null;
     overview?: string | null;
@@ -490,7 +508,7 @@ export const api = {
     invoke<number>("fix_tmdb_match", { mediaId, tmdbId, mediaType }),
   importFolderAsTitle: (
     folderPath: string,
-    mediaType: "movie" | "tv",
+    mediaType: "movie" | "tv" | "book",
     titleOrTmdb: string,
     year?: number | null,
   ) =>
@@ -564,7 +582,7 @@ export const api = {
       year?: number;
       resolution?: string;
       tmdbId?: number;
-      mediaType?: "movie" | "tv";
+      mediaType?: "movie" | "tv" | "book";
       onlyFiles?: number[] | null;
     },
   ) =>
@@ -603,7 +621,7 @@ export const api = {
   providerSearchTorrents: (
     provider: "torznab",
     query: string,
-    mediaType: "all" | "movie" | "tv" = "all",
+    mediaType: "all" | "movie" | "tv" | "book" = "all",
   ) =>
     invoke<UnifiedTorrentOption[]>("provider_search_torrents", {
       provider,
@@ -612,7 +630,7 @@ export const api = {
     }),
   discoverMedia: (
     query: string,
-    mediaType: "all" | "movie" | "tv",
+    mediaType: "all" | "movie" | "tv" | "book",
     options?: {
       page?: number;
       year?: string;
@@ -649,7 +667,7 @@ export const api = {
     invoke<WantToDownloadItem[]>("list_want_to_download"),
   addWantToDownload: (params: {
     tmdbId: number;
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     title: string;
     year?: number | null;
     overview?: string | null;
@@ -663,13 +681,13 @@ export const api = {
       overview: params.overview ?? null,
       preferredQuality: params.preferredQuality ?? null,
     }),
-  removeWantToDownload: (tmdbId: number, mediaType: "movie" | "tv") =>
+  removeWantToDownload: (tmdbId: number, mediaType: "movie" | "tv" | "book") =>
     invoke<void>("remove_want_to_download", { tmdbId, mediaType }),
   addLocalTitleWantToDownload: (mediaId: number) =>
     invoke<void>("add_local_title_want_to_download", { mediaId }),
   removeLocalTitleWantToDownload: (
     mediaId: number,
-    mediaType: "movie" | "tv",
+    mediaType: "movie" | "tv" | "book",
   ) =>
     invoke<void>("remove_local_title_want_to_download", {
       mediaId,
@@ -679,7 +697,7 @@ export const api = {
     items: Array<{
       tmdb_id: number;
       imdb_id?: string | null;
-      media_type: "movie" | "tv";
+      media_type: "movie" | "tv" | "book";
       title: string;
       year: number | null;
     }>,
@@ -689,13 +707,13 @@ export const api = {
     items: Array<{
       tmdb_id: number;
       imdb_id?: string | null;
-      media_type: "movie" | "tv";
+      media_type: "movie" | "tv" | "book";
       title: string;
       year: number | null;
     }>,
   ) =>
     invoke<Record<string, boolean>>("recheck_discover_availability", { items }),
-  markTitleAvailable: (mediaType: "movie" | "tv", tmdbId: number) =>
+  markTitleAvailable: (mediaType: "movie" | "tv" | "book", tmdbId: number) =>
     invoke<void>("mark_title_available", { mediaType, tmdbId }),
   refreshWishlistAvailability: (baselineOnly?: boolean) =>
     invoke<WantToDownloadItem[]>("refresh_wishlist_availability", {
@@ -703,7 +721,7 @@ export const api = {
     }),
   markWishlistNotificationRead: (
     tmdbId?: number,
-    mediaType?: "movie" | "tv",
+    mediaType?: "movie" | "tv" | "book",
     externalKey?: string,
   ) =>
     invoke<void>("mark_wishlist_notification_read", {
@@ -713,7 +731,7 @@ export const api = {
     }),
   clearWishlistNotification: (
     tmdbId?: number,
-    mediaType?: "movie" | "tv",
+    mediaType?: "movie" | "tv" | "book",
     externalKey?: string,
   ) =>
     invoke<void>("clear_wishlist_notification", {
@@ -724,7 +742,7 @@ export const api = {
   searchTorrentsForTitle: (params: {
     tmdbId: number;
     imdbId?: string | null;
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     title: string;
     year?: number | null;
     season?: number | null;
@@ -1132,7 +1150,7 @@ export const api = {
     invoke<void>("delete_custom_title", { mediaId }),
   findDuplicateTitles: (
     title: string,
-    mediaType: "movie" | "tv",
+    mediaType: "movie" | "tv" | "book",
     year?: number | null,
     excludeMediaId?: number | null,
   ) =>
@@ -1179,7 +1197,7 @@ export const api = {
   deletePerson: (personId: number) => invoke<void>("delete_person", { personId }),
   listLibraryPeople: () => invoke<PersonSummary[]>("list_library_people"),
   getLibraryStats: (params?: {
-    mediaType?: "all" | "movie" | "tv";
+    mediaType?: "all" | "movie" | "tv" | "book";
     timeframe?: string;
     mode?: "library" | "diary";
   }) =>

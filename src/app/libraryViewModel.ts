@@ -35,7 +35,7 @@ import type { FacetOption } from "../lib/tmdbFacets.ts";
  * the `node --experimental-strip-types` check harness.
  */
 
-export type LibraryMediaTypeFilter = "all" | "movie" | "tv";
+export type LibraryMediaTypeFilter = "all" | "movie" | "tv" | "book";
 export type LibraryPresenceFilter =
   | "all"
   | "available"

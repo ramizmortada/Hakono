@@ -75,10 +75,13 @@ interface MediaTableProps {
   hideStatusColumn?: boolean;
   hideLastWatchedColumn?: boolean;
   dimWatched?: boolean;
-  onSelectMediaType?: (type: "movie" | "tv") => void;
+  onSelectMediaType?: (type: "movie" | "tv" | "book") => void;
   onSelectStatus?: (status: MediaItem["watch_status"] | "revisit") => void;
   onSelectYear?: (year: number) => void;
-  onSelectDirector?: (director: string) => void;
+  onSelectDirector?: (
+    director: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   onSelectGenre?: (genre: string) => void;
 }
 
@@ -175,15 +178,15 @@ export function MediaTable({
       ? [{ field: "media_type" as const, label: "Type", className: "w-24", sortable: false }]
       : []),
     { field: "year", label: "Year", className: "w-20" },
-    { field: "runtime", label: "Duration", className: "w-24" },
-    { field: "director", label: "Director" },
+    { field: "runtime", label: "Length", className: "w-24" },
+    { field: "director", label: "Creator" },
     { field: "genres", label: "Genres" },
     ...(!hideStatusColumn
       ? [{ field: "watch_status" as const, label: "Status", className: "w-36" }]
       : []),
     { field: "added_at", label: "Date Added", className: "w-32" },
     ...(!hideLastWatchedColumn
-      ? [{ field: "last_watched_at" as const, label: "Last Watched", className: "w-32" }]
+      ? [{ field: "last_watched_at" as const, label: "Last Activity", className: "w-32" }]
       : []),
   ];
 
@@ -385,11 +388,16 @@ export function MediaTable({
                   )}
                 </td>
 
-                {/* Duration */}
+                {/* Duration / Pages */}
                 <td className="px-3 py-2.5 font-mono text-xs text-[hsl(var(--muted-foreground))] tabular-nums">
-                  {item.runtime != null && item.runtime > 0
-                    ? formatDuration(item.runtime)
-                    : "—"}
+                  {item.media_type === "book"
+                    ? (item.page_count ?? item.runtime) != null &&
+                      (item.page_count ?? item.runtime)! > 0
+                      ? `${item.page_count ?? item.runtime}p`
+                      : "—"
+                    : item.runtime != null && item.runtime > 0
+                      ? formatDuration(item.runtime)
+                      : "—"}
                 </td>
 
                 {/* Director */}
@@ -400,7 +408,12 @@ export function MediaTable({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onSelectDirector?.(item.director!);
+                          onSelectDirector?.(
+                            item.director!,
+                            item.media_type === "book"
+                              ? { role: "books" }
+                              : undefined,
+                          );
                         }}
                         className="max-w-full truncate text-left transition-colors hover:text-[hsl(var(--foreground))] hover:underline cursor-pointer"
                       >
@@ -458,7 +471,12 @@ export function MediaTable({
                       </Tooltip>
                       {item.tier && <TierBadge tier={item.tier} compact />}
                       {item.want_to_watch && ts !== "planned" && (
-                        <Tooltip content="Want to Watch" side="top">
+                        <Tooltip
+                          content={
+                            item.media_type === "book" ? "Want to Read" : "Want to Watch"
+                          }
+                          side="top"
+                        >
                           <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-400">
                             <PlannedPriorityIcon priority={item.planned_priority} className="h-3 w-3" />
                           </span>

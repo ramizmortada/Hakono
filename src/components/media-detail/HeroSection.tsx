@@ -1,4 +1,4 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import {
   Bell,
   BellRing,
@@ -67,7 +67,7 @@ export interface HeroSectionProps {
   isInWishlist: boolean;
   item: MediaItem | null;
   lifecycle: HeroTitleLifecycle;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   /** True when the title has a TMDB id or a local library id to notify on. */
   notifyEnabled: boolean;
   onFilterByDirector: (director: string) => void;
@@ -148,6 +148,14 @@ export function HeroSection({
   userPickedTabRef,
   year,
 }: HeroSectionProps) {
+  const [overviewExpanded, setOverviewExpanded] = useState(false);
+  useEffect(() => {
+    setOverviewExpanded(false);
+  }, [title]);
+  const isLongOverview = Boolean(
+    overview && (overview.length > 260 || overview.split("\n").length > 4),
+  );
+
   return (
       <div
         className="relative z-20 rounded-2xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]"
@@ -391,12 +399,14 @@ export function HeroSection({
                 {runtime != null && runtime > 0 && (
                   <span className="inline-flex items-center gap-1.5">
                     <Clock className="h-4 w-4" />
-                    {formatDuration(runtime)}
+                    {mediaType === "book"
+                      ? `${runtime} pages`
+                      : formatDuration(runtime)}
                   </span>
                 )}
                 {director && (
                   <span className="inline-flex flex-wrap items-center gap-1">
-                    <span>Director:</span>
+                    <span>{mediaType === "book" ? "Author:" : "Director:"}</span>
                     {director
                       .split(",")
                       .map((d) => d.trim())
@@ -441,9 +451,25 @@ export function HeroSection({
               )}
 
               {overview && (
-                <p className="max-w-3xl text-sm leading-relaxed text-zinc-300">
-                  {overview}
-                </p>
+                <div className="max-w-3xl space-y-1">
+                  <p
+                    className={cn(
+                      "text-sm leading-relaxed text-zinc-300",
+                      isLongOverview && !overviewExpanded && "line-clamp-4",
+                    )}
+                  >
+                    {overview}
+                  </p>
+                  {isLongOverview && (
+                    <button
+                      type="button"
+                      onClick={() => setOverviewExpanded((v) => !v)}
+                      className="text-xs font-medium text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    >
+                      {overviewExpanded ? "Show less" : "See more"}
+                    </button>
+                  )}
+                </div>
               )}
 
               {castMembers.length > 0 && (
@@ -480,7 +506,7 @@ export function HeroSection({
                             item.is_favorite ||
                             item.planned_priority,
                         )}
-                        inProgressLabel="Watching"
+                        inProgressLabel={mediaType === "book" ? "Reading" : "Watching"}
                         onChange={(next, options) => {
                           void lifecycle.setTitleStatus(item.id, next, options);
                         }}
@@ -489,6 +515,7 @@ export function HeroSection({
                       <PlannedPriorityMenu
                         isPlanned={Boolean(item.want_to_watch || item.track_status === "planned")}
                         priority={item.planned_priority}
+                        mediaType={item.media_type}
                         onSelect={(prio) => {
                           void lifecycle.setPlannedPriority(item.id, prio);
                         }}
@@ -546,12 +573,12 @@ export function HeroSection({
                       )}
                     </>
                   ) : (
-                    tmdbId !== null && (
+                    (tmdbId !== null || mediaType === "book") && (
                       <>
                         <StatusMenu
                           value="none"
                           mediaType={mediaType}
-                          inProgressLabel="Watching"
+                          inProgressLabel={mediaType === "book" ? "Reading" : "Watching"}
                           onChange={(next, options) => {
                             void lifecycle.trackDiscoverStatus(next, options);
                           }}
@@ -560,6 +587,7 @@ export function HeroSection({
                         <PlannedPriorityMenu
                           isPlanned={false}
                           priority={null}
+                          mediaType={mediaType}
                           onSelect={(prio) => {
                             void lifecycle.trackDiscoverPlanned(prio);
                           }}

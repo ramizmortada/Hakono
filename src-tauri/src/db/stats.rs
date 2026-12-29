@@ -25,7 +25,7 @@ impl Database {
             ..Default::default()
         })?;
         let mt_filter = media_type.unwrap_or("all");
-        if mt_filter == "movie" || mt_filter == "tv" {
+        if mt_filter == "movie" || mt_filter == "tv" || mt_filter == "book" {
             all_media.retain(|m| m.media_type == mt_filter);
         }
 
@@ -116,7 +116,9 @@ impl Database {
 
         let mut entry_media_ids: std::collections::HashSet<i64> = std::collections::HashSet::new();
         for (media_id, mtype, _, date, _, _) in &entry_rows {
-            if (mt_filter == "movie" || mt_filter == "tv") && mtype != mt_filter {
+            if (mt_filter == "movie" || mt_filter == "tv" || mt_filter == "book")
+                && mtype != mt_filter
+            {
                 continue;
             }
             if date_in_timeframe(date) {
@@ -142,6 +144,9 @@ impl Database {
 
         let mut movies_count = 0i64;
         let mut tv_count = 0i64;
+        let mut books_count = 0i64;
+        let mut books_read = 0i64;
+        let mut total_pages_read = 0i64;
         let mut on_disk_count = 0i64;
         let mut off_disk_count = 0i64;
         let mut completed_count = 0i64;
@@ -165,6 +170,8 @@ impl Database {
             std::collections::HashMap::new();
         let mut director_counts: std::collections::HashMap<String, i64> =
             std::collections::HashMap::new();
+        let mut author_counts: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::new();
         let mut actor_counts: std::collections::HashMap<String, i64> =
             std::collections::HashMap::new();
         let mut decade_counts: std::collections::BTreeMap<i32, i64> =
@@ -175,6 +182,8 @@ impl Database {
             std::collections::HashMap::new();
         let mut director_best: std::collections::HashMap<String, &MediaItem> =
             std::collections::HashMap::new();
+        let mut author_best: std::collections::HashMap<String, &MediaItem> =
+            std::collections::HashMap::new();
         let mut actor_best: std::collections::HashMap<String, &MediaItem> =
             std::collections::HashMap::new();
         let mut decade_best: std::collections::BTreeMap<i32, &MediaItem> =
@@ -183,6 +192,8 @@ impl Database {
         for m in &tracked {
             if m.media_type == "tv" {
                 tv_count += 1;
+            } else if m.media_type == "book" {
+                books_count += 1;
             } else {
                 movies_count += 1;
             }
@@ -200,11 +211,25 @@ impl Database {
             match status {
                 "completed" => {
                     completed_count += 1;
-                    if !diary_mode && m.media_type == "movie" {
+                    if m.media_type == "book" {
+                        books_read += 1;
+                        total_pages_read += i64::from(
+                            m.page_count
+                                .or(m.runtime)
+                                .filter(|&p| p > 0)
+                                .unwrap_or(320),
+                        );
+                    } else if !diary_mode && m.media_type == "movie" {
                         total_watch_minutes += i64::from(m.runtime.unwrap_or(110));
                     }
                 }
-                "in_progress" => in_progress_count += 1,
+                "in_progress" => {
+                    in_progress_count += 1;
+                    if m.media_type == "book" {
+                        total_pages_read +=
+                            i64::from(m.current_page.filter(|&p| p > 0).unwrap_or(0));
+                    }
+                }
                 "planned" => {
                     planned_count += 1;
                     match m.planned_priority.as_deref() {
@@ -250,10 +275,18 @@ impl Database {
                 for d in dir.split(',') {
                     let clean = d.trim();
                     if !clean.is_empty() {
-                        *director_counts.entry(clean.to_string()).or_insert(0) += 1;
-                        let entry = director_best.entry(clean.to_string()).or_insert(*m);
-                        if top_title_score(m) > top_title_score(entry) {
-                            *entry = *m;
+                        if m.media_type == "book" {
+                            *author_counts.entry(clean.to_string()).or_insert(0) += 1;
+                            let entry = author_best.entry(clean.to_string()).or_insert(*m);
+                            if top_title_score(m) > top_title_score(entry) {
+                                *entry = *m;
+                            }
+                        } else {
+                            *director_counts.entry(clean.to_string()).or_insert(0) += 1;
+                            let entry = director_best.entry(clean.to_string()).or_insert(*m);
+                            if top_title_score(m) > top_title_score(entry) {
+                                *entry = *m;
+                            }
                         }
                     }
                 }
@@ -339,6 +372,16 @@ impl Database {
         top_directors.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.label.cmp(&b.label)));
         top_directors.truncate(10);
 
+        let mut top_authors: Vec<StatTopItem> = author_counts
+            .into_iter()
+            .map(|(label, count)| {
+                let best = author_best.get(&label).copied();
+                stat_top_item(label, count, best)
+            })
+            .collect();
+        top_authors.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.label.cmp(&b.label)));
+        top_authors.truncate(10);
+
         let mut top_actors: Vec<StatTopItem> = actor_counts
             .into_iter()
             .map(|(label, count)| {
@@ -398,6 +441,9 @@ impl Database {
             total_tracked: tracked.len() as i64,
             movies_count,
             tv_count,
+            books_count,
+            books_read,
+            total_pages_read,
             on_disk_count,
             off_disk_count,
             completed_count,
@@ -422,6 +468,7 @@ impl Database {
             top_genres,
             top_directors,
             top_actors,
+            top_authors,
             decades,
             top_titles,
             activity,

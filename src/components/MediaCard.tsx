@@ -48,10 +48,11 @@ export interface CardMedia {
   libraryId: number | null;
   tmdbId: number | null;
   imdbId?: string | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   director: string | null;
+  authorIds?: string[];
   genres: string[];
   runtime: number | null;
   posterUrl: string | null;
@@ -86,11 +87,11 @@ export function mediaFromLibraryItem(
     tmdbId: item.tmdb_id,
     imdbId: item.imdb_id ?? null,
     mediaType: item.media_type,
-    title: item.title,
+    title: item.edition_title || item.title,
     year: item.year,
     director: item.director,
     genres: item.genres,
-    runtime: item.runtime,
+    runtime: item.page_count ?? item.runtime,
     posterUrl: localImageUrl(item.poster_local_path),
     onDisk: item.file_count > 0,
     inWishlist: Boolean(opts?.inWishlist),
@@ -112,10 +113,11 @@ export function mediaFromDiscoverItem(item: DiscoverItem): CardMedia {
     libraryId: item.in_library_id ?? null,
     tmdbId: item.tmdb_id,
     imdbId: item.imdb_id ?? null,
-    mediaType: item.media_type === "tv" ? "tv" : "movie",
+    mediaType: item.media_type,
     title: item.title,
     year: item.year,
     director: item.director,
+    authorIds: item.author_ids,
     genres: item.genres,
     runtime: item.runtime,
     posterUrl: localImageUrl(item.poster_local_path ?? null) ?? item.poster_url,
@@ -145,7 +147,7 @@ export function mediaFromWishlistItem(
     libraryId: localMediaIdFromExternalKey(item.external_key),
     tmdbId: item.tmdb_id,
     imdbId: item.imdb_id ?? null,
-    mediaType: item.media_type === "tv" ? "tv" : "movie",
+    mediaType: item.media_type,
     title: item.title,
     year: item.year,
     director: item.director,
@@ -177,7 +179,10 @@ export interface MediaCardProps {
   onQuickPlay?: (filePath: string, context?: QuickPlayContext) => void;
   onContextMenu?: (e: React.MouseEvent) => void;
   onSelectYear?: (year: number) => void;
-  onSelectDirector?: (director: string) => void;
+  onSelectDirector?: (
+    director: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   onToggleGenre?: (genre: string) => void;
   selectedGenres?: string[];
   /** Custom footer content when a view explicitly needs one. */
@@ -386,7 +391,9 @@ export function MediaCard({
               )}
               {media.runtime != null && media.runtime > 0 && (
                 <CardBadge className="shrink-0">
-                  {formatDuration(media.runtime)}
+                  {media.mediaType === "book"
+                    ? `${media.runtime}p`
+                    : formatDuration(media.runtime)}
                 </CardBadge>
               )}
             </div>
@@ -457,7 +464,15 @@ export function MediaCard({
                               onClick={(e) => {
                                 if (e.ctrlKey || e.metaKey) return;
                                 e.stopPropagation();
-                                onSelectDirector(dir);
+                                onSelectDirector(
+                                  dir,
+                                  media.mediaType === "book"
+                                    ? {
+                                        role: "books",
+                                        authorId: media.authorIds?.[i],
+                                      }
+                                    : undefined,
+                                );
                               }}
                               className="truncate text-left hover:text-[hsl(var(--foreground))] hover:underline cursor-pointer"
                             >

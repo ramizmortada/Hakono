@@ -1,5 +1,6 @@
 //! SQLite persistence layer, split by domain (see `docs/db-split-plan.md`).
 
+mod books;
 mod cache;
 mod entries;
 mod episodes;

@@ -28,6 +28,7 @@ interface AddToListDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   items: ListMediaInput[];
+  onEnsureMediaId?: () => Promise<number | null>;
   titleLabel?: string;
   onOpenList?: (listId: number) => void;
   onChanged?: (msg?: string) => void;
@@ -37,6 +38,7 @@ export function AddToListDialog({
   open,
   onOpenChange,
   items,
+  onEnsureMediaId,
   titleLabel,
   onOpenList,
   onChanged,
@@ -106,7 +108,14 @@ export function AddToListDialog({
             : `Removed ${items.length} titles from "${list.name}".`,
         );
       } else {
-        const added = await api.addItemsToList(list.list_id, items);
+        let itemsToAdd = items;
+        if (localMediaIds.length === 0 && onEnsureMediaId) {
+          const ensuredId = await onEnsureMediaId();
+          if (ensuredId) {
+            itemsToAdd = [{ media_item_id: ensuredId, title: titleLabel ?? items[0]?.title }];
+          }
+        }
+        const added = await api.addItemsToList(list.list_id, itemsToAdd);
         await invalidateAll(list.list_id);
         if (items.length === 1) {
           onChanged?.(`Added to "${list.name}".`);

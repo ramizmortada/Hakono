@@ -456,7 +456,7 @@ pub struct MediaItem {
     pub tmdb_id: Option<i64>,
     #[serde(default)]
     pub imdb_id: Option<String>,
-    pub media_type: String, // "movie" | "tv"
+    pub media_type: String, // "movie" | "tv" | "book"
     pub title: String,
     pub original_title: Option<String>,
     pub year: Option<i32>,
@@ -527,6 +527,27 @@ pub struct MediaItem {
     /// Letterboxd film page link from the import (kept apart from `watch_url`).
     #[serde(default)]
     pub letterboxd_url: Option<String>,
+    /// Canonical Open Library Work ID (e.g. `"OL45883W"`), when `media_type == "book"`.
+    #[serde(default)]
+    pub work_id: Option<String>,
+    #[serde(default)]
+    pub edition_id: Option<String>,
+    #[serde(default)]
+    pub isbn: Option<String>,
+    #[serde(default)]
+    pub book_format: Option<String>,
+    #[serde(default)]
+    pub edition_title: Option<String>,
+    #[serde(default)]
+    pub current_page: Option<i32>,
+    #[serde(default)]
+    pub page_count: Option<i32>,
+    #[serde(default)]
+    pub pdf_page_offset: i32,
+    #[serde(default)]
+    pub publishers: Vec<String>,
+    #[serde(default)]
+    pub publish_date: Option<String>,
 }
 
 fn default_metadata_source() -> String {
@@ -1337,7 +1358,7 @@ pub struct WantToDownloadItem {
     pub imdb_id: Option<String>,
     #[serde(default)]
     pub external_key: Option<String>,
-    pub media_type: String, // "movie" | "tv"
+    pub media_type: String, // "movie" | "tv" | "book"
     pub title: String,
     pub year: Option<i32>,
     pub director: Option<String>,
@@ -1370,7 +1391,7 @@ pub struct WantToDownloadItem {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiscoverItem {
     pub tmdb_id: i64,
-    pub media_type: String, // "movie" | "tv"
+    pub media_type: String, // "movie" | "tv" | "book"
     pub title: String,
     pub year: Option<i32>,
     pub director: Option<String>,
@@ -1660,6 +1681,12 @@ pub struct LibraryStats {
     pub total_tracked: i64,
     pub movies_count: i64,
     pub tv_count: i64,
+    #[serde(default)]
+    pub books_count: i64,
+    #[serde(default)]
+    pub books_read: i64,
+    #[serde(default)]
+    pub total_pages_read: i64,
     pub on_disk_count: i64,
     pub off_disk_count: i64,
     pub completed_count: i64,
@@ -1684,6 +1711,8 @@ pub struct LibraryStats {
     pub top_genres: Vec<StatTopItem>,
     pub top_directors: Vec<StatTopItem>,
     pub top_actors: Vec<StatTopItem>,
+    #[serde(default)]
+    pub top_authors: Vec<StatTopItem>,
     pub decades: Vec<StatTopItem>,
     pub top_titles: Vec<StatTitleItem>,
     pub activity: Vec<StatsActivityBucket>,
@@ -1714,4 +1743,52 @@ pub struct TorrentMetadataPreview {
     pub name: String,
     pub total_size: u64,
     pub files: Vec<TorrentFilePreview>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrackBookInput {
+    pub work_id: String,
+    pub title: String,
+    pub authors: Vec<String>,
+    pub year: Option<i32>,
+    pub overview: Option<String>,
+    pub genres: Vec<String>,
+    pub themes: Vec<String>,
+    pub rating: Option<f64>,
+    pub cover_url: Option<String>,
+    pub edition_id: Option<String>,
+    pub isbn: Option<String>,
+    pub book_format: Option<String>,
+    pub edition_title: Option<String>,
+    pub page_count: Option<i32>,
+    pub publishers: Vec<String>,
+    pub publish_date: Option<String>,
+    pub status: Option<String>,
+    pub want_to_watch: Option<bool>,
+    pub planned_priority: Option<String>,
+    pub tier: Option<String>,
+    pub current_page: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateBookProgressInput {
+    pub media_id: i64,
+    pub current_page: i32,
+    pub page_count: Option<i32>,
+    pub pdf_page_offset: Option<i32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SwitchBookEditionInput {
+    pub media_id: i64,
+    pub edition_id: Option<String>,
+    pub isbn: Option<String>,
+    pub book_format: Option<String>,
+    pub edition_title: Option<String>,
+    pub page_count: Option<i32>,
+    pub cover_url: Option<String>,
+    pub publishers: Option<Vec<String>>,
+    pub publish_date: Option<String>,
+    /// `"preserve_percentage"` or `"keep_page"` (default `"preserve_percentage"`).
+    pub progress_mode: Option<String>,
 }

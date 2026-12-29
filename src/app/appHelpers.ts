@@ -5,8 +5,8 @@ import type { ShareTarget } from "@/lib/shareImage";
 import type { DiscoverDetailTarget, Tier } from "@/types";
 import { normalizeGenreNames } from "@/lib/genres";
 
-export type NavTab = "home" | "library" | "diary" | "entries" | "lists" | "stats" | "directors" | "discover" | "wishlist" | "downloads" | "settings";
-export type MediaTypeFilter = "all" | "movie" | "tv";
+export type NavTab = "home" | "library" | "diary" | "entries" | "lists" | "stats" | "directors" | "authors" | "discover" | "wishlist" | "downloads" | "settings";
+export type MediaTypeFilter = "all" | "movie" | "tv" | "book";
 export type ViewMode = "table" | "medium";
 
 export const FILTERS_STORAGE_KEY = "watchflow_filters";
@@ -55,11 +55,15 @@ export function loadSavedFilters(): SavedFilters {
     const parsed = JSON.parse(raw) as Partial<SavedFilters> & { genre?: string };
     const tab: NavTab = parsed.tab === "library" ? "library" : "home";
     const mediaTypeFilter: MediaTypeFilter =
-      parsed.mediaTypeFilter === "movie" || parsed.mediaTypeFilter === "tv"
+      parsed.mediaTypeFilter === "movie" ||
+      parsed.mediaTypeFilter === "tv" ||
+      parsed.mediaTypeFilter === "book"
         ? parsed.mediaTypeFilter
         : "all";
     const libraryType: MediaTypeFilter =
-      parsed.libraryType === "movie" || parsed.libraryType === "tv"
+      parsed.libraryType === "movie" ||
+      parsed.libraryType === "tv" ||
+      parsed.libraryType === "book"
         ? parsed.libraryType
         : "all";
     const rawStatus = typeof parsed.watchStatus === "string" ? parsed.watchStatus : "all";
@@ -127,6 +131,10 @@ export type NavEntry = {
   selectedId: number | null;
   discoverDetailTarget: DiscoverDetailTarget | null;
   directorTarget: string | null;
+  personContext?: {
+    role?: "books" | "directed" | "acted";
+    authorId?: string;
+  } | null;
   /** Open custom list when `tab === "lists"`; part of history so Back/Forward restore it. */
   selectedListId?: number | null;
   /** Open Share Studio page when non-null. */
@@ -148,6 +156,7 @@ export type DownloadsTypeFilter =
   | "everything"
   | "movie"
   | "tv"
+  | "book"
   | "game"
   | "program"
   | "other";
@@ -156,6 +165,7 @@ export const DOWNLOADS_TYPE_FILTERS: readonly DownloadsTypeFilter[] = [
   "everything",
   "movie",
   "tv",
+  "book",
   "game",
   "program",
   "other",
@@ -184,7 +194,7 @@ export function loadLastPage(fallbackTab: NavTab): NavEntry {
       return { tab: fallbackTab, selectedId: null, discoverDetailTarget: null, directorTarget: null };
     }
     const parsed = JSON.parse(raw) as Partial<NavEntry>;
-    const validTabs: NavTab[] = ["home", "library", "lists", "stats", "directors", "discover", "wishlist", "downloads", "settings"];
+    const validTabs: NavTab[] = ["home", "library", "lists", "stats", "directors", "authors", "discover", "wishlist", "downloads", "settings"];
     const tab = parsed.tab && validTabs.includes(parsed.tab) ? parsed.tab : fallbackTab;
     const selectedId = typeof parsed.selectedId === "number" ? parsed.selectedId : null;
     const directorTarget = typeof parsed.directorTarget === "string" && parsed.directorTarget.trim() ? parsed.directorTarget : null;

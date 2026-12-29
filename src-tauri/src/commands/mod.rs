@@ -2,6 +2,7 @@
 
 pub(crate) mod ai;
 pub(crate) mod availability;
+pub(crate) mod books;
 pub(crate) mod discover;
 pub(crate) mod entries;
 pub(crate) mod files;

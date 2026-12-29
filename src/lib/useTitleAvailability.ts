@@ -6,7 +6,7 @@ import type { StorageAvailability } from "@/components/ui/storage-state-badge";
 interface AvailabilityCheckInput {
   tmdb_id: number;
   imdb_id?: string | null;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   year: number | null;
 }
@@ -130,7 +130,7 @@ async function flushAvailabilityQueue() {
 export interface TitleAvailabilityOptions {
   tmdbId: number | null;
   imdbId?: string | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   /** Skip the check (e.g. already on disk, notifying, or downloading). */

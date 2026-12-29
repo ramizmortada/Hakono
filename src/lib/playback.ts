@@ -40,7 +40,7 @@ export interface PlaybackMeta {
 /** Minimal library context passed by quick-play buttons (card / table / list). */
 export interface QuickPlayContext {
   libraryId: number | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
 }
 
 /** Options for `openInPlayer` (D8). */

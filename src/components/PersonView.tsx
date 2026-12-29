@@ -10,6 +10,7 @@ import {
   User,
 } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
+import { findAuthorByName, getAuthorDetails, getAuthorWorks } from "@/lib/books/client";
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
 import { toggleDiscoverItemWishlist } from "@/lib/wishlistActions";
 import { rankByQuery } from "@/lib/fuzzy";
@@ -42,7 +43,9 @@ type PersonFilmographySort =
 
 interface PersonViewProps {
   personName: string;
-  mediaType: "all" | "movie" | "tv";
+  preferredRole?: "books" | "directed" | "acted";
+  explicitAuthorId?: string;
+  mediaType: "all" | "movie" | "tv" | "book";
   searchQuery?: string;
   onSearchChange?: (q: string) => void;
   page?: number;
@@ -56,6 +59,8 @@ interface PersonViewProps {
 
 export function PersonView({
   personName,
+  preferredRole,
+  explicitAuthorId,
   mediaType: _mediaType,
   searchQuery: controlledSearch,
   onSearchChange,
@@ -69,7 +74,9 @@ export function PersonView({
 }: PersonViewProps) {
   const queryClient = useQueryClient();
   const [storageFilter, setStorageFilter] = useState<StorageFilter>("all");
-  const [roleFilter, setRoleFilter] = useState<"directed" | "acted" | "all">("all");
+  const [roleFilter, setRoleFilter] = useState<"books" | "directed" | "acted" | "all">(
+    preferredRole ?? "all",
+  );
   const [sortBy, setSortBy] = useState<PersonFilmographySort>("year_desc");
   const [trackStatusFilter, setTrackStatusFilter] = useState<string>("all");
   const [selectedGenres, setSelectedGenres] = useState<string[]>([]);
@@ -107,6 +114,30 @@ export function PersonView({
     retry: false,
   });
 
+  const { data: olAuthor, isLoading: olAuthorLoading } = useQuery({
+    queryKey: ["ol-author", personName, explicitAuthorId ?? null],
+    queryFn: () =>
+      explicitAuthorId
+        ? getAuthorDetails(explicitAuthorId)
+        : findAuthorByName(personName),
+    staleTime: 30 * 60 * 1000,
+    retry: false,
+  });
+
+  const { data: olWorks = [] } = useQuery({
+    queryKey: ["ol-author-works-v2", olAuthor?.id],
+    queryFn: () => getAuthorWorks(olAuthor!.id, olAuthor!.name, 50),
+    enabled: Boolean(olAuthor?.id),
+    staleTime: 30 * 60 * 1000,
+    retry: false,
+  });
+
+  const { data: libraryBooks = [] } = useQuery({
+    queryKey: ["media-list", "book"],
+    queryFn: () => api.listMedia({ media_type: "book" }),
+    staleTime: 5 * 60 * 1000,
+  });
+
   const { data: qbtTorrents = [] } = useQuery({
     queryKey: ["qbt-torrents"],
     queryFn: api.qbtListTorrents,
@@ -118,18 +149,110 @@ export function PersonView({
     queryFn: () => api.getDirectorAvatars([personName]),
     staleTime: 30 * 60 * 1000,
   });
-  const localPhotoSrc = localImageUrl(profile?.photo_local_path ?? null);
-  const localAvatarSrc = localImageUrl(cachedAvatars[personName] ?? null);
-  const heroAvatarSrc = localPhotoSrc || profile?.profile_url || localAvatarSrc;
 
-  const items = profile?.filmography ?? [];
+  const bookItems = useMemo<DiscoverItem[]>(() => {
+    const byWorkId = new Map(
+      libraryBooks.filter((b) => b.work_id).map((b) => [b.work_id as string, b]),
+    );
+    const byTitle = new Map(
+      libraryBooks.map((b) => [b.title.trim().toLowerCase(), b]),
+    );
+    const seenWorkIds = new Set<string>();
+    const seenTitles = new Set<string>();
+    const out: DiscoverItem[] = [];
+
+    for (const w of olWorks) {
+      const normTitle = w.title.trim().toLowerCase();
+      if (seenWorkIds.has(w.id) || (normTitle && seenTitles.has(normTitle))) {
+        continue;
+      }
+      seenWorkIds.add(w.id);
+      if (normTitle) seenTitles.add(normTitle);
+      const lib = byWorkId.get(w.id) ?? byTitle.get(normTitle);
+      out.push({
+        tmdb_id: 0,
+        media_type: "book",
+        work_id: w.id,
+        title: lib?.edition_title || w.title,
+        year: w.firstPublishYear,
+        director: w.authors.join(", ") || olAuthor?.name || personName,
+        authors: w.authors.length > 0 ? w.authors : [olAuthor?.name || personName],
+        genres: w.genres,
+        runtime: lib?.page_count ?? w.pageCount,
+        page_count: lib?.page_count ?? w.pageCount,
+        overview: w.overview || null,
+        poster_url: lib?.poster_local_path || w.coverImage,
+        imdb_id: null,
+        in_library_id: lib?.id ?? null,
+        on_disk: (lib?.file_count ?? 0) > 0,
+        track_status: lib?.track_status ?? null,
+        want_to_watch: lib?.want_to_watch,
+        planned_priority: lib?.planned_priority ?? null,
+        tier: lib?.tier ?? null,
+        in_wishlist: false,
+        poster_local_path: lib?.poster_local_path ?? null,
+      });
+    }
+
+    const lowerPerson = personName.trim().toLowerCase();
+    for (const lib of libraryBooks) {
+      if (lib.work_id && seenWorkIds.has(lib.work_id)) continue;
+      const authors = (lib.director ?? "")
+        .split(",")
+        .map((s) => s.trim().toLowerCase());
+      if (!authors.includes(lowerPerson)) continue;
+      out.push({
+        tmdb_id: 0,
+        media_type: "book",
+        work_id: lib.work_id ?? null,
+        title: lib.edition_title || lib.title,
+        year: lib.year,
+        director: lib.director,
+        genres: lib.genres,
+        runtime: lib.page_count ?? lib.runtime,
+        page_count: lib.page_count ?? lib.runtime,
+        overview: lib.overview,
+        poster_url: lib.poster_local_path,
+        imdb_id: null,
+        in_library_id: lib.id,
+        on_disk: lib.file_count > 0,
+        track_status: lib.track_status ?? null,
+        want_to_watch: lib.want_to_watch,
+        planned_priority: lib.planned_priority ?? null,
+        tier: lib.tier ?? null,
+        in_wishlist: false,
+        poster_local_path: lib.poster_local_path,
+      });
+    }
+    return out;
+  }, [olWorks, libraryBooks, olAuthor?.name, personName]);
+
+  const isAuthorMode =
+    preferredRole === "books" ||
+    Boolean(explicitAuthorId) ||
+    (!profile && bookItems.length > 0);
+
+  // When opened as an Author, keep the page focused on the Author & their books
+  // so TMDB actor/cameo collisions (e.g. "Acted In" for William Shakespeare) never appear.
+  const effectiveProfile = isAuthorMode ? undefined : profile;
+
+  const localPhotoSrc = localImageUrl(effectiveProfile?.photo_local_path ?? null);
+  const localAvatarSrc = localImageUrl(cachedAvatars[personName] ?? null);
+  const heroAvatarSrc = isAuthorMode
+    ? olAuthor?.photoUrl || localPhotoSrc || effectiveProfile?.profile_url || localAvatarSrc
+    : localPhotoSrc || effectiveProfile?.profile_url || olAuthor?.photoUrl || localAvatarSrc;
+
+  const items = useMemo(
+    () => [...(effectiveProfile?.filmography ?? []), ...bookItems],
+    [effectiveProfile?.filmography, bookItems],
+  );
   const directedSet = useMemo(
-    () => new Set(profile?.directed_keys ?? []),
-    [profile?.directed_keys],
+    () => new Set(effectiveProfile?.directed_keys ?? []),
+    [effectiveProfile?.directed_keys],
   );
   const actedSet = useMemo(
-    () => new Set(profile?.acted_keys ?? []),
-    [profile?.acted_keys],
+    () => new Set(effectiveProfile?.acted_keys ?? []),
+    [effectiveProfile?.acted_keys],
   );
 
   useEffect(() => {
@@ -143,20 +266,35 @@ export function PersonView({
   }, [personName]);
 
   useEffect(() => {
-    if (!profile) return;
+    if (preferredRole === "books") {
+      setRoleFilter("books");
+      return;
+    }
+    if (preferredRole === "directed" || preferredRole === "acted") {
+      setRoleFilter(preferredRole);
+      return;
+    }
+    if (!profile) {
+      if (bookItems.length > 0) setRoleFilter("books");
+      return;
+    }
     const isActorDept = profile.department?.toLowerCase() === "actor";
     const actedLen = profile.acted_keys?.length ?? 0;
     const directedLen = profile.directed_keys?.length ?? 0;
-    if (isActorDept && actedLen > 0) {
+    if (bookItems.length > 0 && directedLen === 0 && actedLen === 0) {
+      setRoleFilter("books");
+    } else if (isActorDept && actedLen > 0) {
       setRoleFilter("acted");
     } else if (directedLen > 0) {
       setRoleFilter("directed");
     } else if (actedLen > 0) {
       setRoleFilter("acted");
+    } else if (bookItems.length > 0) {
+      setRoleFilter("books");
     } else {
       setRoleFilter("all");
     }
-  }, [profile]);
+  }, [profile, bookItems.length, preferredRole]);
 
   async function invalidatePersonQueries() {
     await Promise.all([
@@ -216,10 +354,13 @@ export function PersonView({
     const hasAnyActed = items.some((i) => actedSet.has(itemRoleKey(i)));
     const list = items.filter((i) => {
       const key = itemRoleKey(i);
-      if (roleFilter === "directed" && hasAnyDirected && !directedSet.has(key)) {
+      if (roleFilter === "books" && i.media_type !== "book") {
         return false;
       }
-      if (roleFilter === "acted" && hasAnyActed && !actedSet.has(key)) {
+      if (roleFilter === "directed" && (i.media_type === "book" || (hasAnyDirected && !directedSet.has(key)))) {
+        return false;
+      }
+      if (roleFilter === "acted" && (i.media_type === "book" || (hasAnyActed && !actedSet.has(key)))) {
         return false;
       }
       const dl = findInDownloads(i);
@@ -368,11 +509,12 @@ export function PersonView({
     );
   };
 
-  if (isLoading) {
+  if (isLoading && olAuthorLoading) {
     return <MediaDetailSkeleton />;
   }
 
-  if (isError || !profile) {
+  const hasAnyPersonData = Boolean(effectiveProfile) || Boolean(olAuthor) || bookItems.length > 0;
+  if (!hasAnyPersonData && isError) {
     return (
       <div className="space-y-4">
         <Button variant="secondary" size="sm" onClick={onBack}>
@@ -386,6 +528,16 @@ export function PersonView({
     );
   }
 
+  const displayName = isAuthorMode
+    ? olAuthor?.name ?? effectiveProfile?.name ?? personName
+    : effectiveProfile?.name ?? olAuthor?.name ?? personName;
+  const displayBio = isAuthorMode
+    ? olAuthor?.bio || effectiveProfile?.biography || null
+    : effectiveProfile?.biography || olAuthor?.bio || null;
+  const displayBirthday = isAuthorMode
+    ? olAuthor?.birthDate || effectiveProfile?.birthday || null
+    : effectiveProfile?.birthday || olAuthor?.birthDate || null;
+
   return (
     <div className="space-y-6">
       <Toast message={toast} />
@@ -397,7 +549,7 @@ export function PersonView({
             {heroAvatarSrc ? (
               <img
                 src={heroAvatarSrc}
-                alt={profile.name}
+                alt={displayName}
                 className="h-full w-full object-cover"
               />
             ) : (
@@ -409,22 +561,24 @@ export function PersonView({
 
           <div className="flex-1 space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              {profile.department && (
+              {(isAuthorMode || olAuthor || bookItems.length > 0) && (
+                <Badge variant="secondary">Author</Badge>
+              )}
+              {effectiveProfile?.department && (
                 <Badge variant="secondary">
-                  {profile.department.toLowerCase() === "directing"
+                  {effectiveProfile.department.toLowerCase() === "directing"
                     ? "Director"
-                    : profile.department.toLowerCase() === "acting"
+                    : effectiveProfile.department.toLowerCase() === "acting"
                       ? "Actor"
-                      : profile.department}
+                      : effectiveProfile.department}
                 </Badge>
               )}
               <Badge variant="outline">
-                {profile.id === 0
-                  ? `${items.length} in Library`
-                  : `${items.length} ${items.length === 1 ? "Title" : "Titles"} on TMDB`}
+                {items.length} {items.length === 1 ? "Title" : "Titles"}
               </Badge>
-              {profile.person_id != null &&
-                (profile.tmdb_person_id != null ? (
+              {effectiveProfile &&
+                effectiveProfile.person_id != null &&
+                (effectiveProfile.tmdb_person_id != null ? (
                   <>
                     <Badge variant="secondary">TMDB linked</Badge>
                     <Button
@@ -454,11 +608,11 @@ export function PersonView({
                   </Button>
                 ))}
             </div>
-            <h1 className="text-3xl font-medium tracking-tight">{profile.name}</h1>
-            {(profile.birthday || profile.place_of_birth) && (
+            <h1 className="text-3xl font-medium tracking-tight">{displayName}</h1>
+            {(displayBirthday || profile?.place_of_birth) && (
               <div className="flex flex-wrap items-center gap-3 text-xs text-[hsl(var(--muted-foreground))]">
-                {profile.birthday && <span>Born {profile.birthday}</span>}
-                {profile.place_of_birth && (
+                {displayBirthday && <span>Born {displayBirthday}</span>}
+                {profile?.place_of_birth && (
                   <span className="inline-flex items-center gap-1">
                     <MapPin className="h-3 w-3" />
                     {profile.place_of_birth}
@@ -466,9 +620,9 @@ export function PersonView({
                 )}
               </div>
             )}
-            {profile.biography && (
+            {displayBio && (
               <p className="max-w-3xl text-sm leading-relaxed text-zinc-300 line-clamp-5">
-                {profile.biography}
+                {displayBio}
               </p>
             )}
           </div>
@@ -482,22 +636,25 @@ export function PersonView({
             {filteredItems.length} title{filteredItems.length === 1 ? "" : "s"}
           </span>
 
-          {(directedSet.size > 0 || actedSet.size > 0) && (
+          {(bookItems.length > 0 || directedSet.size > 0 || actedSet.size > 0) && (
             <Select
               size="sm"
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value as "directed" | "acted" | "all")}
+              onChange={(e) =>
+                setRoleFilter(e.target.value as "books" | "directed" | "acted" | "all")
+              }
               className="w-36"
             >
+              {bookItems.length > 0 && (
+                <option value="books">Books ({bookItems.length})</option>
+              )}
               {directedSet.size > 0 && (
                 <option value="directed">Directed ({directedSet.size})</option>
               )}
               {actedSet.size > 0 && (
                 <option value="acted">Acted In ({actedSet.size})</option>
               )}
-              {directedSet.size > 0 && actedSet.size > 0 && (
-                <option value="all">All Roles ({items.length})</option>
-              )}
+              <option value="all">All ({items.length})</option>
             </Select>
           )}
 
@@ -609,7 +766,7 @@ export function PersonView({
         />
       )}
 
-      {profile.person_id != null && (
+      {profile?.person_id != null && (
         <LinkTmdbPersonDialog
           open={linkOpen}
           onOpenChange={setLinkOpen}

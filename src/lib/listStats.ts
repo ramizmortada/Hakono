@@ -66,7 +66,7 @@ export function computeListCompletion(
 }
 
 export interface ListStatsMediaItem {
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   year: number | null;
   director: string | null;
   genres: string[];

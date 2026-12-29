@@ -23,7 +23,7 @@ export interface TitleMetadataForm {
   runtimeInput: string;
   overview: string;
   genres: string[];
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   credits: CreditDraft[];
   posterUrlInput: string;
   watchUrlInput: string;
@@ -224,14 +224,14 @@ export function metadataRuntimeMinutes(
 
 /** Author credit role for a fetched URL: TV -> Creator, everything else Director. */
 export function authorRoleForMediaType(
-  mediaType: "movie" | "tv" | string,
+  mediaType: "movie" | "tv" | "book" | string,
 ): "director" | "creator" {
   return mediaType === "tv" ? "creator" : "director";
 }
 
 export function fetchedFieldLabel(
   field: FetchedField,
-  mediaType: "movie" | "tv" | string = "movie",
+  mediaType: "movie" | "tv" | "book" | string = "movie",
 ): string {
   switch (field) {
     case "title":
@@ -295,7 +295,7 @@ export function fetchedGenreNames(fetched: FetchedUrlMetadata): string[] {
 /** Short human-readable lines describing what a fetch found. */
 export function summarizeFetchedMetadata(
   fetched: FetchedUrlMetadata,
-  mediaType: "movie" | "tv" | string = "movie",
+  mediaType: "movie" | "tv" | "book" | string = "movie",
   sourceUrl?: string | null,
 ): string[] {
   const lines: string[] = [];

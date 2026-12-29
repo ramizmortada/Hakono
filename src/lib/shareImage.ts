@@ -78,7 +78,7 @@ export interface ShareCardData {
   mediaItemId?: number | null;
   title: string;
   year: number | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   tier: Tier | null;
   loggedDate: string | null;
   datePrecision: DatePrecision | null;
@@ -196,7 +196,7 @@ export function shareCardFromEntry(
     mediaItemId?: number | null;
     title: string;
     year: number | null;
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     posterLocalPath: string | null;
     backdropLocalPath?: string | null;
   },
@@ -811,7 +811,7 @@ export interface ShareListItem {
   mediaItemId: number;
   title: string;
   year: number | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   tier: Tier | null;
   posterLocalPath: string | null;
   rank: number;

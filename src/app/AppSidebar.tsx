@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import {
   Bell,
+  BookOpen,
   Bookmark,
   CalendarDays,
   ChartPie,
@@ -10,6 +11,7 @@ import {
   CircleDashed,
   Compass,
   Download,
+  Feather,
   Film,
   Home as HomeIcon,
   LayoutList,
@@ -406,6 +408,26 @@ export function AppSidebar({
           </button>
 
           <button
+            onClick={() => {
+              switchTab("library", "all", "all", "book");
+            }}
+            className={cn(
+              "flex h-9 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-colors duration-150 cursor-pointer",
+              isLibraryTypePage && libraryType === "book" && selectedId === null
+                ? "border-white/[0.06] bg-gradient-to-b from-white/[0.06] to-white/[0.02] text-[hsl(var(--foreground))] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                : "border-transparent text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))]/50 hover:text-[hsl(var(--foreground))]",
+            )}
+          >
+            <span className="flex items-center gap-2.5">
+              <BookOpen className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+              <span>Books</span>
+            </span>
+            <span className="font-mono text-xs text-[hsl(var(--muted-foreground))] tabular-nums">
+              {allItems.filter((i) => i.media_type === "book").length}
+            </span>
+          </button>
+
+          <button
             onClick={() => switchTab("directors")}
             className={cn(
               "flex h-9 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-colors duration-150 cursor-pointer",
@@ -422,10 +444,40 @@ export function AppSidebar({
               {(() => {
                 const s = new Set<string>();
                 for (const i of allItems) {
+                  if (i.media_type === "book") continue;
                   if (libraryMediaTypeFilter !== "all" && i.media_type !== libraryMediaTypeFilter) continue;
                   if (!i.director) continue;
                   for (const d of i.director.split(",")) {
                     const t = d.trim();
+                    if (t) s.add(t);
+                  }
+                }
+                return s.size;
+              })()}
+            </span>
+          </button>
+
+          <button
+            onClick={() => switchTab("authors")}
+            className={cn(
+              "flex h-9 w-full items-center justify-between rounded-lg border px-3 text-sm font-medium transition-colors duration-150 cursor-pointer",
+              tab === "authors" && selectedId === null && directorTarget === null
+                ? "border-white/[0.06] bg-gradient-to-b from-white/[0.06] to-white/[0.02] text-[hsl(var(--foreground))] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                : "border-transparent text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))]/50 hover:text-[hsl(var(--foreground))]",
+            )}
+          >
+            <span className="flex items-center gap-2.5">
+              <Feather className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+              <span>Authors</span>
+            </span>
+            <span className="font-mono text-xs text-[hsl(var(--muted-foreground))] tabular-nums">
+              {(() => {
+                const s = new Set<string>();
+                for (const i of allItems) {
+                  if (i.media_type !== "book") continue;
+                  if (!i.director) continue;
+                  for (const a of i.director.split(",")) {
+                    const t = a.trim();
                     if (t) s.add(t);
                   }
                 }

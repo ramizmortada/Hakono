@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/selection-check";
 import { cn } from "@/lib/utils";
 
-function StatusChip({ status, mediaType }: { status: TrackStatus; mediaType: "movie" | "tv" }) {
+function StatusChip({ status, mediaType }: { status: TrackStatus; mediaType: "movie" | "tv" | "book" }) {
   const Icon =
     status === "completed"
       ? CheckCheck

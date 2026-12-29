@@ -125,7 +125,7 @@ export interface ShouldFetchTorrentOptionsInput {
   activeSectionTab: string;
   filesCount: number;
   isInLibrary: boolean;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   showDownloadOptions: boolean;
 }
 
@@ -203,7 +203,7 @@ export function maxTmdbSeasonOf(tmdbSeasons: readonly TmdbTvSeason[]): number | 
 export function torrentSeasonsFor(
   options: readonly UnifiedTorrentOption[],
   seasons: readonly number[],
-  mediaType: "movie" | "tv",
+  mediaType: "movie" | "tv" | "book",
   maxTmdbSeason: number | null,
 ): number[] {
   if (mediaType !== "tv") return [];
@@ -223,7 +223,7 @@ export function torrentSeasonsFor(
 
 export interface TorrentEpisodeFilterInput {
   currentSeason: number;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   selectedProvider: string;
   tmdbEpisodes: readonly TmdbTvEpisode[];
   torrentSeasonFilter: string;
@@ -250,7 +250,7 @@ export function torrentEpisodesFor(
 export function hasSeasonPacksFor(
   options: readonly UnifiedTorrentOption[],
   input: {
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     selectedProvider: string;
     torrentSeasonFilter: string;
   },

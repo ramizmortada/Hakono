@@ -34,10 +34,13 @@ import type { StatTitleItem, StatTopItem, Tier } from "@/types";
 import { cn, formatDuration } from "@/lib/utils";
 
 interface StatsViewProps {
-  mediaType: "all" | "movie" | "tv";
+  mediaType: "all" | "movie" | "tv" | "book";
   onOpenTier?: (tier: Tier | "unrated") => void;
   onOpenGenre?: (genre: string) => void;
-  onOpenDirector?: (director: string) => void;
+  onOpenDirector?: (
+    director: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   onOpenTitle?: (id: number) => void;
 }
 
@@ -187,6 +190,7 @@ export function StatsView({
         ...s,
         top_genres: s.top_genres ?? [],
         top_directors: s.top_directors ?? [],
+        top_authors: s.top_authors ?? [],
         decades: s.decades ?? [],
         top_titles: s.top_titles ?? [],
         activity: s.activity ?? [],
@@ -240,6 +244,11 @@ export function StatsView({
 
   const maxActorCount = useMemo(
     () => Math.max(1, ...(stats?.top_actors ?? []).map((a) => a.count)),
+    [stats],
+  );
+
+  const maxAuthorCount = useMemo(
+    () => Math.max(1, ...(stats?.top_authors ?? []).map((a) => a.count)),
     [stats],
   );
 
@@ -304,18 +313,55 @@ export function StatsView({
             iconClass: "text-violet-400",
           },
         ]
-      : [
+      : mediaType === "book"
+        ? [
+            {
+              label: "Tracked books",
+              value: fmt(stats.books_count ?? stats.total_tracked),
+              sub: `${fmt(stats.books_read ?? stats.completed_count)} read`,
+              Icon: BookOpen,
+              iconClass: "text-emerald-400",
+            },
+            {
+              label: "Pages read",
+              value: fmt(stats.total_pages_read ?? 0),
+              sub: "Completed + active pages",
+              Icon: Library,
+              iconClass: "text-sky-400",
+            },
+            {
+              label: "Reviews",
+              value: fmt(stats.reviews_count),
+              sub: "With written text",
+              Icon: BookOpen,
+              iconClass: "text-amber-400",
+            },
+            {
+              label: "Reading",
+              value: fmt(stats.in_progress_count),
+              sub: `${fmt(stats.planned_count)} want to read`,
+              Icon: CheckCheck,
+              iconClass: "text-violet-400",
+            },
+          ]
+        : [
           {
             label: "Tracked titles",
             value: fmt(stats.total_tracked),
-            sub: `${fmt(stats.movies_count)} movies · ${fmt(stats.tv_count)} shows`,
+            sub: `${fmt(stats.movies_count)} movies · ${fmt(stats.tv_count)} shows${(stats.books_count ?? 0) > 0 ? ` · ${fmt(stats.books_count ?? 0)} books` : ""}`,
             Icon: Film,
             iconClass: "text-emerald-400",
           },
           {
-            label: "Watch time",
-            value: formatDuration(stats.total_watch_minutes),
-            sub: "Films, episodes and rewatches",
+            label: (stats.total_pages_read ?? 0) > 0 && stats.total_watch_minutes === 0
+              ? "Pages read"
+              : "Watch time",
+            value: (stats.total_pages_read ?? 0) > 0 && stats.total_watch_minutes === 0
+              ? fmt(stats.total_pages_read ?? 0)
+              : formatDuration(stats.total_watch_minutes),
+            sub: (stats.total_pages_read ?? 0) > 0
+              ? `${fmt(stats.total_pages_read ?? 0)} pages read`
+              : "Films, episodes and rewatches",
             Icon: Clock,
             iconClass: "text-sky-400",
           },
@@ -655,8 +701,71 @@ export function StatsView({
             </section>
           </div>
 
-          {/* Row 3 — Top directors & Top actors */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Row 3 — Top directors, actors & authors */}
+          {mediaType === "book" ? (
+            <section className={cn(CARD, "relative flex h-full flex-col overflow-hidden p-0")}>
+              <div className="relative flex h-56 items-end p-5">
+                <PanelBackdrop item={(stats.top_authors ?? [])[0]} />
+                <h2 className="relative z-10 text-base font-medium text-[hsl(var(--foreground))]">
+                  Top authors
+                </h2>
+              </div>
+              {(stats.top_authors ?? []).length === 0 ? (
+                <p className={cn(META, "relative flex-1 px-5 pb-8 pt-2 text-center")}>
+                  No author data yet
+                </p>
+              ) : (
+                <div className="relative flex-1 px-5 pb-6 pt-1">
+                  {(stats.top_authors ?? []).map((a, i) => {
+                    const pct = (a.count / maxAuthorCount) * 100;
+                    const isTop = i === 0;
+                    return (
+                      <button
+                        key={a.label}
+                        type="button"
+                        onClick={() => onOpenDirector?.(a.label, { role: "books" })}
+                        className={ROW}
+                      >
+                        <span className="flex w-36 shrink-0 items-center gap-2 text-[hsl(var(--foreground))]">
+                          <StatAvatar
+                            src={null}
+                            name={a.label}
+                            className="h-6 w-6"
+                          />
+                          <span className={cn("truncate", isTop && "font-medium")}>
+                            {a.label}
+                          </span>
+                        </span>
+                        <div className={TRACK}>
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className={cn(
+                              TRACK_FILL,
+                              isTop
+                                ? "bg-emerald-500/80"
+                                : "bg-[hsl(var(--foreground))]/25",
+                            )}
+                          />
+                        </div>
+                        <span
+                          className={cn(
+                            "w-10 text-right font-mono tabular-nums",
+                            isTop
+                              ? "text-[hsl(var(--foreground))]"
+                              : "text-[hsl(var(--muted-foreground))]",
+                          )}
+                        >
+                          {fmt(a.count)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <BottomFade />
+            </section>
+          ) : (
+          <div className={cn("grid grid-cols-1 gap-4", (stats.top_authors ?? []).length > 0 ? "lg:grid-cols-3" : "lg:grid-cols-2")}>
             {/* Top Directors */}
             <section className={cn(CARD, "relative flex h-full flex-col overflow-hidden p-0")}>
               <div className="relative flex h-56 items-end p-5">
@@ -792,7 +901,66 @@ export function StatsView({
               )}
               <BottomFade />
             </section>
+
+            {(stats.top_authors ?? []).length > 0 && (
+              <section className={cn(CARD, "relative flex h-full flex-col overflow-hidden p-0")}>
+                <div className="relative flex h-56 items-end p-5">
+                  <PanelBackdrop item={(stats.top_authors ?? [])[0]} />
+                  <h2 className="relative z-10 text-base font-medium text-[hsl(var(--foreground))]">
+                    Top authors
+                  </h2>
+                </div>
+                <div className="relative flex-1 px-5 pb-6 pt-1">
+                  {(stats.top_authors ?? []).map((a, i) => {
+                    const pct = (a.count / maxAuthorCount) * 100;
+                    const isTop = i === 0;
+                    return (
+                      <button
+                        key={a.label}
+                        type="button"
+                        onClick={() => onOpenDirector?.(a.label, { role: "books" })}
+                        className={ROW}
+                      >
+                        <span className="flex w-36 shrink-0 items-center gap-2 text-[hsl(var(--foreground))]">
+                          <StatAvatar
+                            src={null}
+                            name={a.label}
+                            className="h-6 w-6"
+                          />
+                          <span className={cn("truncate", isTop && "font-medium")}>
+                            {a.label}
+                          </span>
+                        </span>
+                        <div className={TRACK}>
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className={cn(
+                              TRACK_FILL,
+                              isTop
+                                ? "bg-emerald-500/80"
+                                : "bg-[hsl(var(--foreground))]/25",
+                            )}
+                          />
+                        </div>
+                        <span
+                          className={cn(
+                            "w-10 text-right font-mono tabular-nums",
+                            isTop
+                              ? "text-[hsl(var(--foreground))]"
+                              : "text-[hsl(var(--muted-foreground))]",
+                          )}
+                        >
+                          {fmt(a.count)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <BottomFade />
+              </section>
+            )}
           </div>
+          )}
         </>
       )}
     </div>

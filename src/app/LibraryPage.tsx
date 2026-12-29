@@ -95,7 +95,10 @@ interface LibraryPageProps {
   isLibraryTypePage: boolean;
   switchTab: (nextTab: NavTab, nextStatus?: string, nextMood?: string) => void;
   filterByYear: (y: number) => void;
-  filterByDirector: (dir: string) => void;
+  filterByDirector: (
+    dir: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   filterByGenre: (g: string) => void;
   gridClass: string;
   wishlistKeySet: Set<string>;
@@ -227,16 +230,18 @@ export function LibraryPage({
               popoverClassName="w-56"
               className="w-32"
             />
-            <FacetCombobox
-              value={countryFilter}
-              onChange={setCountryFilter}
-              options={countrySelectOptions}
-              allLabel="All Countries"
-              searchPlaceholder="Search countries..."
-              showFlags
-              popoverClassName="w-64"
-              className="w-36"
-            />
+            {libraryMediaTypeFilter !== "book" && (
+              <FacetCombobox
+                value={countryFilter}
+                onChange={setCountryFilter}
+                options={countrySelectOptions}
+                allLabel="All Countries"
+                searchPlaceholder="Search countries..."
+                showFlags
+                popoverClassName="w-64"
+                className="w-36"
+              />
+            )}
           </div>
 
           {/* Collapsed Filters Popover when AI sidebar is open or window is narrower */}
@@ -349,20 +354,24 @@ export function LibraryPage({
                         className="w-full"
                         popoverClassName="w-60"
                       />
-                      <span className="text-xs text-[hsl(var(--muted-foreground))]">
-                        Country
-                      </span>
-                      <FacetCombobox
-                        value={countryFilter}
-                        onChange={setCountryFilter}
-                        options={countrySelectOptions}
-                        allLabel="All Countries"
-                        searchPlaceholder="Search countries..."
-                        showFlags
-                        align="left"
-                        className="w-full"
-                        popoverClassName="w-64"
-                      />
+                      {libraryMediaTypeFilter !== "book" && (
+                        <>
+                          <span className="text-xs text-[hsl(var(--muted-foreground))]">
+                            Country
+                          </span>
+                          <FacetCombobox
+                            value={countryFilter}
+                            onChange={setCountryFilter}
+                            options={countrySelectOptions}
+                            allLabel="All Countries"
+                            searchPlaceholder="Search countries..."
+                            showFlags
+                            align="left"
+                            className="w-full"
+                            popoverClassName="w-64"
+                          />
+                        </>
+                      )}
                     </div>
                   </div>
                 )}
@@ -385,8 +394,20 @@ export function LibraryPage({
             <option value="year:asc">Release Year (Oldest)</option>
             <option value="title:asc">Title (A–Z)</option>
             <option value="title:desc">Title (Z–A)</option>
-            <option value="director:asc">Director (A–Z)</option>
-            <option value="director:desc">Director (Z–A)</option>
+            <option value="director:asc">
+              {libraryMediaTypeFilter === "book"
+                ? "Author (A–Z)"
+                : libraryMediaTypeFilter === "all"
+                  ? "Creator (A–Z)"
+                  : "Director (A–Z)"}
+            </option>
+            <option value="director:desc">
+              {libraryMediaTypeFilter === "book"
+                ? "Author (Z–A)"
+                : libraryMediaTypeFilter === "all"
+                  ? "Creator (Z–A)"
+                  : "Director (Z–A)"}
+            </option>
             {(effectiveWatchStatus === "to_watch" ||
               effectiveWatchStatus === "planned" ||
               effectiveWatchStatus === "revisit" ||
@@ -396,8 +417,20 @@ export function LibraryPage({
             {effectiveWatchStatus !== "to_watch" &&
               effectiveWatchStatus !== "untracked" && (
                 <>
-                  <option value="last_watched_at:desc">Last Watched (Newest)</option>
-                  <option value="last_watched_at:asc">Last Watched (Oldest)</option>
+                  <option value="last_watched_at:desc">
+                    {libraryMediaTypeFilter === "book"
+                      ? "Last Read (Newest)"
+                      : libraryMediaTypeFilter === "all"
+                        ? "Last Activity (Newest)"
+                        : "Last Watched (Newest)"}
+                  </option>
+                  <option value="last_watched_at:asc">
+                    {libraryMediaTypeFilter === "book"
+                      ? "Last Read (Oldest)"
+                      : libraryMediaTypeFilter === "all"
+                        ? "Last Activity (Oldest)"
+                        : "Last Watched (Oldest)"}
+                  </option>
                 </>
               )}
             {effectiveWatchStatus === "all" && (
@@ -433,9 +466,17 @@ export function LibraryPage({
           </div>
           <Tooltip
             content={
-              dimWatched
-                ? "Show watched titles at full brightness"
-                : "Dim watched titles"
+              libraryMediaTypeFilter === "book"
+                ? dimWatched
+                  ? "Show read books at full brightness"
+                  : "Dim read books"
+                : libraryMediaTypeFilter === "all"
+                  ? dimWatched
+                    ? "Show completed titles at full brightness"
+                    : "Dim completed titles"
+                  : dimWatched
+                    ? "Show watched titles at full brightness"
+                    : "Dim watched titles"
             }
             side="bottom"
           >

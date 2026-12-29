@@ -40,9 +40,9 @@ export function watchedEpisodesKey(
 }
 
 export function titleAvailabilityKey(
-  mediaType: "movie" | "tv",
+  mediaType: "movie" | "tv" | "book",
   tmdbId: number,
-): readonly ["title-availability", "movie" | "tv", number] {
+): readonly ["title-availability", "movie" | "tv" | "book", number] {
   return ["title-availability", mediaType, tmdbId] as const;
 }
 
@@ -209,7 +209,7 @@ export function removeFromLibraryMessage(deleteEntries: boolean): string {
 
 export function notifyToggleMessage(
   wasNotifying: boolean,
-  mediaType: "movie" | "tv",
+  mediaType: "movie" | "tv" | "book",
 ): string {
   if (wasNotifying) return NOTIFY_REMOVED_MESSAGE;
   return mediaType === "tv"
@@ -241,7 +241,7 @@ export function shouldClearStreamForTorrent(
 export function markTitleAvailableIfNeeded(
   queryClient: Pick<QueryClient, "getQueryData" | "setQueryData">,
   api: Pick<TitleLifecycleApi, "markTitleAvailable">,
-  mediaType: "movie" | "tv",
+  mediaType: "movie" | "tv" | "book",
   tmdbId: number,
 ): void {
   const key = titleAvailabilityKey(mediaType, tmdbId);
@@ -266,7 +266,7 @@ export interface TitleStatusOutcome {
 export interface TitleDiscoverIdentity {
   tmdbId: number | null;
   imdbId: string | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   overview: string | null;
@@ -277,7 +277,7 @@ export interface TitleDiscoverIdentity {
 export interface TrackDiscoverParams {
   tmdbId?: number | null;
   imdbId?: string | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year?: number | null;
   overview?: string | null;
@@ -320,22 +320,22 @@ export interface TitleLifecycleApi {
   ): Promise<unknown>;
   addWantToDownload(params: {
     tmdbId: number;
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     title: string;
     year?: number | null;
     overview?: string | null;
   }): Promise<unknown>;
   removeWantToDownload(
     tmdbId: number,
-    mediaType: "movie" | "tv",
+    mediaType: "movie" | "tv" | "book",
   ): Promise<unknown>;
   addLocalTitleWantToDownload(mediaId: number): Promise<unknown>;
   removeLocalTitleWantToDownload(
     mediaId: number,
-    mediaType: "movie" | "tv",
+    mediaType: "movie" | "tv" | "book",
   ): Promise<unknown>;
   markTitleAvailable(
-    mediaType: "movie" | "tv",
+    mediaType: "movie" | "tv" | "book",
     tmdbId: number,
   ): Promise<unknown>;
 }
@@ -352,6 +352,12 @@ export interface TitleLifecycleDeps {
   onBack: () => void;
   setTrackedLibraryId: (id: number) => void;
   getDiscoverIdentity: () => TitleDiscoverIdentity;
+  trackBook?: (params: {
+    status?: TrackStatus;
+    wantToWatch?: boolean;
+    plannedPriority?: PlannedPriority;
+    tier?: Tier;
+  }) => Promise<number>;
 }
 
 /** Intents invoked by `HeroSection`. */
@@ -413,6 +419,7 @@ export function createTitleLifecycle(
     getStreamHash,
     getEffectiveMediaId,
     isInWishlist,
+    trackBook,
     onBack,
     setTrackedLibraryId,
     getDiscoverIdentity,
@@ -545,6 +552,17 @@ export function createTitleLifecycle(
     params: Omit<TrackDiscoverParams, "tmdbId" | "imdbId" | "mediaType" | "title" | "year" | "overview">,
   ): Promise<void> {
     const identity = getDiscoverIdentity();
+    if (identity.mediaType === "book" && trackBook) {
+      const newId = await trackBook({
+        status: params.status,
+        wantToWatch: params.wantToWatch,
+        plannedPriority: params.plannedPriority,
+        tier: params.tier,
+      });
+      setTrackedLibraryId(newId);
+      await invalidateKeys(queryClient, discoverTrackKeys(newId));
+      return;
+    }
     if (identity.tmdbId === null) return;
     const newId = await api.trackDiscoverTitle({
       tmdbId: identity.tmdbId,
@@ -635,6 +653,12 @@ export function createTitleLifecycle(
     const effectiveMediaId = getEffectiveMediaId();
     if (effectiveMediaId !== null) return effectiveMediaId;
     const identity = getDiscoverIdentity();
+    if (identity.mediaType === "book" && trackBook) {
+      const id = await trackBook({});
+      setTrackedLibraryId(id);
+      await invalidateKeys(queryClient, ensureTrackedKeys());
+      return id;
+    }
     if ((identity.tmdbId === null || identity.tmdbId <= 0) && !identity.imdbId) {
       return null;
     }

@@ -40,6 +40,9 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { showAppToast, Toast, useToast } from "@/components/ui/toast";
 import { resumeLabel } from "@/lib/utils";
 import { isTorrentPaused } from "@/components/downloads/torrentState";
+import { getBookDetails } from "@/lib/books/client";
+import { BookProgressTracker } from "./media-detail/BookProgressTracker";
+import { EditionPickerModal } from "./media-detail/EditionPickerModal";
 import { HeroSection } from "./media-detail/HeroSection";
 import { TitleDetailsEditor } from "./media-detail/TitleDetailsEditor";
 import { TrailerDialog } from "./media-detail/TrailerDialog";
@@ -112,7 +115,10 @@ interface MediaDetailViewProps {
   onBack: () => void;
   /** Switches the open title page to another library id (Fix Match merge). */
   onOpenMedia: (mediaId: number) => void;
-  onFilterByDirector: (director: string) => void;
+  onFilterByDirector: (
+    director: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   onFilterByGenre: (genre: string) => void;
   onOpenYearInDiscover?: (year: number) => void;
   onShareImage?: (card: ShareCardData) => void;
@@ -402,7 +408,9 @@ export function MediaDetailView({
   const isInLibrary = Boolean(item);
   const mediaType = (item?.media_type ?? discoverTarget?.mediaType ?? "movie") as
     | "movie"
-    | "tv";
+    | "tv"
+    | "book";
+  const [editionPickerOpen, setEditionPickerOpen] = useState(false);
   const tmdbId = item?.tmdb_id ?? discoverTarget?.tmdbId ?? null;
   const imdbId = item?.imdb_id ?? discoverTarget?.imdbId ?? null;
   // Availability/wishlist id: the TMDB id, or `-libraryId` for a local custom
@@ -417,46 +425,86 @@ export function MediaDetailView({
       api.getMetadataTitleDetail(
         imdbId,
         tmdbId !== null && tmdbId > 0 ? tmdbId : null,
-        mediaType,
+        mediaType === "tv" ? "tv" : "movie",
       ),
     enabled:
+      mediaType !== "book" &&
       !isInLibrary &&
       (Boolean(imdbId) || (tmdbId !== null && tmdbId > 0)),
     staleTime: 10 * 60 * 1000,
+  });
+
+  const bookWorkId = item?.work_id ?? discoverTarget?.workId ?? null;
+  const { data: bookDetail } = useQuery({
+    queryKey: ["book-detail", bookWorkId],
+    queryFn: () => getBookDetails(bookWorkId!),
+    enabled: mediaType === "book" && !isInLibrary && Boolean(bookWorkId),
+    staleTime: 15 * 60 * 1000,
   });
 
   // TMDB provides YouTube trailer keys; the button only appears when one is
   // found, so library and Discover titles get it when matched to TMDB.
   const { data: trailer } = useQuery({
     queryKey: ["title-trailer", tmdbId, mediaType],
-    queryFn: () => api.getTitleTrailer(tmdbId!, mediaType),
-    enabled: tmdbId !== null && tmdbId > 0,
+    queryFn: () => api.getTitleTrailer(tmdbId!, mediaType === "tv" ? "tv" : "movie"),
+    enabled: mediaType !== "book" && tmdbId !== null && tmdbId > 0,
     staleTime: 7 * 24 * 60 * 60 * 1000,
     retry: false,
   });
 
-  const title = item?.title ?? tmdbDetail?.title ?? discoverTarget?.title ?? "";
-  const year = item?.year ?? tmdbDetail?.year ?? discoverTarget?.year ?? null;
+  const title =
+    item?.edition_title ||
+    item?.title ||
+    bookDetail?.title ||
+    tmdbDetail?.title ||
+    discoverTarget?.title ||
+    "";
+  const year =
+    item?.year ??
+    bookDetail?.firstPublishYear ??
+    tmdbDetail?.year ??
+    discoverTarget?.year ??
+    null;
   const genres =
     item?.genres && item.genres.length > 0
       ? item.genres
-      : tmdbDetail?.genres && tmdbDetail.genres.length > 0
-        ? tmdbDetail.genres
-        : (discoverTarget?.genres ?? []);
-  const runtime = item?.runtime ?? tmdbDetail?.runtime ?? discoverTarget?.runtime ?? null;
-  const director = item?.director ?? tmdbDetail?.director ?? discoverTarget?.director ?? null;
-  const overview = item?.overview ?? tmdbDetail?.overview ?? discoverTarget?.overview ?? null;
-  const rating = item?.rating ?? tmdbDetail?.rating ?? null;
+      : bookDetail?.genres && bookDetail.genres.length > 0
+        ? bookDetail.genres
+        : tmdbDetail?.genres && tmdbDetail.genres.length > 0
+          ? tmdbDetail.genres
+          : (discoverTarget?.genres ?? []);
+  const runtime =
+    item?.page_count ??
+    item?.runtime ??
+    bookDetail?.pageCount ??
+    tmdbDetail?.runtime ??
+    discoverTarget?.pageCount ??
+    discoverTarget?.runtime ??
+    null;
+  const director =
+    item?.director ??
+    bookDetail?.authors?.join(", ") ??
+    tmdbDetail?.director ??
+    discoverTarget?.director ??
+    null;
+  const overview =
+    item?.overview ??
+    bookDetail?.description ??
+    tmdbDetail?.overview ??
+    discoverTarget?.overview ??
+    null;
+  const rating =
+    item?.rating ?? bookDetail?.rating ?? tmdbDetail?.rating ?? null;
   const castMembers =
     item?.cast_members && item.cast_members.length > 0
       ? item.cast_members
       : (tmdbDetail?.cast_members ?? []);
   const backdropUrl = item
     ? localImageUrl(item.backdrop_local_path) ?? localImageUrl(item.poster_local_path)
-    : tmdbDetail?.backdrop_url ?? discoverTarget?.posterSrc ?? null;
+    : bookDetail?.coverImage ?? tmdbDetail?.backdrop_url ?? discoverTarget?.posterSrc ?? null;
   const posterUrl = item
     ? localImageUrl(item.poster_local_path)
-    : tmdbDetail?.poster_url ?? discoverTarget?.posterSrc ?? null;
+    : bookDetail?.coverImage ?? tmdbDetail?.poster_url ?? discoverTarget?.posterSrc ?? null;
   const playTarget = item
     ? item.media_type === "tv"
       ? item.next_episode_file_path || item.primary_file_path
@@ -588,6 +636,35 @@ export function MediaDetailView({
       overview,
       inLibraryId: localTitleId,
     }),
+    trackBook: bookWorkId
+      ? (params) =>
+          api.trackBook({
+            work_id: bookWorkId,
+            title,
+            authors:
+              bookDetail?.authors ??
+              discoverTarget?.authors ??
+              (director
+                ? director
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean)
+                : []),
+            year,
+            overview,
+            genres,
+            themes: bookDetail?.themes ?? [],
+            rating,
+            cover_url: posterUrl,
+            page_count: runtime,
+            publishers: bookDetail?.publishers ?? [],
+            publish_date: bookDetail?.publishDate ?? null,
+            status: params.status ?? (params.tier ? "completed" : undefined),
+            want_to_watch: params.wantToWatch ?? null,
+            planned_priority: params.plannedPriority ?? null,
+            tier: params.tier ?? null,
+          })
+      : undefined,
   });
 
   // Same storage-state badge shown on cards, so the detail page reports the
@@ -1479,7 +1556,22 @@ export function MediaDetailView({
         lifecycle={titleLifecycle}
         mediaType={mediaType}
         notifyEnabled={availabilityId !== null}
-        onFilterByDirector={onFilterByDirector}
+        onFilterByDirector={(dir) => {
+          if (mediaType === "book") {
+            const matchedAuthor = bookDetail?.authorDetails?.find(
+              (a) => a.name.trim().toLowerCase() === dir.trim().toLowerCase(),
+            );
+            const fallbackIdx = (bookDetail?.authors ?? discoverTarget?.authors ?? []).findIndex(
+              (a) => a.trim().toLowerCase() === dir.trim().toLowerCase(),
+            );
+            const authorId =
+              matchedAuthor?.id ??
+              (fallbackIdx >= 0 ? discoverTarget?.authorIds?.[fallbackIdx] : undefined);
+            onFilterByDirector(dir, { role: "books", authorId });
+          } else {
+            onFilterByDirector(dir);
+          }
+        }}
         onFilterByGenre={onFilterByGenre}
         onOpenYearInDiscover={onOpenYearInDiscover}
         onEditDetails={() => setEditingDetails(true)}
@@ -1515,6 +1607,22 @@ export function MediaDetailView({
         open={trailerOpen}
         onOpenChange={setTrailerOpen}
       />
+
+      {mediaType === "book" && item && (
+        <>
+          <BookProgressTracker
+            item={item}
+            onUpdated={() => refresh()}
+            onOpenEditions={() => setEditionPickerOpen(true)}
+          />
+          <EditionPickerModal
+            open={editionPickerOpen}
+            onClose={() => setEditionPickerOpen(false)}
+            item={item}
+            onSwitched={() => refresh()}
+          />
+        </>
+      )}
 
       {/* Section Tabs — the surrounding `space-y-6` gives the active tab the
           same gap below the tabs as sits between the tabs and the hero. */}
@@ -1803,7 +1911,7 @@ export function MediaDetailView({
           onOpenChange={setLogComposerOpen}
           target={{
             mediaItemId: item.id,
-            mediaType: item.media_type === "tv" ? "tv" : "movie",
+            mediaType: item.media_type,
             title: item.title,
             year: item.year,
             posterLocalPath: item.poster_local_path,
@@ -1822,10 +1930,15 @@ export function MediaDetailView({
       <AddToListDialog
         open={addToListOpen}
         onOpenChange={setAddToListOpen}
+        onEnsureMediaId={
+          !item && mediaType === "book"
+            ? () => titleLifecycle.ensureTrackedMediaId()
+            : undefined
+        }
         items={
           item
             ? [{ media_item_id: item.id, title: item.title }]
-            : tmdbId !== null
+            : tmdbId !== null || mediaType === "book"
               ? [
                   {
                     tmdb_id: tmdbId,

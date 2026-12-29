@@ -14,19 +14,26 @@ import {
 import { cn } from "@/lib/utils";
 
 function getStatusOptions(
-  mediaType: "movie" | "tv" | "all",
+  mediaType: "movie" | "tv" | "book" | "all",
   includeRevisit: boolean,
 ) {
   const completedLabel =
     mediaType === "movie"
       ? "Watched"
-      : mediaType === "tv"
-        ? "Completed"
+      : mediaType === "book"
+        ? "Read"
         : "Completed";
+  const plannedLabel =
+    mediaType === "book"
+      ? "Want to Read"
+      : mediaType === "all"
+        ? "Planned"
+        : "Want to Watch";
+  const inProgressLabel = mediaType === "book" ? "Reading" : "Active";
   const options = [
     { id: "all", label: "All Statuses", Icon: ListFilter, color: "text-[hsl(var(--muted-foreground))]" },
-    { id: "planned", label: "Want to Watch", Icon: Bookmark, color: "text-amber-400" },
-    { id: "in_progress", label: "Active", Icon: Play, color: "text-sky-400" },
+    { id: "planned", label: plannedLabel, Icon: Bookmark, color: "text-amber-400" },
+    { id: "in_progress", label: inProgressLabel, Icon: Play, color: "text-sky-400" },
     { id: "completed", label: completedLabel, Icon: CheckCheck, color: "text-[#4cc38a]" },
     { id: "revisit", label: "To Revisit", Icon: RotateCcw, color: "text-teal-400" },
     { id: "on_hold", label: "On Hold", Icon: Pause, color: "text-violet-400" },
@@ -41,7 +48,7 @@ function getStatusOptions(
 export interface StatusFilterSelectProps {
   value: string;
   onChange: (value: string) => void;
-  mediaType?: "movie" | "tv" | "all";
+  mediaType?: "movie" | "tv" | "book" | "all";
   /** Revisit is derived from library tracking and not available everywhere (e.g. diary entries). */
   includeRevisit?: boolean;
   align?: "left" | "right";

@@ -34,7 +34,7 @@ interface HomePageProps {
   handleQuickPlay: (filePath: string, context?: QuickPlayContext) => void;
   openDetail: (id: number, logId?: number) => void;
   rewatchItems: MediaItem[];
-  openLibrary: (status: "all" | TrackStatus, mediaType: "all" | "movie" | "tv") => void;
+  openLibrary: (status: "all" | TrackStatus, mediaType: "all" | "movie" | "tv" | "book") => void;
   onOpenList: (listId: number) => void;
   onOpenLists: () => void;
   onOpenEntries: () => void;
@@ -43,7 +43,10 @@ interface HomePageProps {
   findDownloadForItem: (item: MediaItem) => TorrentItem | undefined;
   setContextMenu: Dispatch<SetStateAction<ContextMenuRequest | null>>;
   filterByYear: (y: number) => void;
-  filterByDirector: (dir: string) => void;
+  filterByDirector: (
+    dir: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   filterByGenre: (g: string) => void;
   selectionMode: boolean;
   selectedIds: Set<number>;

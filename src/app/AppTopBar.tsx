@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   AppWindow,
   Bell,
+  BookOpen,
   Bookmark,
   CalendarDays,
   ChartPie,
@@ -13,6 +14,7 @@ import {
   Compass,
   Dices,
   Download,
+  Feather,
   Film,
   FolderOpen,
   FolderPlus,
@@ -332,6 +334,8 @@ export function AppTopBar({
                         ? { label: "Settings", icon: <Settings className={cn("h-3.5 w-3.5 shrink-0", muted)} /> }
                         : tab === "directors"
                           ? { label: "Directors", icon: <User className={cn("h-3.5 w-3.5 shrink-0", muted)} /> }
+                          : tab === "authors"
+                            ? { label: "Authors", icon: <Feather className={cn("h-3.5 w-3.5 shrink-0", muted)} /> }
                           : tab === "diary"
                             ? {
                                 label: "Diary",
@@ -411,6 +415,7 @@ export function AppTopBar({
           !discoverDetailTarget &&
           tab !== "home" &&
           tab !== "directors" &&
+          tab !== "authors" &&
           directorTarget === null &&
           tab !== "settings" &&
           tab !== "downloads" &&
@@ -425,6 +430,7 @@ export function AppTopBar({
                   { id: "all", label: "All", Icon: Library },
                   { id: "movie", label: "Movies", Icon: Film },
                   { id: "tv", label: "Shows", Icon: Tv },
+                  { id: "book", label: "Books", Icon: BookOpen },
                 ] as const
               ).map(({ id, label, Icon }) => {
                 const active = mediaTypeFilter === id;

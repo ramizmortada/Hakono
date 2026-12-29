@@ -73,7 +73,7 @@ export interface TitleDetailsFormSubmit {
 export interface TitleDetailsFormProps {
   /** Create shows duplicate handling and Add; edit shows Original title and Save. */
   mode: "create" | "edit";
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   /** Prefix for input ids so the draft and inline editor stay unique. */
   fieldIdPrefix: string;
   initialValues?: TitleFormInitialValues;

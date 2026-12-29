@@ -18,7 +18,12 @@ import {
 } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { PlannedPriority, Tier, TrackStatus } from "@/types";
-import { getStatusLabel, PLANNED_PRIORITY_CONFIG, PLANNED_PRIORITY_ORDER } from "@/lib/mediaStatus";
+import {
+  getStatusLabel,
+  type MediaType,
+  PLANNED_PRIORITY_CONFIG,
+  PLANNED_PRIORITY_ORDER,
+} from "@/lib/mediaStatus";
 import { TIERS, TIER_CONFIG } from "@/lib/tiers";
 import { cn } from "@/lib/utils";
 
@@ -367,11 +372,13 @@ export function TierMenu({
 export function PlannedPriorityMenu({
   isPlanned,
   priority,
+  mediaType = "movie",
   onSelect,
   className,
 }: {
   isPlanned: boolean;
   priority?: PlannedPriority | null;
+  mediaType?: MediaType;
   onSelect: (priority: PlannedPriority | null) => void;
   className?: string;
 }) {
@@ -418,7 +425,9 @@ export function PlannedPriorityMenu({
           filled={isPlanned && effectivePrio === "normal"}
           className="h-3.5 w-3.5"
         />
-        <span>{activeCfg ? activeCfg.label : "Want to Watch"}</span>
+        <span>
+          {activeCfg ? activeCfg.label : getStatusLabel("planned", mediaType)}
+        </span>
         <ChevronDown className="h-3.5 w-3.5 opacity-60" />
       </button>
 
@@ -532,7 +541,7 @@ export function TrackStatusIconBadge({
   plannedPriority?: PlannedPriority | null;
   tier?: Tier | null;
   untracked?: boolean;
-  mediaType?: "movie" | "tv";
+  mediaType?: "movie" | "tv" | "book";
   className?: string;
 }) {
   const isPlanned = Boolean(wantToWatch || status === "planned");
@@ -650,7 +659,7 @@ export function StatusMenu({
   className,
 }: {
   value: TrackStatus | null | undefined;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   wantToWatch?: boolean;
   /** Show the untrack action even without a status (e.g. want-to-watch or rating only). */
   hasTrackingData?: boolean;

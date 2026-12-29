@@ -32,10 +32,13 @@ import {
 } from "@/lib/search";
 import { rerankByQuery } from "@/lib/fuzzy";
 import { fetchDiscoverSearch } from "@/lib/searchRecovery";
+import { getTrendingBooks, searchBooks } from "@/lib/books/client";
+import { OFFICIAL_BOOK_GENRES } from "@/lib/books/genres";
 import { SearchCorrectionNote } from "@/components/SearchCorrectionNote";
 
 interface DiscoverViewProps {
-  mediaType: "all" | "movie" | "tv";
+  mediaType: "all" | "movie" | "tv" | "book";
+  onResetMediaType?: () => void;
   query: string;
   onQueryChange: (q: string) => void;
   submittedQuery: string;
@@ -46,7 +49,10 @@ interface DiscoverViewProps {
   onOpenSettings: () => void;
   onOpenMedia: (id: number) => void;
   onOpenDiscoverDetail: (target: DiscoverDetailTarget) => void;
-  onOpenDirector?: (director: string) => void;
+  onOpenDirector?: (
+    director: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   onLibraryContextMenu?: (e: React.MouseEvent, mediaId: number) => void;
   onDiscoverContextMenu?: (e: React.MouseEvent, item: DiscoverItem) => void;
   onCreateCustomTitle?: (query: string) => void;
@@ -61,7 +67,7 @@ type DiscoverSort =
   | "vote_count.desc";
 
 interface SavedDiscoverFilters {
-  mediaType: "all" | "movie" | "tv";
+  mediaType: "all" | "movie" | "tv" | "book";
   storageFilter: StorageFilter;
   trackStatusFilter: string;
   genres: string[];
@@ -111,6 +117,7 @@ function loadSavedDiscoverFilters(): SavedDiscoverFilters {
 
 export function DiscoverView({
   mediaType,
+  onResetMediaType,
   query: _query,
   onQueryChange,
   submittedQuery,
@@ -228,21 +235,91 @@ export function DiscoverView({
     isLoading,
     error,
   } = useQuery({
-    queryKey: discoverMediaQueryKey(
-      normalizedSubmittedQuery,
-      mediaType,
-      discoverParams,
-      { bypassCorrection },
-    ),
-    queryFn: () =>
-      fetchDiscoverSearch(
+    queryKey:
+      mediaType === "book"
+        ? [
+            "discover-books-v2",
+            normalizedSubmittedQuery,
+            page,
+            selectedGenres,
+            selectedYear,
+            selectedLanguage,
+            sortBy,
+          ]
+        : discoverMediaQueryKey(
+            normalizedSubmittedQuery,
+            mediaType,
+            discoverParams,
+            { bypassCorrection },
+          ),
+    queryFn: async () => {
+      if (mediaType === "book") {
+        const useTrending =
+          !normalizedSubmittedQuery &&
+          selectedGenres.length === 0 &&
+          selectedYear === "all" &&
+          selectedLanguage === "all" &&
+          sortBy === "popularity.desc";
+        const [{ items: bookItems, totalResults }, libraryBooks] = await Promise.all([
+          useTrending
+            ? getTrendingBooks(page, 24)
+            : searchBooks(normalizedSubmittedQuery, page, 24, {
+                genres: selectedGenres,
+                year: selectedYear,
+                language: selectedLanguage,
+                sortBy,
+              }),
+          api.listMedia({ media_type: "book" }).catch(() => []),
+        ]);
+        const byWorkId = new Map(
+          libraryBooks
+            .filter((b) => b.work_id)
+            .map((b) => [b.work_id as string, b]),
+        );
+        const mapped: DiscoverItem[] = bookItems.map((b) => {
+          const lib = byWorkId.get(b.id);
+          return {
+            tmdb_id: 0,
+            media_type: "book",
+            work_id: b.id,
+            title: lib?.edition_title || b.title,
+            year: b.firstPublishYear,
+            director: b.authors.join(", ") || null,
+            authors: b.authors,
+            author_ids: b.authorIds,
+            genres: b.genres,
+            runtime: b.pageCount,
+            page_count: b.pageCount,
+            overview: b.overview || null,
+            poster_url: lib?.poster_local_path || b.coverImage,
+            imdb_id: null,
+            in_library_id: lib?.id ?? null,
+            on_disk: (lib?.file_count ?? 0) > 0,
+            track_status: lib?.track_status ?? null,
+            want_to_watch: lib?.want_to_watch,
+            planned_priority: lib?.planned_priority ?? null,
+            tier: lib?.tier ?? null,
+            in_wishlist: false,
+            poster_local_path: lib?.poster_local_path ?? null,
+          };
+        });
+        return {
+          items: mapped,
+          page,
+          total_pages: Math.max(1, Math.ceil(totalResults / 24)),
+          total_results: totalResults,
+          correctedQuery: null,
+        };
+      }
+      return fetchDiscoverSearch(
         queryClient,
         normalizedSubmittedQuery,
         mediaType,
         discoverParams,
         undefined,
         { bypassCorrection },
-      ),
+      );
+    },
     ...TMDB_SEARCH_QUERY_OPTIONS,
     staleTime: 15 * 60 * 1000,
     // Keep the previous page visible while a new one loads (no skeleton flash,
@@ -278,18 +355,21 @@ export function DiscoverView({
 
   const genreOptions = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const g of OFFICIAL_GENRES) {
+    const baseGenres = mediaType === "book" ? OFFICIAL_BOOK_GENRES : OFFICIAL_GENRES;
+    for (const g of baseGenres) {
       counts.set(g, 0);
     }
     for (const i of items) {
-      for (const g of normalizeGenreNames(i.genres)) {
+      const itemGenres =
+        mediaType === "book" ? i.genres : normalizeGenreNames(i.genres);
+      for (const g of itemGenres) {
         counts.set(g, (counts.get(g) ?? 0) + 1);
       }
     }
     return Array.from(counts.entries())
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-  }, [items]);
+  }, [items, mediaType]);
 
   const filteredItems = items.filter((i) => {
     const dl = findInDownloads(i);
@@ -339,6 +419,7 @@ export function DiscoverView({
 
   const trimmedSubmittedQuery = submittedQuery.trim();
   const hasActiveFilters =
+    mediaType !== "all" ||
     selectedGenres.length > 0 ||
     selectedYear !== "all" ||
     selectedLanguage !== "all" ||
@@ -347,6 +428,7 @@ export function DiscoverView({
     trackStatusFilter !== "all";
 
   function clearFilters() {
+    onResetMediaType?.();
     setSelectedGenres([]);
     setSelectedYear("all");
     setSelectedLanguage("all");
@@ -415,16 +497,18 @@ export function DiscoverView({
                 className="w-40"
               />
 
-              <FacetCombobox
-                value={selectedCountry}
-                onChange={setSelectedCountry}
-                options={TMDB_COUNTRY_OPTIONS}
-                allLabel="All Countries"
-                searchPlaceholder="Search countries..."
-                showFlags
-                align="right"
-                className="w-44"
-              />
+              {mediaType !== "book" && (
+                <FacetCombobox
+                  value={selectedCountry}
+                  onChange={setSelectedCountry}
+                  options={TMDB_COUNTRY_OPTIONS}
+                  allLabel="All Countries"
+                  searchPlaceholder="Search countries..."
+                  showFlags
+                  align="right"
+                  className="w-44"
+                />
+              )}
             </>
           )}
 
@@ -441,10 +525,16 @@ export function DiscoverView({
                 "vote_count.desc": <ArrowUpDown className="h-3.5 w-3.5 text-emerald-400" />,
               }}
             >
-              <option value="popularity.desc">Most Popular</option>
+              <option value="popularity.desc">
+                {mediaType === "book" ? "Trending" : "Most Popular"}
+              </option>
               <option value="vote_average.desc">Highest Rated</option>
-              <option value="primary_release_date.desc">Newest Release</option>
-              <option value="vote_count.desc">Most Voted</option>
+              <option value="primary_release_date.desc">
+                {mediaType === "book" ? "Newest Published" : "Newest Release"}
+              </option>
+              <option value="vote_count.desc">
+                {mediaType === "book" ? "Most Editions" : "Most Voted"}
+              </option>
             </Select>
           )}
 
@@ -535,7 +625,18 @@ export function DiscoverView({
                 downloadMatch={findInDownloads(item)}
                 selectedGenres={selectedGenres}
                 onSelect={() => openDiscoverItem(item)}
-                onSelectDirector={onOpenDirector}
+                onSelectDirector={
+                  onOpenDirector
+                    ? (dir, opts) =>
+                        onOpenDirector(
+                          dir,
+                          opts ??
+                            (item.media_type === "book"
+                              ? { role: "books" }
+                              : undefined),
+                        )
+                    : undefined
+                }
                 onSelectYear={(y) => setSelectedYear(String(y))}
                 onToggleGenre={(g) =>
                   setSelectedGenres((prev) =>
@@ -579,7 +680,20 @@ export function DiscoverView({
           onClose={() => setContextMenu(null)}
           onOpenDetail={() => openDiscoverItem(contextMenu.item)}
           onOpenLibrary={onOpenMedia}
-          onOpenDirector={onOpenDirector}
+          onOpenDirector={
+            onOpenDirector
+              ? (dir) =>
+                  onOpenDirector(
+                    dir,
+                    contextMenu.item.media_type === "book"
+                      ? {
+                          role: "books",
+                          authorId: contextMenu.item.author_ids?.[0],
+                        }
+                      : undefined,
+                  )
+              : undefined
+          }
           onToggleWishlist={() => toggleWishlist(contextMenu.item)}
         />
       )}

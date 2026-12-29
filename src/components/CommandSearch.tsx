@@ -173,7 +173,7 @@ interface QuickActionTarget {
   libraryId: number | null;
   tmdbId: number | null;
   imdbId?: string | null;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   overview: string | null;

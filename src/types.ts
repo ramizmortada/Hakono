@@ -191,7 +191,7 @@ export interface PausedPlayable {
 /** A paused bookmark card on the home shelf (Continue Watching / Rewatching). */
 export interface ShelfCard {
   media_item_id: number;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   poster_local_path: string | null;
@@ -209,7 +209,7 @@ export interface ShelfCard {
 /** A Next Episode card on the home shelf (one Active show, no paused card). */
 export interface NextEpisodeCard {
   media_item_id: number;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   poster_local_path: string | null;
@@ -304,7 +304,7 @@ export interface ListMembershipInfo {
 export interface ListMediaInput {
   media_item_id?: number | null;
   tmdb_id?: number | null;
-  media_type?: "movie" | "tv" | null;
+  media_type?: "movie" | "tv" | "book" | null;
   title?: string | null;
   year?: number | null;
   overview?: string | null;
@@ -358,6 +358,9 @@ export interface LibraryStats {
   total_tracked: number;
   movies_count: number;
   tv_count: number;
+  books_count?: number;
+  books_read?: number;
+  total_pages_read?: number;
   on_disk_count: number;
   off_disk_count: number;
   completed_count: number;
@@ -382,6 +385,7 @@ export interface LibraryStats {
   top_genres: StatTopItem[];
   top_directors: StatTopItem[];
   top_actors: StatTopItem[];
+  top_authors?: StatTopItem[];
   decades: StatTopItem[];
   top_titles: StatTitleItem[];
   activity: StatsActivityBucket[];
@@ -421,7 +425,7 @@ export interface DiaryEntryItem {
   media_item_id: number;
   /** False when the title was removed from the library; snapshot fields remain. */
   media_exists: boolean;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   poster_local_path: string | null;
@@ -492,7 +496,7 @@ export interface RewatchInfo {
 }
 
 export interface DiaryQuery {
-  media_type?: "all" | "movie" | "tv";
+  media_type?: "all" | "movie" | "tv" | "book";
   entry_type?: "all" | "logs_only" | "reviews_only";
   tier?: "all" | Tier | "unrated";
   year?: number;
@@ -517,7 +521,7 @@ export interface DiaryResponse {
 }
 
 export interface EntriesQuery {
-  media_type?: "all" | "movie" | "tv";
+  media_type?: "all" | "movie" | "tv" | "book";
   entry_type?: "all" | "reviews_only" | "logs_only";
   status?: string;
   tier?: "all" | Tier | "unrated";
@@ -528,7 +532,7 @@ export interface EntriesQuery {
 export interface MetaCandidate {
   imdb_id: string | null;
   tmdb_id: number | null;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   overview: string | null;
@@ -558,7 +562,7 @@ export interface MetaSeasonInfo {
 export interface MetaTitleDetail {
   imdb_id: string | null;
   tmdb_id: number | null;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   original_title: string | null;
   year: number | null;
@@ -580,7 +584,7 @@ export interface MediaItem {
   id: number;
   tmdb_id: number | null;
   imdb_id?: string | null;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   original_title: string | null;
   year: number | null;
@@ -631,6 +635,17 @@ export interface MediaItem {
   watch_url?: string | null;
   /** Letterboxd film page link from the import (separate from "Where to watch"). */
   letterboxd_url?: string | null;
+  /** Canonical Open Library Work ID (e.g. "OL45883W") when media_type === "book". */
+  work_id?: string | null;
+  edition_id?: string | null;
+  isbn?: string | null;
+  book_format?: string | null;
+  edition_title?: string | null;
+  current_page?: number | null;
+  page_count?: number | null;
+  pdf_page_offset?: number;
+  publishers?: string[];
+  publish_date?: string | null;
 }
 
 export interface MediaFile {
@@ -713,9 +728,53 @@ export interface CreditInput {
   position?: number | null;
 }
 
+export interface TrackBookInput {
+  work_id: string;
+  title: string;
+  authors: string[];
+  year?: number | null;
+  overview?: string | null;
+  genres: string[];
+  themes: string[];
+  rating?: number | null;
+  cover_url?: string | null;
+  edition_id?: string | null;
+  isbn?: string | null;
+  book_format?: string | null;
+  edition_title?: string | null;
+  page_count?: number | null;
+  publishers: string[];
+  publish_date?: string | null;
+  status?: TrackStatus | null;
+  want_to_watch?: boolean | null;
+  planned_priority?: PlannedPriority | null;
+  tier?: Tier | null;
+  current_page?: number | null;
+}
+
+export interface UpdateBookProgressInput {
+  media_id: number;
+  current_page: number;
+  page_count?: number | null;
+  pdf_page_offset?: number | null;
+}
+
+export interface SwitchBookEditionInput {
+  media_id: number;
+  edition_id?: string | null;
+  isbn?: string | null;
+  book_format?: string | null;
+  edition_title?: string | null;
+  page_count?: number | null;
+  cover_url?: string | null;
+  publishers?: string[] | null;
+  publish_date?: string | null;
+  progress_mode?: "preserve_percentage" | "keep_page";
+}
+
 export interface CreateCustomTitleInput {
   title: string;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   year?: number | null;
   overview?: string | null;
   runtime?: number | null;
@@ -729,7 +788,7 @@ export interface CreateCustomTitleInput {
 /** A non-TMDB import saved as a local custom title (watch link stays empty). */
 export interface ImportCustomTitleInput {
   title: string;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   year?: number | null;
   overview?: string | null;
   runtime?: number | null;
@@ -763,7 +822,7 @@ export interface UpdateMediaDetailsInput {
 export interface DuplicateTitleMatch {
   id: number;
   title: string;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   year: number | null;
   metadata_source: "auto" | "manual";
 }
@@ -866,7 +925,7 @@ export interface ScanProgress {
 
 export interface TmdbSearchCandidate {
   tmdb_id: number;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   original_title?: string | null;
   year: number | null;
@@ -899,7 +958,7 @@ export interface TorrentItem {
   year: number | null;
   director: string | null;
   genres: string[];
-  media_type: "movie" | "tv" | "game" | "program" | "other";
+  media_type: "movie" | "tv" | "book" | "game" | "program" | "other";
   tmdb_id: number | null;
   poster_local_path: string | null;
   rating: number | null;
@@ -927,7 +986,7 @@ export interface WantToDownloadItem {
   tmdb_id: number | null;
   imdb_id?: string | null;
   external_key?: string | null;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   director: string | null;
@@ -950,7 +1009,7 @@ export interface WantToDownloadItem {
 
 export interface DiscoverItem {
   tmdb_id: number;
-  media_type: "movie" | "tv";
+  media_type: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   director: string | null;
@@ -967,6 +1026,10 @@ export interface DiscoverItem {
   tier?: Tier | null;
   in_wishlist: boolean;
   poster_local_path?: string | null;
+  work_id?: string | null;
+  authors?: string[];
+  author_ids?: string[];
+  page_count?: number | null;
 }
 
 export interface DiscoverResponse {
@@ -1082,14 +1145,18 @@ export interface TmdbPersonProfile {
 export interface DiscoverDetailTarget {
   tmdbId: number;
   imdbId?: string | null;
-  mediaType: "movie" | "tv";
+  workId?: string | null;
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   posterSrc: string | null;
   overview: string | null;
   director?: string | null;
+  authors?: string[];
+  authorIds?: string[];
   genres?: string[];
   runtime?: number | null;
+  pageCount?: number | null;
   inLibraryId?: number | null;
 }
 

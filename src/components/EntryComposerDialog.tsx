@@ -37,7 +37,7 @@ import { cn } from "@/lib/utils";
 
 export interface EntryComposerTarget {
   mediaItemId: number;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   posterLocalPath: string | null;

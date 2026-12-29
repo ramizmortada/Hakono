@@ -28,7 +28,7 @@ interface FixMatchDialogProps {
   /** Library row to match; omitted when matching a download that has no row yet. */
   mediaId?: number | null;
   initialTitle: string;
-  initialType: "movie" | "tv";
+  initialType: "movie" | "tv" | "book";
   initialYear: number | null;
   /** True when the title has custom/manually edited details that a match replaces. */
   isManual?: boolean;
@@ -87,7 +87,7 @@ export function FixMatchDialog({
   onConverted,
 }: FixMatchDialogProps) {
   const [query, setQuery] = useState(initialTitle);
-  const [mediaType, setMediaType] = useState<"movie" | "tv">(initialType);
+  const [mediaType, setMediaType] = useState<"movie" | "tv" | "book">(initialType);
   const [year, setYear] = useState(initialYear ? String(initialYear) : "");
   const [results, setResults] = useState<MetaCandidate[]>([]);
   const [loading, setLoading] = useState(false);

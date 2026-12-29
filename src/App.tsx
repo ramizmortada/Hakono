@@ -73,6 +73,9 @@ const PersonView = lazy(() =>
 const DirectorsView = lazy(() =>
   import("@/components/DirectorsView").then((m) => ({ default: m.DirectorsView })),
 );
+const AuthorsView = lazy(() =>
+  import("@/components/AuthorsView").then((m) => ({ default: m.AuthorsView })),
+);
 const WantToDownloadView = lazy(() =>
   import("@/components/WantToDownloadView").then((m) => ({ default: m.WantToDownloadView })),
 );
@@ -178,6 +181,10 @@ export function App() {
   const [discoverDetailTarget, setDiscoverDetailTarget] =
     useState<DiscoverDetailTarget | null>(initialPage.discoverDetailTarget);
   const [directorTarget, setDirectorTarget] = useState<string | null>(initialPage.directorTarget);
+  const [personContext, setPersonContext] = useState<{
+    role?: "books" | "directed" | "acted";
+    authorId?: string;
+  } | null>(null);
   const [shareCardTarget, setShareCardTarget] = useState<ShareTarget | null>(null);
   const [navHistory, setNavHistory] = useState<NavEntry[]>(() => {
     if (
@@ -242,6 +249,7 @@ export function App() {
   const [discoverQuery, setDiscoverQuery] = useState("");
   const [discoverSubmitted, setDiscoverSubmitted] = useState("");
   const [directorsSearch, setDirectorsSearch] = useState("");
+  const [authorsSearch, setAuthorsSearch] = useState("");
   const [personSearch, setPersonSearch] = useState("");
   const [diarySearch, setDiarySearch] = useState("");
   const [entriesSearch, setEntriesSearch] = useState("");
@@ -856,17 +864,19 @@ export function App() {
     [allItems, libraryItems, libraryMediaTypeFilter],
   );
 
-  const hasActiveFilters = hasActiveLibraryFilters({
-    search,
-    genres,
-    year,
-    libraryPresence,
-    tierFilter,
-    languageFilter,
-    countryFilter,
-    showInlineStatusFilter,
-    moodWatchStatus,
-  });
+  const hasActiveFilters =
+    hasActiveLibraryFilters({
+      search,
+      genres,
+      year,
+      libraryPresence,
+      tierFilter,
+      languageFilter,
+      countryFilter,
+      showInlineStatusFilter,
+      moodWatchStatus,
+    }) ||
+    (!isLibraryTypePage && mediaTypeFilter !== "all");
 
   function clearFilters() {
     setSearch("");
@@ -878,6 +888,9 @@ export function App() {
     setCountryFilter("all");
     if (showInlineStatusFilter) {
       setMoodWatchStatus("all");
+    }
+    if (!isLibraryTypePage) {
+      setMediaTypeFilter("all");
     }
   }
 
@@ -1063,6 +1076,7 @@ export function App() {
     setSelectedId(next.selectedId);
     setDiscoverDetailTarget(next.discoverDetailTarget);
     setDirectorTarget(next.directorTarget);
+    setPersonContext(next.personContext ?? null);
     setSelectedListId(nextListId);
     setTab(next.tab);
     setNavHistory((prev) => {
@@ -1103,6 +1117,7 @@ export function App() {
     setSelectedId(entry.selectedId);
     setDiscoverDetailTarget(entry.discoverDetailTarget);
     setDirectorTarget(entry.directorTarget);
+    setPersonContext(entry.personContext ?? null);
     setSelectedListId(entry.selectedListId ?? null);
     setShareCardTarget(entry.shareCardTarget ?? null);
     if (entry.libraryType !== undefined) setLibraryType(entry.libraryType);
@@ -1302,14 +1317,20 @@ export function App() {
     });
   }
 
-  function openDirectorPage(dir: string) {
+  function openDirectorPage(
+    dir: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) {
     setPersonSearch("");
     setPage(1);
+    const ctx = options ?? null;
+    setPersonContext(ctx);
     pushNav({
       tab,
       selectedId: null,
       discoverDetailTarget: null,
       directorTarget: dir,
+      personContext: ctx,
       selectedListId: tab === "lists" ? selectedListId : null,
       page: 1,
     });
@@ -1326,6 +1347,7 @@ export function App() {
   ) {
     if (nextTab === "lists") {
       setListTagFilter([]);
+      setMediaTypeFilter("all");
     }
     if (mainRef.current && selectedId === null && !discoverDetailTarget && !directorTarget) {
       const prevKey = `${tab}:${mediaTypeFilter}:${libraryType}:${watchStatus}:${mood}`;
@@ -1528,8 +1550,11 @@ export function App() {
     });
   }
 
-  function filterByDirector(dir: string) {
-    openDirectorPage(dir);
+  function filterByDirector(
+    dir: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) {
+    openDirectorPage(dir, options);
   }
 
   const [refreshingPage, setRefreshingPage] = useState(false);
@@ -1647,6 +1672,12 @@ export function App() {
           value: directorsSearch,
           onChange: setDirectorsSearch,
           placeholder: "Filter directors",
+        };
+      case "authors":
+        return {
+          value: authorsSearch,
+          onChange: setAuthorsSearch,
+          placeholder: "Filter authors",
         };
       case "diary":
         return {
@@ -1810,7 +1841,7 @@ export function App() {
               : directorTarget === null &&
                   selectedId === null &&
                   discoverDetailTarget === null &&
-                  tab === "directors"
+                  (tab === "directors" || tab === "authors")
                 ? "flex flex-col overflow-hidden p-6"
               : directorTarget === null && selectedId === null && discoverDetailTarget === null && tab === "settings"
                 ? "flex overflow-hidden"
@@ -1873,7 +1904,10 @@ export function App() {
             />
           ) : directorTarget !== null ? (
             <PersonView
+              key={`${directorTarget}:${personContext?.role ?? ""}:${personContext?.authorId ?? ""}`}
               personName={directorTarget}
+              preferredRole={personContext?.role}
+              explicitAuthorId={personContext?.authorId}
               mediaType={mediaTypeFilter}
               searchQuery={personSearch}
               onSearchChange={setPersonSearch}
@@ -1891,6 +1925,7 @@ export function App() {
           ) : tab === "discover" ? (
             <DiscoverView
               mediaType={mediaTypeFilter}
+              onResetMediaType={() => setMediaTypeFilter("all")}
               query={discoverQuery}
               onQueryChange={setDiscoverQuery}
               submittedQuery={discoverSubmitted}
@@ -1939,6 +1974,7 @@ export function App() {
               <ListDetailView
                 listId={selectedListId}
                 mediaType={mediaTypeFilter}
+                onResetMediaType={() => setMediaTypeFilter("all")}
                 searchQuery={listDetailSearch}
                 onSearchChange={setListDetailSearch}
                 page={page}
@@ -2041,6 +2077,16 @@ export function App() {
               page={page}
               onPageChange={navigateToPage}
               onOpenDirector={openDirectorPage}
+            />
+          ) : tab === "authors" ? (
+            <AuthorsView
+              items={libraryItems}
+              searchQuery={authorsSearch}
+              page={page}
+              onPageChange={navigateToPage}
+              onOpenAuthor={(name, authorId) =>
+                openDirectorPage(name, { role: "books", authorId })
+              }
             />
           ) : null}
           </Suspense>

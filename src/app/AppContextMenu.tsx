@@ -46,7 +46,10 @@ interface AppContextMenuProps {
   queryClient: QueryClient;
   selectedIds: Set<number>;
   openDiscoverDetail: (target: DiscoverDetailTarget) => void;
-  openDirectorPage: (dir: string) => void;
+  openDirectorPage: (
+    dir: string,
+    options?: { role?: "books" | "directed" | "acted"; authorId?: string },
+  ) => void;
   settings: AppSettings | undefined;
   showNotice: (input: NoticeInput) => void;
   toggleSelectId: (id: number, shiftKey?: boolean) => void;
@@ -208,7 +211,15 @@ export function AppContextMenu({
                 }
               : undefined
           }
-          onOpenDirector={(dir) => openDirectorPage(dir)}
+          onOpenDirector={(dir) =>
+            openDirectorPage(
+              dir,
+              (contextMenu.discoverItem?.media_type ??
+                contextMenu.item?.media_type) === "book"
+                ? { role: "books" }
+                : undefined,
+            )
+          }
           inWishlist={isInWishlist}
           onToggleWishlist={
             canToggleWishlist && model

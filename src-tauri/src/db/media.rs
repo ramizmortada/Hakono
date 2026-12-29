@@ -630,7 +630,9 @@ impl Database {
                         tier, total_seasons, total_episodes, last_watched_season, last_watched_episode,
                         completed_at, updated_at, sync_dirty, synced_at,
                         original_language, origin_country_json, imdb_id, metadata_source,
-                        watch_url, letterboxd_url
+                        watch_url, letterboxd_url,
+                        work_id, edition_id, isbn, book_format, edition_title,
+                        current_page, page_count, pdf_page_offset, publishers_json, publish_date
                  FROM media_items",
             )
             .map_err(|e| e.to_string())?;
@@ -641,6 +643,7 @@ impl Database {
                 let keywords_str: String = row.get(9)?;
                 let cast_str: String = row.get(10)?;
                 let origin_country_str: Option<String> = row.get(35)?;
+                let publishers_str: Option<String> = row.get(48)?;
                 Ok(MediaItem {
                     id: row.get(0)?,
                     tmdb_id: row.get(1)?,
@@ -648,6 +651,18 @@ impl Database {
                     metadata_source: row.get(37)?,
                     watch_url: row.get(38)?,
                     letterboxd_url: row.get(39)?,
+                    work_id: row.get(40)?,
+                    edition_id: row.get(41)?,
+                    isbn: row.get(42)?,
+                    book_format: row.get(43)?,
+                    edition_title: row.get(44)?,
+                    current_page: row.get(45)?,
+                    page_count: row.get(46)?,
+                    pdf_page_offset: row.get::<_, Option<i32>>(47)?.unwrap_or(0),
+                    publishers: publishers_str
+                        .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                        .unwrap_or_default(),
+                    publish_date: row.get(49)?,
                     media_type: row.get(2)?,
                     title: row.get(3)?,
                     original_title: row.get(4)?,
@@ -1100,7 +1115,9 @@ impl Database {
                         tier, total_seasons, total_episodes, last_watched_season, last_watched_episode,
                         completed_at, updated_at, sync_dirty, synced_at,
                         original_language, origin_country_json, imdb_id, metadata_source,
-                        watch_url, letterboxd_url
+                        watch_url, letterboxd_url,
+                        work_id, edition_id, isbn, book_format, edition_title,
+                        current_page, page_count, pdf_page_offset, publishers_json, publish_date
                  FROM media_items WHERE id = ?1",
                 params![media_id],
                 |row| {
@@ -1108,6 +1125,7 @@ impl Database {
                     let keywords_str: String = row.get(9)?;
                     let cast_str: String = row.get(10)?;
                     let origin_country_str: Option<String> = row.get(35)?;
+                    let publishers_str: Option<String> = row.get(48)?;
                     Ok(MediaItem {
                         id: row.get(0)?,
                         tmdb_id: row.get(1)?,
@@ -1115,6 +1133,18 @@ impl Database {
                         metadata_source: row.get(37)?,
                         watch_url: row.get(38)?,
                         letterboxd_url: row.get(39)?,
+                        work_id: row.get(40)?,
+                        edition_id: row.get(41)?,
+                        isbn: row.get(42)?,
+                        book_format: row.get(43)?,
+                        edition_title: row.get(44)?,
+                        current_page: row.get(45)?,
+                        page_count: row.get(46)?,
+                        pdf_page_offset: row.get::<_, Option<i32>>(47)?.unwrap_or(0),
+                        publishers: publishers_str
+                            .and_then(|s| serde_json::from_str::<Vec<String>>(&s).ok())
+                            .unwrap_or_default(),
+                        publish_date: row.get(49)?,
                         media_type: row.get(2)?,
                         title: row.get(3)?,
                         original_title: row.get(4)?,

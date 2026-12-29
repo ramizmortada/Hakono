@@ -16,7 +16,7 @@ import {
 export interface TitleDetailsEditorProps {
   item: MediaItem;
   credits: MediaCredit[];
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   posterUrl: string | null;
   onCancel: () => void;
   /** Called after a successful save and cache invalidation; exit edit mode. */

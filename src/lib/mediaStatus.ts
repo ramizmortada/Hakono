@@ -1,6 +1,6 @@
 import type { PlannedPriority, TrackStatus } from "@/types";
 
-export type MediaType = "movie" | "tv";
+export type MediaType = "movie" | "tv" | "book";
 
 export interface StatusMeta {
   label: string;
@@ -110,10 +110,38 @@ export const MEDIA_STATUS_CONFIG: Record<
       ...TRACK_STATUS_STYLE.dropped,
     },
   },
+  book: {
+    in_progress: {
+      label: "Reading",
+      actionVerb: "Reading",
+      ...TRACK_STATUS_STYLE.in_progress,
+    },
+    planned: {
+      label: "Want to Read",
+      actionVerb: "Want to Read",
+      ...TRACK_STATUS_STYLE.planned,
+    },
+    completed: {
+      label: "Read",
+      actionVerb: "Mark Read",
+      ...TRACK_STATUS_STYLE.completed,
+    },
+    on_hold: {
+      label: "On Hold",
+      actionVerb: "On Hold",
+      ...TRACK_STATUS_STYLE.on_hold,
+    },
+    dropped: {
+      label: "Dropped",
+      actionVerb: "Drop",
+      ...TRACK_STATUS_STYLE.dropped,
+    },
+  },
 };
 
 export function getMediaTypeLabel(mediaType: string, plural = false): string {
   if (mediaType === "tv") return plural ? "Shows" : "Show";
+  if (mediaType === "book") return plural ? "Books" : "Book";
   return plural ? "Movies" : "Movie";
 }
 
@@ -122,7 +150,8 @@ export function getStatusMeta(
   mediaType: MediaType | string = "movie",
 ): StatusMeta | null {
   if (!status || status === "none") return null;
-  const mt: MediaType = mediaType === "tv" ? "tv" : "movie";
+  const mt: MediaType =
+    mediaType === "tv" ? "tv" : mediaType === "book" ? "book" : "movie";
   const cfg = MEDIA_STATUS_CONFIG[mt] as Record<string, StatusMeta>;
   return cfg[status] ?? null;
 }

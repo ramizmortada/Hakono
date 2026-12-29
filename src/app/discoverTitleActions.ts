@@ -20,7 +20,7 @@ import { localMediaIdFromExternalKey } from "../lib/wishlistIdentity.ts";
  * `node --experimental-strip-types` check harness.
  */
 
-export type DiscoverMediaType = "movie" | "tv";
+export type DiscoverMediaType = "movie" | "tv" | "book";
 
 export interface DiscoverTitleIdentity {
   tmdbId: number | null;
@@ -60,14 +60,17 @@ export interface DiscoverTitleSeed {
 export interface DiscoverDetailSource {
   tmdbId: number | null;
   imdbId?: string | null;
+  workId?: string | null;
   mediaType: string;
   title: string;
   year: number | null;
   posterSrc: string | null;
   overview: string | null;
   director?: string | null;
+  authors?: string[];
   genres?: string[];
   runtime?: number | null;
+  pageCount?: number | null;
   inLibraryId?: number | null;
 }
 
@@ -208,14 +211,22 @@ export function buildDiscoverDetailTarget(
   return {
     tmdbId: source.tmdbId ?? 0,
     imdbId: source.imdbId ?? null,
-    mediaType: source.mediaType === "tv" ? "tv" : "movie",
+    workId: source.workId ?? null,
+    mediaType:
+      source.mediaType === "tv"
+        ? "tv"
+        : source.mediaType === "book"
+          ? "book"
+          : "movie",
     title: source.title,
     year: source.year,
     posterSrc: source.posterSrc,
     overview: source.overview,
     director: source.director ?? null,
+    authors: source.authors,
     genres: source.genres ?? [],
     runtime: source.runtime ?? null,
+    pageCount: source.pageCount ?? null,
     inLibraryId: source.inLibraryId ?? null,
   };
 }
@@ -227,6 +238,7 @@ export function discoverDetailTargetFromItem(
   return buildDiscoverDetailTarget({
     tmdbId: item.tmdb_id,
     imdbId: item.imdb_id ?? null,
+    workId: item.work_id ?? null,
     mediaType: item.media_type,
     title: item.title,
     year: item.year,
@@ -234,8 +246,10 @@ export function discoverDetailTargetFromItem(
     overview: item.overview,
     director:
       overrides?.director !== undefined ? overrides.director : item.director,
+    authors: item.authors,
     genres: item.genres,
     runtime: item.runtime,
+    pageCount: item.page_count ?? null,
     inLibraryId: item.in_library_id,
   });
 }
@@ -499,7 +513,12 @@ export function createDiscoverTitleActions({
       }
       return {
         mediaItemId: targetId,
-        mediaType: target.identity.mediaType === "tv" ? "tv" : "movie",
+        mediaType:
+          target.identity.mediaType === "tv"
+            ? "tv"
+            : target.identity.mediaType === "book"
+              ? "book"
+              : "movie",
         title: target.identity.title,
         year: target.identity.year,
         posterLocalPath: target.posterLocalPath,

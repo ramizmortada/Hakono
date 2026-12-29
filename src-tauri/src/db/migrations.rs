@@ -1077,6 +1077,79 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
+        // Book & edition columns on media_items + reading_progress table
+        let media_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(media_items)")
+            .and_then(|mut s| {
+                let rows = s.query_map([], |r| r.get::<_, String>(1))?;
+                Ok(rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        for (column, ddl) in [
+            ("work_id", "ALTER TABLE media_items ADD COLUMN work_id TEXT"),
+            ("edition_id", "ALTER TABLE media_items ADD COLUMN edition_id TEXT"),
+            ("isbn", "ALTER TABLE media_items ADD COLUMN isbn TEXT"),
+            ("book_format", "ALTER TABLE media_items ADD COLUMN book_format TEXT"),
+            ("edition_title", "ALTER TABLE media_items ADD COLUMN edition_title TEXT"),
+            ("current_page", "ALTER TABLE media_items ADD COLUMN current_page INTEGER"),
+            ("page_count", "ALTER TABLE media_items ADD COLUMN page_count INTEGER"),
+            (
+                "pdf_page_offset",
+                "ALTER TABLE media_items ADD COLUMN pdf_page_offset INTEGER NOT NULL DEFAULT 0",
+            ),
+            (
+                "publishers_json",
+                "ALTER TABLE media_items ADD COLUMN publishers_json TEXT NOT NULL DEFAULT '[]'",
+            ),
+            ("publish_date", "ALTER TABLE media_items ADD COLUMN publish_date TEXT"),
+        ] {
+            if !media_cols.iter().any(|c| c == column) {
+                let _ = conn.execute(ddl, []);
+            }
+        }
+
+        let people_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(people)")
+            .and_then(|mut s| {
+                let rows = s.query_map([], |r| r.get::<_, String>(1))?;
+                Ok(rows.flatten().collect())
+            })
+            .unwrap_or_default();
+        if !people_cols.iter().any(|c| c == "open_library_author_id") {
+            let _ = conn.execute(
+                "ALTER TABLE people ADD COLUMN open_library_author_id TEXT",
+                [],
+            );
+        }
+        conn.execute_batch(
+            "
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_people_ol_author
+                ON people(open_library_author_id)
+                WHERE open_library_author_id IS NOT NULL;
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute_batch(
+            "
+            CREATE INDEX IF NOT EXISTS idx_media_work_id
+                ON media_items(work_id, media_type)
+                WHERE work_id IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS reading_progress (
+                media_item_id INTEGER PRIMARY KEY,
+                file_path TEXT,
+                current_page INTEGER NOT NULL DEFAULT 1,
+                total_pages INTEGER,
+                scroll_top REAL NOT NULL DEFAULT 0,
+                last_sentence_index INTEGER NOT NULL DEFAULT 0,
+                pdf_page_offset INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
+            );
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+
         Ok(conn)
     }
 

@@ -200,7 +200,7 @@ export function MediaContextMenu({
             [
               {
                 id: "in_progress" as const,
-                label: "Active",
+                label: getStatusLabel("in_progress", target.identity.mediaType),
                 Icon: Play,
                 activeClass: "bg-sky-500/20 text-sky-300",
                 fillActive: true,
@@ -254,7 +254,7 @@ export function MediaContextMenu({
         <div className="mb-2">
           <div className="mb-1 flex items-center justify-between px-0.5">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-              Want to Watch
+              {getStatusLabel("planned", target.identity.mediaType)}
             </span>
             {target.wantToWatch && onToggleWantToWatch && (
               <button

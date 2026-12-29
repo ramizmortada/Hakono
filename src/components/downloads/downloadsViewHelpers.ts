@@ -4,7 +4,7 @@ import type { MediaTypeFilter } from "./downloadsFilters";
 import { isCheckingState, isNotStarted, isPausedState } from "./torrentState";
 
 export interface DownloadsViewProps {
-  mediaType?: "all" | "movie" | "tv";
+  mediaType?: "all" | "movie" | "tv" | "book";
   /** Download type filter controlled by the main header. */
   typeFilter?: MediaTypeFilter;
   onTypeFilterChange?: (value: MediaTypeFilter) => void;

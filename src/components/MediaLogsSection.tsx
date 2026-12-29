@@ -16,7 +16,7 @@ import { shareCardFromEntry, type ShareCardData } from "@/lib/shareImage";
 
 interface MediaLogsSectionProps {
   mediaItemId: number;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   title: string;
   year: number | null;
   posterLocalPath: string | null;

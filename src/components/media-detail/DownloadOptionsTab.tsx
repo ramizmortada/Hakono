@@ -57,7 +57,7 @@ export interface DownloadOptionsTabProps {
   hasActiveTorrentFilters: boolean;
   hasSeasonPacks: boolean;
   loadingTorrents: boolean;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   options: UnifiedTorrentOption[];
   providerCounts: Record<string, number>;
   qbtTorrents: TorrentItem[];

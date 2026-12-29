@@ -29,7 +29,7 @@ import { Tooltip } from "./ui/tooltip";
 import { DiscoverContextMenu } from "./DiscoverContextMenu";
 
 interface WantToDownloadViewProps {
-  mediaType: "all" | "movie" | "tv";
+  mediaType: "all" | "movie" | "tv" | "book";
   searchText: string;
   onSearchChange: (q: string) => void;
   allItems?: MediaItem[];
@@ -43,7 +43,7 @@ interface WantToDownloadViewProps {
   onLibraryContextMenu?: (
     e: React.MouseEvent,
     tmdbId: number,
-    mediaType: "movie" | "tv",
+    mediaType: "movie" | "tv" | "book",
   ) => boolean;
   onDiscoverContextMenu?: (e: React.MouseEvent, item: DiscoverItem) => void;
 }

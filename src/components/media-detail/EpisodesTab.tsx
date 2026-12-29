@@ -53,7 +53,7 @@ export interface EpisodesTabProps {
   item: MediaItem | null;
   loadingEpisodes: boolean;
   localPlaybackMeta: (file: MediaFile | null, ep?: TmdbTvEpisode) => PlaybackMeta;
-  mediaType: "movie" | "tv";
+  mediaType: "movie" | "tv" | "book";
   mergedEpisodes: { ep: TmdbTvEpisode; file: MediaFile | null }[];
   nextEpisode: NextEpisodeCard | null;
   runtime: number | null;

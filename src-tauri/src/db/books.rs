@@ -1,0 +1,378 @@
+use super::Database;
+use crate::models::{
+    MediaItem, SwitchBookEditionInput, TrackBookInput, UpdateBookProgressInput,
+};
+use chrono::Utc;
+use rusqlite::{params, OptionalExtension};
+
+impl Database {
+    pub fn find_book_by_work_id(&self, work_id: &str) -> Result<Option<i64>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT id FROM media_items WHERE work_id = ?1 AND media_type = 'book' LIMIT 1",
+            params![work_id.trim()],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn track_book(
+        &self,
+        input: &TrackBookInput,
+        cached_poster_path: Option<&str>,
+    ) -> Result<i64, String> {
+        let work_id = input.work_id.trim();
+        if work_id.is_empty() {
+            return Err("work_id is required".to_string());
+        }
+        if let Some(ref st) = input.status {
+            super::validate_track_status(st)?;
+        }
+        if let Some(ref t) = input.tier {
+            super::validate_tier(Some(t))?;
+        }
+
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now = Utc::now().to_rfc3339();
+        let existing_id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM media_items WHERE work_id = ?1 AND media_type = 'book' LIMIT 1",
+                params![work_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        let authors_str = input
+            .authors
+            .iter()
+            .map(|a| a.trim())
+            .filter(|a| !a.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let director = if authors_str.is_empty() {
+            None
+        } else {
+            Some(authors_str)
+        };
+        let genres_json =
+            serde_json::to_string(&input.genres).unwrap_or_else(|_| "[]".to_string());
+        let keywords_json =
+            serde_json::to_string(&input.themes).unwrap_or_else(|_| "[]".to_string());
+        let publishers_json =
+            serde_json::to_string(&input.publishers).unwrap_or_else(|_| "[]".to_string());
+        let poster_val = cached_poster_path.or(input.cover_url.as_deref());
+
+        let status = input.status.as_deref().unwrap_or("none");
+        let want_to_watch = input
+            .want_to_watch
+            .unwrap_or(status == "planned");
+        let completed_at = if status == "completed" {
+            Some(now.clone())
+        } else {
+            None
+        };
+        let last_watched_at = if status == "in_progress" || status == "completed" {
+            Some(now.clone())
+        } else {
+            None
+        };
+
+        let media_id = if let Some(id) = existing_id {
+            conn.execute(
+                "UPDATE media_items SET
+                    title = ?1,
+                    director = COALESCE(?2, director),
+                    year = COALESCE(?3, year),
+                    overview = COALESCE(?4, overview),
+                    genres_json = CASE WHEN ?5 != '[]' THEN ?5 ELSE genres_json END,
+                    keywords_json = CASE WHEN ?6 != '[]' THEN ?6 ELSE keywords_json END,
+                    rating = COALESCE(?7, rating),
+                    poster_local_path = COALESCE(?8, poster_local_path),
+                    edition_id = COALESCE(?9, edition_id),
+                    isbn = COALESCE(?10, isbn),
+                    book_format = COALESCE(?11, book_format),
+                    edition_title = COALESCE(?12, edition_title),
+                    page_count = COALESCE(?13, page_count),
+                    publishers_json = CASE WHEN ?14 != '[]' THEN ?14 ELSE publishers_json END,
+                    publish_date = COALESCE(?15, publish_date),
+                    current_page = COALESCE(?16, current_page),
+                    updated_at = ?17
+                 WHERE id = ?18",
+                params![
+                    input.title,
+                    director,
+                    input.year,
+                    input.overview,
+                    genres_json,
+                    keywords_json,
+                    input.rating,
+                    poster_val,
+                    input.edition_id,
+                    input.isbn,
+                    input.book_format,
+                    input.edition_title,
+                    input.page_count,
+                    publishers_json,
+                    input.publish_date,
+                    input.current_page,
+                    now,
+                    id,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            id
+        } else {
+            conn.execute(
+                "INSERT INTO media_items (
+                    tmdb_id, external_id, work_id, media_type, title, year, overview,
+                    director, genres_json, keywords_json, rating, poster_local_path,
+                    edition_id, isbn, book_format, edition_title, page_count, current_page,
+                    publishers_json, publish_date,
+                    track_status, want_to_watch, planned_priority, tier,
+                    completed_at, last_watched_at, added_at, updated_at
+                ) VALUES (
+                    NULL, ?1, ?1, 'book', ?2, ?3, ?4,
+                    ?5, ?6, ?7, ?8, ?9,
+                    ?10, ?11, ?12, ?13, ?14, ?15,
+                    ?16, ?17,
+                    ?18, ?19, ?20, ?21,
+                    ?22, ?23, ?24, ?24
+                )",
+                params![
+                    work_id,
+                    input.title,
+                    input.year,
+                    input.overview,
+                    director,
+                    genres_json,
+                    keywords_json,
+                    input.rating,
+                    poster_val,
+                    input.edition_id,
+                    input.isbn,
+                    input.book_format,
+                    input.edition_title,
+                    input.page_count,
+                    input.current_page,
+                    publishers_json,
+                    input.publish_date,
+                    status,
+                    if want_to_watch { 1i64 } else { 0i64 },
+                    input.planned_priority,
+                    input.tier,
+                    completed_at,
+                    last_watched_at,
+                    now,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+            conn.last_insert_rowid()
+        };
+
+        // Upsert authors into unified `people` + `credits` tables without duplicating existing people.
+        for (pos, raw_author) in input.authors.iter().enumerate() {
+            let author_name = raw_author.trim();
+            if author_name.is_empty() {
+                continue;
+            }
+            let existing_person: Option<i64> = conn
+                .query_row(
+                    "SELECT id FROM people WHERE name = ?1 COLLATE NOCASE LIMIT 1",
+                    params![author_name],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let person_id = if let Some(pid) = existing_person {
+                pid
+            } else {
+                conn.execute(
+                    "INSERT INTO people (name, origin, created_at, updated_at)
+                     VALUES (?1, 'local', ?2, ?2)",
+                    params![author_name, now],
+                )
+                .map_err(|e| e.to_string())?;
+                conn.last_insert_rowid()
+            };
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO credits (media_id, person_id, credit_type, department, job, position)
+                 VALUES (?1, ?2, 'crew', 'Writing', 'Author', ?3)",
+                params![media_id, person_id, pos as i32],
+            );
+        }
+
+        if existing_id.is_some() && input.status.is_some() {
+            conn.execute(
+                "UPDATE media_items SET
+                    track_status = ?1,
+                    want_to_watch = ?2,
+                    planned_priority = COALESCE(?3, planned_priority),
+                    tier = COALESCE(?4, tier),
+                    completed_at = COALESCE(?5, completed_at),
+                    last_watched_at = COALESCE(?6, last_watched_at),
+                    updated_at = ?7
+                 WHERE id = ?8",
+                params![
+                    status,
+                    if want_to_watch { 1i64 } else { 0i64 },
+                    input.planned_priority,
+                    input.tier,
+                    completed_at,
+                    last_watched_at,
+                    now,
+                    media_id,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        Ok(media_id)
+    }
+
+    pub fn update_book_reading_progress(
+        &self,
+        input: &UpdateBookProgressInput,
+    ) -> Result<MediaItem, String> {
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let (existing_total, existing_status, existing_completed_at): (
+                Option<i32>,
+                String,
+                Option<String>,
+            ) = conn
+                .query_row(
+                    "SELECT page_count, track_status, completed_at FROM media_items WHERE id = ?1",
+                    params![input.media_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .map_err(|e| e.to_string())?;
+
+            let effective_total = input
+                .page_count
+                .filter(|&p| p > 0)
+                .or(existing_total.filter(|&p| p > 0));
+
+            let mut clamped_page = input.current_page.max(0);
+            if let Some(total) = effective_total {
+                clamped_page = clamped_page.min(total);
+            }
+
+            let is_completed = effective_total
+                .map(|total| total > 0 && clamped_page >= total)
+                .unwrap_or(false);
+
+            let now = Utc::now().to_rfc3339();
+            let new_status = if is_completed {
+                "completed".to_string()
+            } else if existing_status == "none" || existing_status == "planned" {
+                "in_progress".to_string()
+            } else {
+                existing_status
+            };
+            let new_completed_at = if is_completed {
+                Some(existing_completed_at.unwrap_or_else(|| now.clone()))
+            } else {
+                existing_completed_at
+            };
+
+            conn.execute(
+                "UPDATE media_items SET
+                    current_page = ?1,
+                    page_count = COALESCE(?2, page_count),
+                    pdf_page_offset = COALESCE(?3, pdf_page_offset),
+                    track_status = ?4,
+                    completed_at = ?5,
+                    last_watched_at = ?6,
+                    updated_at = ?6,
+                    sync_dirty = 1
+                 WHERE id = ?7",
+                params![
+                    clamped_page,
+                    effective_total,
+                    input.pdf_page_offset,
+                    new_status,
+                    new_completed_at,
+                    now,
+                    input.media_id,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        self.get_media_detail(input.media_id).map(|d| d.item)
+    }
+
+    pub fn switch_book_edition(
+        &self,
+        input: &SwitchBookEditionInput,
+        cached_poster_path: Option<&str>,
+    ) -> Result<MediaItem, String> {
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let (old_current, old_total): (Option<i32>, Option<i32>) = conn
+                .query_row(
+                    "SELECT current_page, page_count FROM media_items WHERE id = ?1",
+                    params![input.media_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .map_err(|e| e.to_string())?;
+
+            let new_total = input.page_count.filter(|&p| p > 0);
+            let mode = input
+                .progress_mode
+                .as_deref()
+                .unwrap_or("preserve_percentage");
+
+            let new_current = match (old_current, old_total, new_total) {
+                (Some(cp), Some(ot), Some(nt)) if mode != "keep_page" && ot > 0 && nt > 0 => {
+                    let ratio = (cp as f64) / (ot as f64);
+                    Some(((ratio * (nt as f64)).round() as i32).clamp(0, nt))
+                }
+                (Some(cp), _, Some(nt)) if nt > 0 => Some(cp.clamp(0, nt)),
+                (Some(cp), _, _) => Some(cp.max(0)),
+                _ => None,
+            };
+
+            let publishers_json = input
+                .publishers
+                .as_ref()
+                .map(|p| serde_json::to_string(p).unwrap_or_else(|_| "[]".to_string()));
+            let poster_val = cached_poster_path.or(input.cover_url.as_deref());
+            let now = Utc::now().to_rfc3339();
+
+            conn.execute(
+                "UPDATE media_items SET
+                    edition_id = ?1,
+                    isbn = ?2,
+                    book_format = ?3,
+                    edition_title = ?4,
+                    page_count = COALESCE(?5, page_count),
+                    current_page = COALESCE(?6, current_page),
+                    publishers_json = COALESCE(?7, publishers_json),
+                    publish_date = COALESCE(?8, publish_date),
+                    poster_local_path = COALESCE(?9, poster_local_path),
+                    updated_at = ?10,
+                    sync_dirty = 1
+                 WHERE id = ?11",
+                params![
+                    input.edition_id,
+                    input.isbn,
+                    input.book_format,
+                    input.edition_title,
+                    new_total,
+                    new_current,
+                    publishers_json,
+                    input.publish_date,
+                    poster_val,
+                    now,
+                    input.media_id,
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        self.get_media_detail(input.media_id).map(|d| d.item)
+    }
+}

@@ -23,7 +23,7 @@ function matchesMediaItem(
   item: MediaItem,
   libraryId: number | null,
   tmdbId: number | null,
-  mediaType: "movie" | "tv",
+  mediaType: "movie" | "tv" | "book",
 ): boolean {
   if (libraryId != null && item.id === libraryId) return true;
   if (tmdbId != null && tmdbId > 0 && item.tmdb_id === tmdbId && item.media_type === mediaType) {
@@ -36,7 +36,7 @@ function matchesDiscoverItem(
   item: DiscoverItem,
   libraryId: number | null,
   tmdbId: number | null,
-  mediaType: "movie" | "tv",
+  mediaType: "movie" | "tv" | "book",
 ): boolean {
   if (libraryId != null && item.in_library_id === libraryId) return true;
   if (tmdbId != null && tmdbId > 0 && item.tmdb_id === tmdbId && item.media_type === mediaType) {
@@ -151,7 +151,7 @@ export function optimisticPatchWishlist(
   target: {
     libraryId: number | null;
     tmdbId: number | null;
-    mediaType: "movie" | "tv";
+    mediaType: "movie" | "tv" | "book";
     title: string;
     year: number | null;
     overview: string | null;

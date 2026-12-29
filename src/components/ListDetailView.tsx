@@ -217,7 +217,8 @@ function ArtistListCard({
 
 interface ListDetailViewProps {
   listId: number;
-  mediaType?: "all" | "movie" | "tv";
+  mediaType?: "all" | "movie" | "tv" | "book";
+  onResetMediaType?: () => void;
   searchQuery?: string;
   onSearchChange?: (q: string) => void;
   page?: number;
@@ -239,6 +240,7 @@ interface ListDetailViewProps {
 export function ListDetailView({
   listId,
   mediaType = "all",
+  onResetMediaType,
   searchQuery: controlledSearch,
   onSearchChange,
   page: controlledPage,
@@ -270,6 +272,7 @@ export function ListDetailView({
   } = prefs;
   const search = controlledSearch ?? prefsSearch;
   const resetFilters = () => {
+    onResetMediaType?.();
     resetListPrefs();
     onSearchChange?.("");
   };
@@ -400,6 +403,7 @@ export function ListDetailView({
   }, [items]);
 
   const hasActiveFilters =
+    mediaType !== "all" ||
     search.trim() !== "" ||
     statusFilter !== "all" ||
     selectedGenres.length > 0 ||
@@ -969,7 +973,12 @@ export function ListDetailView({
     for (const item of filteredItems) {
       let key = "Other";
       if (groupBy === "media_type") {
-        key = item.media.media_type === "tv" ? "TV Shows" : "Movies";
+        key =
+          item.media.media_type === "tv"
+            ? "TV Shows"
+            : item.media.media_type === "book"
+              ? "Books"
+              : "Movies";
       } else if (groupBy === "status") {
         key = item.media.track_status || "untracked";
       } else if (groupBy === "decade") {
@@ -1716,8 +1725,15 @@ export function ListDetailView({
           </Button>
         </div>
       ) : filteredCount === 0 ? (
-        <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]/30 py-12 text-center text-xs text-[hsl(var(--muted-foreground))]">
-          No items match the current filters.
+        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))]/30 py-12 text-center text-xs text-[hsl(var(--muted-foreground))]">
+          <span>No items match the current filters.</span>
+          <ClearFiltersButton
+            onClick={() => {
+              resetFilters();
+              onSearchChange?.("");
+            }}
+            label="Clear filters"
+          />
         </div>
       ) : (
         <DndContext

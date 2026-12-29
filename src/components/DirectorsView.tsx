@@ -32,7 +32,7 @@ import { YearDecadePicker } from "@/components/ui/year-decade-picker";
 
 interface DirectorsViewProps {
   items: MediaItem[];
-  mediaType?: "all" | "movie" | "tv";
+  mediaType?: "all" | "movie" | "tv" | "book";
   searchQuery?: string;
   onSearchChange?: (q: string) => void;
   page?: number;

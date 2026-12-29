@@ -1,15 +1,16 @@
-import { AppWindow, Film, Gamepad2, Tv } from "lucide-react";
+import { AppWindow, BookOpen, Film, Gamepad2, Tv } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 interface MediaTypeBadgeProps {
-  mediaType: "movie" | "tv" | "game" | "program";
+  mediaType: "movie" | "tv" | "book" | "game" | "program";
   className?: string;
 }
 
 const LABELS: Record<MediaTypeBadgeProps["mediaType"], string> = {
   movie: "Movie",
   tv: "TV Show",
+  book: "Book",
   game: "Game",
   program: "Program",
 };
@@ -29,6 +30,8 @@ export function MediaTypeBadge({ mediaType, className }: MediaTypeBadgeProps) {
           <Gamepad2 className="h-3 w-3 shrink-0 text-violet-400" strokeWidth={1.75} />
         ) : mediaType === "program" ? (
           <AppWindow className="h-3 w-3 shrink-0 text-zinc-300" strokeWidth={1.75} />
+        ) : mediaType === "book" ? (
+          <BookOpen className="h-3 w-3 shrink-0 text-emerald-400" strokeWidth={1.75} />
         ) : mediaType === "tv" ? (
           <Tv className="h-3 w-3 shrink-0 text-sky-400" strokeWidth={1.75} />
         ) : (

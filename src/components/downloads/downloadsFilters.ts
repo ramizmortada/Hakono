@@ -7,7 +7,7 @@ import {
 } from "./downloadTableColumns.ts";
 
 export type StateFilter = "all" | "downloading" | "paused" | "queued" | "completed";
-export type MediaTypeFilter = "everything" | "movie" | "tv" | "game" | "program" | "other";
+export type MediaTypeFilter = "everything" | "movie" | "tv" | "book" | "game" | "program" | "other";
 export type SortOption = "added_desc" | "status" | "type" | "progress_desc" | "size_desc" | "title_asc";
 
 const DOWNLOADS_FILTERS_KEY = "watchflow_downloads_filters";
