@@ -12,6 +12,7 @@ import type { ListGroupBy } from "@/types";
 export type ListSortBy = "order" | "rating" | "release" | "title" | "department";
 export type ListSortOrder = "asc" | "desc";
 export type ListPrefsViewMode = "grid" | "notes";
+export type ListDetailTab = "titles" | "stats";
 
 export interface ListPrefs {
   search: string;
@@ -23,6 +24,7 @@ export interface ListPrefs {
   sortOrder: ListSortOrder;
   groupBy: ListGroupBy;
   viewMode: ListPrefsViewMode;
+  activeTab: ListDetailTab;
 }
 
 const SORT_BY_VALUES: readonly ListSortBy[] = [
@@ -51,6 +53,7 @@ export const DEFAULT_LIST_PREFS: ListPrefs = {
   sortOrder: "asc",
   groupBy: "none",
   viewMode: "grid",
+  activeTab: "titles",
 };
 
 /** Fresh defaults (the genres array is not shared between callers). */
@@ -76,6 +79,10 @@ export function normalizeListPrefs(raw: unknown): ListPrefs {
     : "none";
   const viewMode: ListPrefsViewMode =
     p.viewMode === "grid" || p.viewMode === "notes" ? p.viewMode : "grid";
+  const activeTab: ListDetailTab =
+    p.activeTab === "titles" || p.activeTab === "stats"
+      ? p.activeTab
+      : "titles";
   return {
     search: typeof p.search === "string" ? p.search : "",
     statusFilter: typeof p.statusFilter === "string" ? p.statusFilter : "all",
@@ -88,6 +95,7 @@ export function normalizeListPrefs(raw: unknown): ListPrefs {
     sortOrder,
     groupBy,
     viewMode,
+    activeTab,
   };
 }
 
@@ -136,6 +144,7 @@ export function saveListPrefs(
       sortOrder: prefs.sortOrder,
       groupBy: prefs.groupBy,
       viewMode: prefs.viewMode,
+      activeTab: prefs.activeTab,
     };
     storage.setItem(listPrefsKey(listId), JSON.stringify(payload));
   } catch {

@@ -23,6 +23,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  BarChart3,
   Copy,
   Download,
   Edit3,
@@ -92,6 +93,7 @@ import { computeListCompletion } from "@/lib/listStats";
 import { PaginationBar } from "@/components/ui/pagination-bar";
 import { cn, formatProfession } from "@/lib/utils";
 import { TIER_BUCKET_KEYS, centerPosterOnCursor } from "./list-detail/helpers";
+import { ListStatsPanel } from "./list-detail/ListStatsPanel";
 import type { ListSortBy } from "./list-detail/listPrefs";
 import { useListPrefs } from "./list-detail/useListPrefs";
 import { SortableMediaWrapper } from "./list-detail/ListCards";
@@ -298,6 +300,9 @@ export function ListDetailView({
     allSelected,
   } = useBulkSelection();
   const [bulkBusy, setBulkBusy] = useState(false);
+  const activeTab = prefs.activeTab;
+  const setActiveTab = (next: "titles" | "stats") =>
+    updatePrefs({ activeTab: next });
 
   useSelectionDismiss({
     active: selectionMode,
@@ -1466,6 +1471,11 @@ export function ListDetailView({
 
       {/* Borderless Filters & Controls Bar */}
       <div className="flex flex-wrap items-center gap-2">
+        {!isPersonList && activeTab === "stats" ? (
+          <div className="flex h-8 flex-1 items-center text-xs text-[hsl(var(--muted-foreground))]">
+            Overview across {items.length} {items.length === 1 ? "title" : "titles"}
+          </div>
+        ) : (
         <div className="flex flex-1 flex-wrap items-center justify-start gap-1.5">
           {isPersonList ? (
             availableDepartments.length > 0 && (
@@ -1630,9 +1640,58 @@ export function ListDetailView({
             />
           )}
         </div>
+        )}
+
+        {!isPersonList && (
+          <div className="ml-auto flex items-center gap-0.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))]/60 p-0.5">
+            <button
+              type="button"
+              aria-pressed={activeTab === "titles"}
+              onClick={() => setActiveTab("titles")}
+              className={cn(
+                "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                activeTab === "titles"
+                  ? "bg-[hsl(var(--accent))] text-[hsl(var(--foreground))]"
+                  : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]",
+              )}
+            >
+              <LayoutGrid className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Titles
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeTab === "stats"}
+              onClick={() => setActiveTab("stats")}
+              className={cn(
+                "flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors cursor-pointer",
+                activeTab === "stats"
+                  ? "bg-[hsl(var(--accent))] text-[hsl(var(--foreground))]"
+                  : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]",
+              )}
+            >
+              <BarChart3 className="h-3.5 w-3.5" strokeWidth={1.5} />
+              Stats
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Content */}
+      {!isPersonList && activeTab === "stats" ? (
+        <ListStatsPanel
+          items={items.map((i) => i.media)}
+          onOpenPerson={onOpenPerson}
+          onSelectGenre={(genre) => {
+            updatePrefs({ selectedGenres: [genre] });
+            setActiveTab("titles");
+          }}
+          onSelectDecade={(decade) => {
+            updatePrefs({ selectedYear: decade });
+            setActiveTab("titles");
+          }}
+        />
+      ) : (
+        <>
       {totalCount === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))]/25 py-16 text-center">
           <ListPlus className="mb-3 h-8 w-8 text-[hsl(var(--muted-foreground))]/60" />
@@ -1962,6 +2021,8 @@ export function ListDetailView({
             </Button>
           </Tooltip>
         </BulkActionBar>
+      )}
+        </>
       )}
 
       <CreateListDialog

@@ -381,6 +381,7 @@ export interface LibraryStats {
   tier_unrated: number;
   top_genres: StatTopItem[];
   top_directors: StatTopItem[];
+  top_actors: StatTopItem[];
   decades: StatTopItem[];
   top_titles: StatTitleItem[];
   activity: StatsActivityBucket[];

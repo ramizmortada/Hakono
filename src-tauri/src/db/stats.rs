@@ -165,6 +165,8 @@ impl Database {
             std::collections::HashMap::new();
         let mut director_counts: std::collections::HashMap<String, i64> =
             std::collections::HashMap::new();
+        let mut actor_counts: std::collections::HashMap<String, i64> =
+            std::collections::HashMap::new();
         let mut decade_counts: std::collections::BTreeMap<i32, i64> =
             std::collections::BTreeMap::new();
         // Highest-rated title behind each genre and director, for the
@@ -172,6 +174,8 @@ impl Database {
         let mut genre_best: std::collections::HashMap<String, &MediaItem> =
             std::collections::HashMap::new();
         let mut director_best: std::collections::HashMap<String, &MediaItem> =
+            std::collections::HashMap::new();
+        let mut actor_best: std::collections::HashMap<String, &MediaItem> =
             std::collections::HashMap::new();
         let mut decade_best: std::collections::BTreeMap<i32, &MediaItem> =
             std::collections::BTreeMap::new();
@@ -254,6 +258,17 @@ impl Database {
                     }
                 }
             }
+            let mut seen_cast = std::collections::HashSet::new();
+            for actor in &m.cast_members {
+                let clean = actor.trim();
+                if !clean.is_empty() && seen_cast.insert(clean.to_string()) {
+                    *actor_counts.entry(clean.to_string()).or_insert(0) += 1;
+                    let entry = actor_best.entry(clean.to_string()).or_insert(*m);
+                    if top_title_score(m) > top_title_score(entry) {
+                        *entry = *m;
+                    }
+                }
+            }
             if let Some(y) = m.year {
                 if y >= 1900 {
                     let dec = (y / 10) * 10;
@@ -323,6 +338,16 @@ impl Database {
             .collect();
         top_directors.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.label.cmp(&b.label)));
         top_directors.truncate(10);
+
+        let mut top_actors: Vec<StatTopItem> = actor_counts
+            .into_iter()
+            .map(|(label, count)| {
+                let best = actor_best.get(&label).copied();
+                stat_top_item(label, count, best)
+            })
+            .collect();
+        top_actors.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.label.cmp(&b.label)));
+        top_actors.truncate(10);
 
         // Most titles first; ties go to the newer decade so the order matches
         // how the card picks its highlight.
@@ -396,6 +421,7 @@ impl Database {
             tier_unrated,
             top_genres,
             top_directors,
+            top_actors,
             decades,
             top_titles,
             activity,

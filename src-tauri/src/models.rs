@@ -1683,6 +1683,7 @@ pub struct LibraryStats {
     pub tier_unrated: i64,
     pub top_genres: Vec<StatTopItem>,
     pub top_directors: Vec<StatTopItem>,
+    pub top_actors: Vec<StatTopItem>,
     pub decades: Vec<StatTopItem>,
     pub top_titles: Vec<StatTitleItem>,
     pub activity: Vec<StatsActivityBucket>,

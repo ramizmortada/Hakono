@@ -49,6 +49,7 @@ eq(defaults, {
   sortOrder: "asc",
   groupBy: "none",
   viewMode: "grid",
+  activeTab: "titles",
 }, "defaults: shape and values");
 
 // fresh genres array per call
@@ -78,6 +79,7 @@ const full = {
   sortOrder: "desc",
   groupBy: "decade",
   viewMode: "notes",
+  activeTab: "stats",
 };
 const storage = fakeStorage();
 saveListPrefs(3, full, storage);
@@ -95,6 +97,7 @@ eq(
     sortOrder: "desc",
     groupBy: "decade",
     viewMode: "notes",
+    activeTab: "stats",
   }),
   "save: payload keeps field order and all eight fields",
 );
@@ -165,6 +168,7 @@ eq(resetListFilters(full), {
   sortOrder: "asc",
   groupBy: "decade",
   viewMode: "notes",
+  activeTab: "stats",
 }, "reset: six filter/sort fields cleared, groupBy and viewMode kept");
 eq(resetListFilters(defaults), defaults, "reset: defaults unchanged");
 const beforeReset = { ...full, selectedGenres: [...full.selectedGenres] };

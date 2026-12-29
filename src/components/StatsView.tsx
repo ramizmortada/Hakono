@@ -7,15 +7,29 @@ import {
   Film,
   HardDrive,
   Library,
-  type LucideIcon,
 } from "lucide-react";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Select } from "@/components/ui/select";
 import { TierIcon } from "@/components/ui/tier-badge";
 import { Tooltip } from "@/components/ui/tooltip";
+import {
+  BottomFade,
+  HeroStatCard,
+  PanelBackdrop,
+  STATS_CARD,
+  STATS_META,
+  STATS_ROW,
+  STATS_TRACK,
+  STATS_TRACK_FILL,
+  StatAvatar,
+  StatCard,
+  TierDistributionCard,
+  buildTierDistributionRows,
+  fmtStat,
+  type StatCardProps,
+} from "@/components/stats/StatsPrimitives";
 import { api, localImageUrl } from "@/lib/api";
-import { initials } from "@/lib/people";
-import { TIERS, TIER_CONFIG } from "@/lib/tiers";
+import { TIER_CONFIG } from "@/lib/tiers";
 import type { StatTitleItem, StatTopItem, Tier } from "@/types";
 import { cn, formatDuration } from "@/lib/utils";
 
@@ -54,14 +68,6 @@ function loadSavedStatsView(): SavedStatsView {
   }
 }
 
-const TIER_BAR_COLOR: Record<Tier, string> = {
-  favorite: "bg-amber-400",
-  loved: "bg-rose-400",
-  liked: "bg-sky-400",
-  mixed: "bg-slate-400",
-  disliked: "bg-orange-400",
-};
-
 const MONTH_SHORT = [
   "Jan",
   "Feb",
@@ -87,113 +93,15 @@ function splitActivityPeriod(period: string): { month: string; year: string } {
   return { month: MONTH_SHORT[idx], year };
 }
 
-/** One number format across the screen: thousands separators. */
 function fmt(n: number): string {
-  return n.toLocaleString("en-US");
+  return fmtStat(n);
 }
 
-// Shared surface styles: one card, one label role, one meta role.
-const CARD =
-  "rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5";
-const LABEL = "text-xs text-[hsl(var(--foreground))]/70";
-const META = "text-xs text-[hsl(var(--muted-foreground))]";
-const FIGURE = "font-mono font-medium tabular-nums text-[hsl(var(--foreground))]";
-const ROW =
-  "-mx-2 flex h-9 w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 text-left text-xs transition-colors hover:bg-[hsl(var(--accent))] cursor-pointer";
-const TRACK =
-  "h-1.5 flex-1 overflow-hidden rounded-sm bg-[hsl(var(--foreground))]/[0.06]";
-const TRACK_FILL = "h-full rounded-sm bg-[hsl(var(--foreground))]/40";
-
-interface StatCardProps {
-  label: string;
-  value: string;
-  sub: string;
-  Icon: LucideIcon;
-  iconClass: string;
-}
-
-/** Compact stat: label + colored icon, figure, one supporting line. */
-function StatCard({ label, value, sub, Icon, iconClass }: StatCardProps) {
-  return (
-    <div className={CARD}>
-      <div className="flex items-center justify-between gap-2">
-        <span className={LABEL}>{label}</span>
-        <Icon className={cn("h-4 w-4 shrink-0", iconClass)} />
-      </div>
-      <div className={cn(FIGURE, "mt-3 text-2xl")}>{value}</div>
-      <div className={cn(META, "mt-1")}>{sub}</div>
-    </div>
-  );
-}
-
-function Avatar({
-  src,
-  name,
-  className,
-}: {
-  src: string | null;
-  name: string;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[hsl(var(--border))] bg-[hsl(var(--secondary))] text-[11px] font-medium text-[hsl(var(--muted-foreground))]",
-        className,
-      )}
-    >
-      {src ? (
-        <img
-          src={src}
-          alt={name}
-          loading="lazy"
-          className="h-full w-full object-cover"
-        />
-      ) : (
-        initials(name)
-      )}
-    </span>
-  );
-}
-
-/**
- * Backdrop banner at the top of the Top genres / Top directors / Top decades
- * cards: the backdrop of the highest-tier title in that group (poster
- * fallback). Kept crisp at the top and eased into the card surface with a
- * smooth multi-stop gradient so the fade has no visible seam.
- */
-function PanelBackdrop({ item }: { item: StatTopItem | undefined }) {
-  const hasBackdrop = Boolean(item?.top_backdrop_local_path);
-  const src =
-    localImageUrl(item?.top_backdrop_local_path ?? null) ??
-    localImageUrl(item?.top_poster_local_path ?? null);
-  return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      {src ? (
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          onError={(e) => {
-            e.currentTarget.style.display = "none";
-          }}
-          className={cn(
-            "absolute inset-0 h-full w-full object-cover",
-            hasBackdrop ? "opacity-90" : "scale-110 opacity-70 blur-sm",
-          )}
-        />
-      ) : null}
-      <div
-        aria-hidden
-        className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(to top, hsl(var(--card)) 0%, hsl(var(--card) / 0.97) 9%, hsl(var(--card) / 0.88) 20%, hsl(var(--card) / 0.7) 34%, hsl(var(--card) / 0.48) 50%, hsl(var(--card) / 0.26) 66%, hsl(var(--card) / 0.1) 82%, hsl(var(--card) / 0) 100%)",
-        }}
-      />
-    </div>
-  );
-}
+const CARD = STATS_CARD;
+const META = STATS_META;
+const ROW = STATS_ROW;
+const TRACK = STATS_TRACK;
+const TRACK_FILL = STATS_TRACK_FILL;
 
 /**
  * Soft backdrop of the number-one title behind the left side of the Top
@@ -243,24 +151,6 @@ function TopTitlesBackdrop({ item }: { item: StatTitleItem | undefined }) {
   );
 }
 
-/**
- * Bottom fade for the breakdown cards: dissolves the list into the card colour
- * at the bottom edge, so cards whose rows stop at different heights sit
- * together smoothly instead of ending in a hard line.
- */
-function BottomFade() {
-  return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-12"
-      style={{
-        background:
-          "linear-gradient(to top, hsl(var(--card)) 0%, hsl(var(--card) / 0.9) 25%, hsl(var(--card) / 0.55) 60%, hsl(var(--card) / 0) 100%)",
-      }}
-    />
-  );
-}
-
 export function StatsView({
   mediaType,
   onOpenTier,
@@ -304,17 +194,18 @@ export function StatsView({
     },
   });
 
-  // Director avatars for the Top directors panel (TMDB lookup cached on disk;
-  // resolves to an empty map when no TMDB key is active, so we fall back to
-  // initials).
-  const directorNames = useMemo(
-    () => (stats?.top_directors ?? []).map((d) => d.label),
+  // Person avatars for Top directors & Top actors panels.
+  const personNames = useMemo(
+    () => [
+      ...(stats?.top_directors ?? []).map((d) => d.label),
+      ...(stats?.top_actors ?? []).map((a) => a.label),
+    ],
     [stats],
   );
   const { data: directorAvatars = {} } = useQuery({
-    queryKey: ["director-avatars", directorNames],
-    queryFn: () => api.getDirectorAvatars(directorNames),
-    enabled: directorNames.length > 0,
+    queryKey: ["director-avatars", personNames],
+    queryFn: () => api.getDirectorAvatars(personNames),
+    enabled: personNames.length > 0,
     staleTime: 30 * 60 * 1000,
   });
 
@@ -325,35 +216,17 @@ export function StatsView({
 
   const tierRows = useMemo(() => {
     if (!stats) return [];
-    const counts: Record<Tier, number> = {
-      favorite: stats.tier_favorite,
-      loved: stats.tier_loved,
-      liked: stats.tier_liked,
-      mixed: stats.tier_mixed,
-      disliked: stats.tier_disliked,
-    };
-    return [
-      ...TIERS.map((t) => ({
-        id: t as Tier | "unrated",
-        label: TIER_CONFIG[t].label,
-        count: counts[t],
-        tier: t as Tier | null,
-        fill: TIER_BAR_COLOR[t],
-      })),
+    return buildTierDistributionRows(
       {
-        id: "unrated" as const,
-        label: "Unrated",
-        count: stats.tier_unrated,
-        tier: null,
-        fill: "bg-zinc-600",
+        favorite: stats.tier_favorite,
+        loved: stats.tier_loved,
+        liked: stats.tier_liked,
+        mixed: stats.tier_mixed,
+        disliked: stats.tier_disliked,
       },
-    ];
+      stats.tier_unrated,
+    );
   }, [stats]);
-
-  const maxTierCount = useMemo(
-    () => Math.max(1, ...tierRows.map((r) => r.count)),
-    [tierRows],
-  );
 
   const maxGenreCount = useMemo(
     () => Math.max(1, ...(stats?.top_genres ?? []).map((g) => g.count)),
@@ -362,6 +235,11 @@ export function StatsView({
 
   const maxDirectorCount = useMemo(
     () => Math.max(1, ...(stats?.top_directors ?? []).map((d) => d.count)),
+    [stats],
+  );
+
+  const maxActorCount = useMemo(
+    () => Math.max(1, ...(stats?.top_actors ?? []).map((a) => a.count)),
     [stats],
   );
 
@@ -523,33 +401,21 @@ export function StatsView({
           {/* Headline figures — the highlighted stat leads the row: Completed
               in library mode, Diary titles in diary mode. */}
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
-            <div className={cn(CARD, "col-span-2")}>
-              <div className="flex items-center justify-between gap-2">
-                <span className={LABEL}>
-                  {diaryMode ? "Diary titles" : "Completed"}
-                </span>
-                {diaryMode ? (
-                  <Film className="h-4 w-4 shrink-0 text-emerald-400" />
-                ) : (
-                  <CheckCheck className="h-4 w-4 shrink-0 text-emerald-400" />
-                )}
-              </div>
-              <div
-                className={cn(
-                  FIGURE,
-                  "mt-2 text-4xl text-[hsl(var(--primary))]",
-                )}
-              >
-                {diaryMode
+            <HeroStatCard
+              label={diaryMode ? "Diary titles" : "Completed"}
+              value={
+                diaryMode
                   ? fmt(stats.total_tracked)
-                  : fmt(stats.completed_count)}
-              </div>
-              <div className={cn(META, "mt-2")}>
-                {diaryMode
+                  : fmt(stats.completed_count)
+              }
+              sub={
+                diaryMode
                   ? `${fmt(stats.movies_count)} movies · ${fmt(stats.tv_count)} shows`
-                  : `${completionPct}% of tracked · ${fmt(stats.episodes_watched)} eps`}
-              </div>
-            </div>
+                  : `${completionPct}% of tracked · ${fmt(stats.episodes_watched)} eps`
+              }
+              Icon={diaryMode ? Film : CheckCheck}
+              iconClass="text-emerald-400"
+            />
 
             {compactStats.map((stat) => (
               <StatCard key={stat.label} {...stat} />
@@ -684,56 +550,11 @@ export function StatsView({
               )}
             </section>
 
-            <section className={cn(CARD, "space-y-3")}>
-              <h2 className="text-sm font-medium text-[hsl(var(--foreground))]">
-                Tier distribution
-              </h2>
-
-              <div className="space-y-0.5">
-                {tierRows.map((row) => {
-                  const widthPct = (row.count / maxTierCount) * 100;
-                  return (
-                    <button
-                      key={row.id}
-                      type="button"
-                      onClick={() => onOpenTier?.(row.id)}
-                      className={ROW}
-                    >
-                      <span className="flex w-24 shrink-0 items-center gap-2 text-[hsl(var(--foreground))]">
-                        {row.tier ? (
-                          <TierIcon tier={row.tier} className="h-3.5 w-3.5" />
-                        ) : (
-                          <span
-                            aria-hidden
-                            className="inline-block h-3.5 w-3.5 shrink-0 rounded-full border border-[hsl(var(--foreground))]/25"
-                          />
-                        )}
-                        <span className="truncate">{row.label}</span>
-                      </span>
-                      <div className={TRACK}>
-                        <div
-                          style={{ width: `${widthPct}%` }}
-                          className={cn(
-                            "h-full rounded-sm transition-colors",
-                            row.fill,
-                          )}
-                        />
-                      </div>
-                      <span className="w-8 text-right font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
-                        {fmt(row.count)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
+            <TierDistributionCard rows={tierRows} onSelectTier={onOpenTier} />
           </div>
 
-          {/* Row 2 — Top genres, Top directors and Top decades share the same
-              three columns, so card edges line up with the row above and
-              Top decades sits directly under Tier distribution. Each card
-              stretches to the tallest and fades its list at the bottom. */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {/* Row 2 — Top genres & Top decades */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* Top Genres */}
             <section className={cn(CARD, "relative flex h-full flex-col overflow-hidden p-0")}>
               <div className="relative flex h-56 items-end p-5">
@@ -795,6 +616,47 @@ export function StatsView({
               <BottomFade />
             </section>
 
+            {/* Top decades */}
+            <section className={cn(CARD, "relative flex h-full flex-col overflow-hidden p-0")}>
+              <div className="relative flex h-56 items-end p-5">
+                <PanelBackdrop item={topDecade} />
+                <h2 className="relative z-10 text-base font-medium text-[hsl(var(--foreground))]">
+                  Top decades
+                </h2>
+              </div>
+              {stats.decades.length === 0 ? (
+                <p className={cn(META, "relative flex-1 px-5 pb-8 pt-2 text-center")}>
+                  No release years available
+                </p>
+              ) : (
+                <div className="relative flex-1 space-y-0.5 px-5 pb-6 pt-1">
+                  {stats.decades.map((d) => {
+                    const pct = (d.count / maxDecadeCount) * 100;
+                    return (
+                      <div key={d.label} className="flex h-9 items-center gap-3 text-xs">
+                        <span className="w-12 shrink-0 font-mono text-[hsl(var(--foreground))]">
+                          {d.label}
+                        </span>
+                        <div className={TRACK}>
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className={TRACK_FILL}
+                          />
+                        </div>
+                        <span className="w-12 text-right font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
+                          {fmt(d.count)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+              <BottomFade />
+            </section>
+          </div>
+
+          {/* Row 3 — Top directors & Top actors */}
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             {/* Top Directors */}
             <section className={cn(CARD, "relative flex h-full flex-col overflow-hidden p-0")}>
               <div className="relative flex h-56 items-end p-5">
@@ -823,7 +685,7 @@ export function StatsView({
                         className={ROW}
                       >
                         <span className="flex w-36 shrink-0 items-center gap-2 text-[hsl(var(--foreground))]">
-                          <Avatar
+                          <StatAvatar
                             src={avatarSrc}
                             name={d.label}
                             className="h-6 w-6"
@@ -863,37 +725,67 @@ export function StatsView({
               <BottomFade />
             </section>
 
-            {/* Top decades */}
+            {/* Top Actors */}
             <section className={cn(CARD, "relative flex h-full flex-col overflow-hidden p-0")}>
               <div className="relative flex h-56 items-end p-5">
-                <PanelBackdrop item={topDecade} />
+                <PanelBackdrop item={stats.top_actors[0]} />
                 <h2 className="relative z-10 text-base font-medium text-[hsl(var(--foreground))]">
-                  Top decades
+                  Top actors
                 </h2>
               </div>
-              {stats.decades.length === 0 ? (
+              {stats.top_actors.length === 0 ? (
                 <p className={cn(META, "relative flex-1 px-5 pb-8 pt-2 text-center")}>
-                  No release years available
+                  No cast data yet
                 </p>
               ) : (
-                <div className="relative flex-1 space-y-0.5 px-5 pb-6 pt-1">
-                  {stats.decades.map((d) => {
-                    const pct = (d.count / maxDecadeCount) * 100;
+                <div className="relative flex-1 px-5 pb-6 pt-1">
+                  {stats.top_actors.map((a, i) => {
+                    const pct = (a.count / maxActorCount) * 100;
+                    const isTop = i === 0;
+                    const avatarSrc = localImageUrl(
+                      directorAvatars[a.label] ?? null,
+                    );
                     return (
-                      <div key={d.label} className="flex h-9 items-center gap-3 text-xs">
-                        <span className="w-12 shrink-0 font-mono text-[hsl(var(--foreground))]">
-                          {d.label}
+                      <button
+                        key={a.label}
+                        type="button"
+                        onClick={() => onOpenDirector?.(a.label)}
+                        className={ROW}
+                      >
+                        <span className="flex w-36 shrink-0 items-center gap-2 text-[hsl(var(--foreground))]">
+                          <StatAvatar
+                            src={avatarSrc}
+                            name={a.label}
+                            className="h-6 w-6"
+                          />
+                          <span
+                            className={cn("truncate", isTop && "font-medium")}
+                          >
+                            {a.label}
+                          </span>
                         </span>
                         <div className={TRACK}>
                           <div
                             style={{ width: `${pct}%` }}
-                            className={TRACK_FILL}
+                            className={cn(
+                              TRACK_FILL,
+                              isTop
+                                ? "bg-[hsl(var(--primary))]/80"
+                                : "bg-[hsl(var(--foreground))]/25",
+                            )}
                           />
                         </div>
-                        <span className="w-12 text-right font-mono tabular-nums text-[hsl(var(--muted-foreground))]">
-                          {fmt(d.count)}
+                        <span
+                          className={cn(
+                            "w-10 text-right font-mono tabular-nums",
+                            isTop
+                              ? "text-[hsl(var(--foreground))]"
+                              : "text-[hsl(var(--muted-foreground))]",
+                          )}
+                        >
+                          {fmt(a.count)}
                         </span>
-                      </div>
+                      </button>
                     );
                   })}
                 </div>
