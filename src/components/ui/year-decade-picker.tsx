@@ -17,7 +17,7 @@ export function YearDecadePicker({
   value,
   onChange,
   availableYears,
-  align = "right",
+  align = "left",
   className,
   mode = "filter",
 }: YearDecadePickerProps) {

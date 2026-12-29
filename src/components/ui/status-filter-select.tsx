@@ -44,6 +44,7 @@ export interface StatusFilterSelectProps {
   mediaType?: "movie" | "tv" | "all";
   /** Revisit is derived from library tracking and not available everywhere (e.g. diary entries). */
   includeRevisit?: boolean;
+  align?: "left" | "right";
   className?: string;
 }
 
@@ -52,6 +53,7 @@ export function StatusFilterSelect({
   onChange,
   mediaType = "all",
   includeRevisit = true,
+  align = "left",
   className,
 }: StatusFilterSelectProps) {
   const [isOpen, setIsOpen] = React.useState(false);
@@ -95,7 +97,12 @@ export function StatusFilterSelect({
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 z-50 mt-1.5 w-48 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-1.5 shadow-xl">
+        <div
+          className={cn(
+            "absolute z-50 mt-1.5 w-48 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-1.5 shadow-xl",
+            align === "left" ? "left-0" : "right-0",
+          )}
+        >
           <div className="space-y-0.5">
             {options.map(({ id, label, Icon, color }) => {
               const isSelected = value === id;

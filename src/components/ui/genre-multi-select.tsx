@@ -24,7 +24,7 @@ export function GenreMultiSelect({
   selected,
   onChange,
   options,
-  align = "right",
+  align = "left",
   className,
   title = "Genres",
   allLabel = "All Genres",
