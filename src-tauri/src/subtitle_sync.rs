@@ -1,4 +1,7 @@
-use alass_core::{align, standard_scoring, ProgressHandler, TimePoint, TimeSpan};
+use alass_core::{
+    align, align_nosplit, overlap_scoring, standard_scoring, NoProgressHandler, ProgressHandler,
+    TimePoint, TimeSpan,
+};
 use regex::Regex;
 use serde::Serialize;
 use std::io::Read;
@@ -375,6 +378,8 @@ fn extract_audio_speech_spans<F: Fn(SubtitleSyncProgress)>(
         "-dn",
         "-map",
         &map_arg,
+        "-af",
+        "highpass=f=200,lowpass=f=3400",
         "-ac",
         "1",
         "-ar",
@@ -479,18 +484,39 @@ fn extract_audio_speech_spans<F: Fn(SubtitleSyncProgress)>(
     Ok(vad_frames_to_alass_spans(&frame_rms, 20))
 }
 
-/// Converts per-frame RMS energy into merged speech `TimeSpan`s using an adaptive noise floor.
+/// Converts per-frame RMS energy into merged speech `TimeSpan`s using a windowed adaptive noise floor.
 fn vad_frames_to_alass_spans(frame_rms: &[f32], frame_ms: i64) -> Vec<TimeSpan> {
+    if frame_rms.is_empty() {
+        return Vec::new();
+    }
+
     let mut sorted = frame_rms.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
 
-    // Estimate noise floor from 20th percentile, and peak dialogue around 90th percentile.
-    let p20 = sorted[(sorted.len() * 20 / 100).min(sorted.len() - 1)];
-    let p90 = sorted[(sorted.len() * 90 / 100).min(sorted.len() - 1)];
-    let threshold = (p20 * 2.2).max(p20 + (p90 - p20) * 0.14).max(120.0);
+    // Global baseline noise floor (20th percentile).
+    let global_p20 = sorted[(sorted.len() * 20 / 100).min(sorted.len() - 1)];
 
-    // Raw speech boolean per frame
-    let active: Vec<bool> = frame_rms.iter().map(|&r| r >= threshold).collect();
+    // Evaluate local thresholds over ~30-second windows so loud scenes don't drown out quiet dialogue.
+    let window_frames = ((30_000 / frame_ms.max(1)) as usize).max(1);
+    let mut active = vec![false; frame_rms.len()];
+
+    for (win_idx, chunk) in frame_rms.chunks(window_frames).enumerate() {
+        let mut win_sorted = chunk.to_vec();
+        win_sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let win_p20 = win_sorted[(win_sorted.len() * 20 / 100).min(win_sorted.len() - 1)];
+        let win_p90 = win_sorted[(win_sorted.len() * 90 / 100).min(win_sorted.len() - 1)];
+
+        // Clamp local noise floor against global baseline to handle all-speech or all-silent windows.
+        let local_noise = win_p20.min(global_p20 * 1.8).max(global_p20 * 0.5);
+        let threshold = (local_noise * 2.2)
+            .max(local_noise + (win_p90 - local_noise).max(0.0) * 0.14)
+            .max(120.0);
+
+        let base = win_idx * window_frames;
+        for (offset, &r) in chunk.iter().enumerate() {
+            active[base + offset] = r >= threshold;
+        }
+    }
 
     // Build raw intervals
     let mut raw_intervals: Vec<(i64, i64)> = Vec::new();
@@ -559,6 +585,70 @@ pub fn revert_subtitle_sync(cache_dir: &Path, subtitle_path: &str) -> Result<(),
     Ok(())
 }
 
+fn scale_cues(cues: &mut [SubtitleCue], scale: f64) {
+    if (scale - 1.0).abs() < 1e-6 {
+        return;
+    }
+    for cue in cues.iter_mut() {
+        let dur = (cue.end_ms - cue.start_ms).max(100);
+        let scaled_start = ((cue.start_ms as f64) * scale).round() as i64;
+        let scaled_dur = ((dur as f64) * scale).round() as i64;
+        cue.start_ms = scaled_start.max(0);
+        cue.end_ms = cue.start_ms + scaled_dur.max(100);
+    }
+}
+
+/// Tests common cinema/TV framerate ratios (23.976, 24, 25 fps) and returns the best scale if it
+/// beats 1.0x by a clear margin.
+fn detect_best_fps_scale(ref_spans: &[TimeSpan], cues: &[SubtitleCue]) -> f64 {
+    const NTSC_FILM: f64 = 24000.0 / 1001.0;
+    const CANDIDATE_SCALES: [f64; 6] = [
+        25.0 / NTSC_FILM,
+        NTSC_FILM / 25.0,
+        25.0 / 24.0,
+        24.0 / 25.0,
+        24.0 / NTSC_FILM,
+        NTSC_FILM / 24.0,
+    ];
+
+    if ref_spans.is_empty() || cues.len() < 10 {
+        return 1.0;
+    }
+
+    let base_spans = cues_to_alass_spans(cues);
+    let (_, base_score) = align_nosplit(ref_spans, &base_spans, overlap_scoring, NoProgressHandler);
+    if base_score <= 0.0 {
+        return 1.0;
+    }
+
+    let mut best_scale = 1.0;
+    let mut best_score = base_score;
+
+    for &scale in &CANDIDATE_SCALES {
+        let scaled_spans: Vec<TimeSpan> = cues
+            .iter()
+            .map(|c| {
+                let s = (((c.start_ms as f64) * scale).round() as i64) / ALASS_UNIT_MS;
+                let e = ((((c.end_ms as f64) * scale).round() as i64) / ALASS_UNIT_MS).max(s + 1);
+                TimeSpan::new(TimePoint::from(s), TimePoint::from(e))
+            })
+            .collect();
+        let (_, score) =
+            align_nosplit(ref_spans, &scaled_spans, overlap_scoring, NoProgressHandler);
+        if score > best_score {
+            best_score = score;
+            best_scale = scale;
+        }
+    }
+
+    // Require at least 5% improvement over 1.0x to avoid false-positive speed warping.
+    if best_score > base_score * 1.05 {
+        best_scale
+    } else {
+        1.0
+    }
+}
+
 pub fn sync_subtitle_blocking<F: Fn(SubtitleSyncProgress)>(
     cache_dir: &Path,
     video_path: &str,
@@ -576,11 +666,16 @@ pub fn sync_subtitle_blocking<F: Fn(SubtitleSyncProgress)>(
         return Err("Subtitle file does not exist on disk.".to_string());
     }
 
-    let raw_bytes =
-        std::fs::read(sub_path).map_err(|e| format!("Failed to read subtitle file: {e}"))?;
+    // Always start from the preserved original backup if one already exists so re-syncing doesn't
+    // compound a previous bad shift.
+    let bak = backup_path_for(cache_dir, subtitle_path);
+    let raw_bytes = if bak.is_file() {
+        std::fs::read(&bak).map_err(|e| format!("Failed to read subtitle backup: {e}"))?
+    } else {
+        std::fs::read(sub_path).map_err(|e| format!("Failed to read subtitle file: {e}"))?
+    };
     let raw_text = String::from_utf8_lossy(&raw_bytes).to_string();
     let mut parsed = parse_subtitles(&raw_text)?;
-    let in_spans = cues_to_alass_spans(&parsed.cues);
 
     let ffmpeg = find_ffmpeg_bin()?;
 
@@ -613,6 +708,10 @@ pub fn sync_subtitle_blocking<F: Fn(SubtitleSyncProgress)>(
         return Err("Could not detect any speech intervals in the reference track.".to_string());
     }
 
+    let fps_scale = detect_best_fps_scale(&ref_spans, &parsed.cues);
+    scale_cues(&mut parsed.cues, fps_scale);
+    let in_spans = cues_to_alass_spans(&parsed.cues);
+
     // Align using alass-core: split_penalty=7.0, speed_optimization=3.0 (recommended defaults)
     let progress = AlassProgress {
         total: 1.0,
@@ -634,7 +733,6 @@ pub fn sync_subtitle_blocking<F: Fn(SubtitleSyncProgress)>(
     }
 
     // Save backup only if we don't already have one (preserve the true original)
-    let bak = backup_path_for(cache_dir, subtitle_path);
     if !bak.is_file() {
         if let Some(parent) = bak.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -766,5 +864,59 @@ mod tests {
         let end_ms = i64::from(spans[0].end) * ALASS_UNIT_MS;
         assert!((start_ms - 1000).abs() <= 40);
         assert!((end_ms - 2000).abs() <= 40);
+    }
+
+    #[test]
+    fn vad_detects_quiet_dialogue_despite_loud_scene() {
+        // Window 1 (30s = 1500 frames): very loud action/music at 15000 RMS
+        let mut frames = vec![30.0f32; 1000];
+        frames.extend(vec![15000.0f32; 500]);
+        // Window 2 (30s = 1500 frames): quiet dialogue at 450 RMS over 30 RMS noise floor
+        frames.extend(vec![30.0f32; 500]);
+        frames.extend(vec![450.0f32; 100]); // 2s quiet dialogue
+        frames.extend(vec![30.0f32; 900]);
+
+        let spans = vad_frames_to_alass_spans(&frames, 20);
+        assert_eq!(spans.len(), 2, "expected both loud and quiet dialogue spans, got {spans:?}");
+        let quiet_start_ms = i64::from(spans[1].start) * ALASS_UNIT_MS;
+        assert!(
+            (quiet_start_ms - 40_000).abs() <= 100,
+            "expected quiet dialogue at ~40000ms, got {quiet_start_ms}ms"
+        );
+    }
+
+    #[test]
+    fn fps_scale_detection_fixes_25_to_23976_drift() {
+        let ntsc = 24000.0 / 1001.0;
+        let true_scale = 25.0 / ntsc; // Sub was 25fps, reference video is 23.976fps
+        let ref_cues: Vec<SubtitleCue> = (0..25)
+            .map(|i| {
+                let start = 10_000 + i * 60_000;
+                SubtitleCue {
+                    start_ms: start,
+                    end_ms: start + 2500,
+                    body: format!("line {i}"),
+                    prefix: None,
+                    timing_suffix: String::new(),
+                }
+            })
+            .collect();
+        let in_cues: Vec<SubtitleCue> = ref_cues
+            .iter()
+            .map(|c| SubtitleCue {
+                start_ms: ((c.start_ms as f64) / true_scale).round() as i64,
+                end_ms: ((c.end_ms as f64) / true_scale).round() as i64,
+                body: c.body.clone(),
+                prefix: None,
+                timing_suffix: String::new(),
+            })
+            .collect();
+
+        let ref_spans = cues_to_alass_spans(&ref_cues);
+        let detected = detect_best_fps_scale(&ref_spans, &in_cues);
+        assert!(
+            (detected - true_scale).abs() < 1e-4,
+            "expected ~{true_scale}, got {detected}"
+        );
     }
 }

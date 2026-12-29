@@ -801,6 +801,8 @@ export const api = {
     }),
   listDownloadedSubtitles: (filePath: string) =>
     invoke<Record<string, string>>("list_downloaded_subtitles", { filePath }),
+  listDownloadedSubtitleUrls: (filePath: string) =>
+    invoke<Record<string, string>>("list_downloaded_subtitle_urls", { filePath }),
   /** Video screenshots linked to a library title, newest first (D6). */
   listScreenshots: (mediaItemId: number) =>
     invoke<Screenshot[]>("list_screenshots", { mediaItemId }),

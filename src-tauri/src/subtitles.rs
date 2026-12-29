@@ -33,19 +33,19 @@ fn lang_code(language: &str) -> &'static str {
     }
 }
 
-fn lang_codes_csv(languages: &str) -> String {
+fn lang_codes_list(languages: &str) -> Vec<&'static str> {
     let mut codes: Vec<&'static str> = Vec::new();
     for part in languages.split(',') {
         let trimmed = part.trim().to_lowercase();
         if trimmed.is_empty() || trimmed == "all" {
-            return String::new();
+            return Vec::new();
         }
         let code = lang_code(&trimmed);
         if code != "sub" && !codes.contains(&code) {
             codes.push(code);
         }
     }
-    codes.join(",")
+    codes
 }
 
 fn lang_display_name(code_or_name: &str) -> String {
@@ -109,25 +109,20 @@ struct SubdlRawSub {
     hi: bool,
 }
 
-pub async fn search_subdl(
-    api_key: &str,
+async fn search_subdl_single(
+    api_key: String,
     tmdb_id: Option<i64>,
-    imdb_id: Option<&str>,
-    media_type: &str,
+    imdb_id: Option<String>,
+    media_type: String,
     season: Option<i32>,
     episode: Option<i32>,
-    preferred_language: &str,
-    video_filename: &str,
+    lang_code_filter: Option<String>,
+    video_filename: String,
 ) -> Result<Vec<SubtitleOption>, String> {
-    let key = api_key.trim();
-    if key.is_empty() {
-        return Ok(vec![]);
-    }
-
     let client = crate::shared_http_client();
 
     let mut params: Vec<(&str, String)> = vec![
-        ("api_key", key.to_string()),
+        ("api_key", api_key),
         (
             "type",
             if media_type == "tv" {
@@ -141,7 +136,7 @@ pub async fn search_subdl(
 
     if let Some(tid) = tmdb_id {
         params.push(("tmdb_id", tid.to_string()));
-    } else if let Some(iid) = imdb_id {
+    } else if let Some(ref iid) = imdb_id {
         if !iid.trim().is_empty() {
             params.push(("imdb_id", iid.trim().to_string()));
         }
@@ -156,9 +151,10 @@ pub async fn search_subdl(
         }
     }
 
-    let langs_csv = lang_codes_csv(preferred_language);
-    if !langs_csv.is_empty() {
-        params.push(("languages", langs_csv.to_uppercase()));
+    if let Some(code) = lang_code_filter {
+        if !code.is_empty() {
+            params.push(("languages", code.to_uppercase()));
+        }
     }
 
     let resp = client
@@ -193,7 +189,7 @@ pub async fn search_subdl(
             sub.name
         };
         let language = lang_display_name(&sub.lang);
-        let match_score = compute_match_score(&release_name, video_filename, 10);
+        let match_score = compute_match_score(&release_name, &video_filename, 10);
 
         out.push(SubtitleOption {
             id: format!("subdl_{}", idx),
@@ -207,6 +203,97 @@ pub async fn search_subdl(
         });
     }
     Ok(out)
+}
+
+pub async fn search_subdl(
+    api_key: &str,
+    tmdb_id: Option<i64>,
+    imdb_id: Option<&str>,
+    media_type: &str,
+    season: Option<i32>,
+    episode: Option<i32>,
+    preferred_language: &str,
+    video_filename: &str,
+) -> Result<Vec<SubtitleOption>, String> {
+    let key = api_key.trim().to_string();
+    if key.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let codes = lang_codes_list(preferred_language);
+    if codes.len() <= 1 {
+        let single_code = codes.into_iter().next().map(|c| c.to_string());
+        return search_subdl_single(
+            key,
+            tmdb_id,
+            imdb_id.map(str::to_string),
+            media_type.to_string(),
+            season,
+            episode,
+            single_code,
+            video_filename.to_string(),
+        )
+        .await;
+    }
+
+    // Query each configured language separately so SubDL's 30-item page limit doesn't starve
+    // secondary languages.
+    let mut join_set = tokio::task::JoinSet::new();
+    for code in codes {
+        let key_c = key.clone();
+        let imdb_c = imdb_id.map(str::to_string);
+        let mt_c = media_type.to_string();
+        let vid_c = video_filename.to_string();
+        let code_c = code.to_string();
+        join_set.spawn(async move {
+            search_subdl_single(
+                key_c,
+                tmdb_id,
+                imdb_c,
+                mt_c,
+                season,
+                episode,
+                Some(code_c),
+                vid_c,
+            )
+            .await
+        });
+    }
+
+    let mut merged = Vec::new();
+    let mut seen_urls = std::collections::HashSet::new();
+    let mut first_err: Option<String> = None;
+
+    while let Some(res) = join_set.join_next().await {
+        match res {
+            Ok(Ok(items)) => {
+                for mut item in items {
+                    if seen_urls.insert(item.download_url.clone()) {
+                        item.id = format!("subdl_{}", merged.len());
+                        merged.push(item);
+                    }
+                }
+            }
+            Ok(Err(e)) => {
+                if first_err.is_none() {
+                    first_err = Some(e);
+                }
+            }
+            Err(e) => {
+                if first_err.is_none() {
+                    first_err = Some(e.to_string());
+                }
+            }
+        }
+    }
+
+    if merged.is_empty() {
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+    }
+
+    Ok(merged)
 }
 
 async fn fetch_subdl_archive(
@@ -446,8 +533,16 @@ fn write_subtitle_to_dir(
     bytes: &[u8],
 ) -> Result<String, String> {
     let code = lang_code(language);
-    let out_name = format!("{}.{}.{}", stem, code, ext);
-    let out_path = dir.join(out_name);
+    let mut out_path = dir.join(format!("{}.{}.{}", stem, code, ext));
+    if out_path.exists() {
+        for idx in 2..=99 {
+            let candidate = dir.join(format!("{}.{}.{}.{}", stem, code, idx, ext));
+            if !candidate.exists() {
+                out_path = candidate;
+                break;
+            }
+        }
+    }
 
     let _ = std::fs::create_dir_all(dir);
     std::fs::write(&out_path, bytes)

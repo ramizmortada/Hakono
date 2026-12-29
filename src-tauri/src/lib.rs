@@ -558,6 +558,7 @@ pub fn run() {
             commands::subtitles::get_cached_subtitles,
             commands::subtitles::search_subtitles,
             commands::subtitles::list_downloaded_subtitles,
+            commands::subtitles::list_downloaded_subtitle_urls,
             commands::subtitles::download_subtitle,
             commands::subtitles::sync_subtitle,
             commands::subtitles::revert_subtitle_sync,

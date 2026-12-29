@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Captions,
   Check,
+  ChevronDown,
   ChevronRight,
   Download,
   FilePlus,
@@ -135,7 +136,8 @@ export default function SubtitleMenu({
   const [searching, setSearching] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [savedSubPaths, setSavedSubPaths] = useState<Record<string, string>>({});
-  const [downloadedByLang, setDownloadedByLang] = useState<Record<string, string>>({});
+  const [downloadedByUrl, setDownloadedByUrl] = useState<Record<string, string>>({});
+  const [collapsedLangs, setCollapsedLangs] = useState<Record<string, boolean>>({});
   /** Bumped per search so a superseded response is ignored. */
   const searchGenRef = useRef(0);
   const aliveRef = useRef(true);
@@ -151,9 +153,9 @@ export default function SubtitleMenu({
     if (view !== "search" || !videoPath) return;
     let cancelled = false;
     api
-      .listDownloadedSubtitles(videoPath)
+      .listDownloadedSubtitleUrls(videoPath)
       .then((map) => {
-        if (!cancelled) setDownloadedByLang(map);
+        if (!cancelled) setDownloadedByUrl(map);
       })
       .catch(() => {});
     return () => {
@@ -214,9 +216,9 @@ export default function SubtitleMenu({
         const savedPath = await onDownload(option);
         if (aliveRef.current && savedPath) {
           setSavedSubPaths((prev) => ({ ...prev, [option.id]: savedPath }));
-          setDownloadedByLang((prev) => ({
+          setDownloadedByUrl((prev) => ({
             ...prev,
-            [option.language.toLowerCase()]: savedPath,
+            [option.download_url]: savedPath,
           }));
         }
       } catch (err) {
@@ -228,6 +230,112 @@ export default function SubtitleMenu({
     },
     [downloadingId, onDownload],
   );
+
+  const languageGroups = useMemo(() => {
+    if (!results || results.length === 0) return [];
+    const configuredOrder = (languageSetting ?? "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter((s) => s.length > 0 && s !== "all");
+
+    const byLang = new Map<string, { label: string; items: SubtitleOption[] }>();
+    for (const sub of results) {
+      const key = sub.language.trim().toLowerCase() || "unknown";
+      const existing = byLang.get(key);
+      if (existing) {
+        existing.items.push(sub);
+      } else {
+        byLang.set(key, { label: sub.language || "Unknown", items: [sub] });
+      }
+    }
+
+    const rankOf = (key: string) => {
+      const idx = configuredOrder.findIndex(
+        (cfg) => cfg === key || key.startsWith(cfg) || cfg.startsWith(key),
+      );
+      return idx >= 0 ? idx : Number.MAX_SAFE_INTEGER;
+    };
+
+    return Array.from(byLang.entries())
+      .sort(([ka, va], [kb, vb]) => {
+        const ra = rankOf(ka);
+        const rb = rankOf(kb);
+        if (ra !== rb) return ra - rb;
+        return va.label.localeCompare(vb.label);
+      })
+      .map(([key, group]) => ({ key, ...group }));
+  }, [results, languageSetting]);
+
+  const toggleLangGroup = useCallback((key: string) => {
+    setCollapsedLangs((prev) => ({ ...prev, [key]: !prev[key] }));
+  }, []);
+
+  const renderSubtitleCard = (sub: SubtitleOption, isBestInGroup: boolean) => {
+    const downloading = downloadingId === sub.id;
+    const downloadedPath =
+      savedSubPaths[sub.id] ?? downloadedByUrl[sub.download_url];
+    const isDownloaded = Boolean(downloadedPath);
+    return (
+      <div
+        key={sub.id}
+        className={cn(
+          "flex items-center gap-2.5 rounded-lg border px-2.5 py-2",
+          isDownloaded
+            ? "border-emerald-500/25 bg-emerald-500/[0.06]"
+            : "border-white/5 bg-white/[0.03]",
+        )}
+      >
+        <div className="min-w-0 flex-1">
+          <p className="line-clamp-2 break-words text-[12px] font-medium leading-snug text-zinc-100">
+            {sub.release_name}
+          </p>
+          {(isBestInGroup || sub.is_hi) && (
+            <div className="mt-1 flex items-center gap-1.5">
+              {isBestInGroup && (
+                <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-px text-[10px] font-medium text-emerald-300">
+                  Best match
+                </span>
+              )}
+              {sub.is_hi && (
+                <span className="rounded border border-white/10 px-1.5 py-px text-[10px] font-medium text-zinc-400">
+                  HI
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {isDownloaded && downloadedPath ? (
+          <Tooltip content="Downloaded — open in folder" side="left">
+            <button
+              type="button"
+              onClick={() => void api.openInExplorer(downloadedPath)}
+              aria-label={`Open ${sub.language} subtitle in location`}
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 transition-colors hover:border-emerald-400/50 hover:bg-emerald-500/25"
+            >
+              <FolderOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
+            </button>
+          </Tooltip>
+        ) : (
+          <Tooltip content="Download and play" side="left">
+            <button
+              type="button"
+              onClick={() => void handleDownload(sub)}
+              disabled={downloadingId !== null}
+              aria-label={`Download and play this ${sub.language} subtitle`}
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-white/10 bg-white/[0.04] text-zinc-200 transition-colors hover:border-white/20 hover:bg-white/[0.09] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {downloading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+              ) : (
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+              )}
+            </button>
+          </Tooltip>
+        )}
+      </div>
+    );
+  };
 
   const panelTitle =
     view === "search" ? "Find subtitles" : view === "style" ? "Subtitle style" : "Subtitles";
@@ -596,80 +704,34 @@ export default function SubtitleMenu({
                 No subtitles found for this video.
               </p>
             ) : results !== null ? (
-              <div className="flex flex-col gap-1">
-                {results.map((sub, idx) => {
-                  const downloading = downloadingId === sub.id;
-                  const downloadedPath =
-                    savedSubPaths[sub.id] ??
-                    downloadedByLang[sub.language.toLowerCase()];
-                  const isDownloaded = Boolean(downloadedPath);
+              <div className="flex flex-col gap-2">
+                {languageGroups.map((group) => {
+                  const isCollapsed = Boolean(collapsedLangs[group.key]);
                   return (
-                    <div
-                      key={sub.id}
-                      className={cn(
-                        "flex items-center gap-3 rounded-lg border px-3 py-2.5",
-                        isDownloaded
-                          ? "border-emerald-500/25 bg-emerald-500/[0.06]"
-                          : "border-white/5 bg-white/[0.03]",
-                      )}
-                    >
-                      <span className="min-w-0 flex-1">
+                    <div key={group.key} className="flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => toggleLangGroup(group.key)}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-md px-1.5 py-1 text-left text-[11px] font-semibold uppercase tracking-wider text-zinc-400 transition-colors hover:bg-white/[0.04] hover:text-zinc-200"
+                      >
                         <span className="flex items-center gap-1.5">
-                          <span className="truncate text-[13px] font-medium text-zinc-100">
-                            {sub.language}
-                          </span>
-                          {isDownloaded && (
-                            <span className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/15 px-1.5 py-px text-[10px] font-medium text-emerald-300">
-                              <Check className="h-2.5 w-2.5" strokeWidth={2} />
-                              Downloaded
-                            </span>
-                          )}
-                          {idx === 0 && !isDownloaded && (
-                            <span className="shrink-0 rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-px text-[10px] font-medium text-emerald-300">
-                              Best match
-                            </span>
-                          )}
-                          {sub.is_hi && (
-                            <span className="shrink-0 rounded border border-white/10 px-1.5 py-px text-[10px] font-medium text-zinc-400">
-                              HI
-                            </span>
-                          )}
-                        </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-zinc-400">
-                          {sub.release_name}
-                        </span>
-                      </span>
-                      {isDownloaded && downloadedPath ? (
-                        <button
-                          type="button"
-                          onClick={() => void api.openInExplorer(downloadedPath)}
-                          aria-label={`Open ${sub.language} subtitle in location`}
-                          className={cn(
-                            quietButton,
-                            "shrink-0 border border-emerald-500/25 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400/40 hover:bg-emerald-500/15",
-                          )}
-                        >
-                          <FolderOpen className="h-3.5 w-3.5" strokeWidth={1.75} />
-                          Open in location
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleDownload(sub)}
-                          disabled={downloadingId !== null}
-                          aria-label={`Download and play this ${sub.language} subtitle`}
-                          className={cn(
-                            quietButton,
-                            "shrink-0 border border-white/10 bg-white/[0.04] text-zinc-100 hover:border-white/20",
-                          )}
-                        >
-                          {downloading ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+                          {isCollapsed ? (
+                            <ChevronRight className="h-3.5 w-3.5 text-zinc-500" strokeWidth={1.75} />
                           ) : (
-                            <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                            <ChevronDown className="h-3.5 w-3.5 text-zinc-500" strokeWidth={1.75} />
                           )}
-                          {downloading ? "Downloading…" : "Download"}
-                        </button>
+                          <span>{group.label}</span>
+                        </span>
+                        <span className="tabular-nums text-[10px] font-medium text-zinc-500">
+                          {group.items.length}
+                        </span>
+                      </button>
+                      {!isCollapsed && (
+                        <div className="flex flex-col gap-1">
+                          {group.items.map((sub, idx) =>
+                            renderSubtitleCard(sub, idx === 0),
+                          )}
+                        </div>
                       )}
                     </div>
                   );

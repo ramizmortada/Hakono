@@ -200,11 +200,69 @@ pub(crate) async fn search_subtitles(
     Ok(list)
 }
 
+fn downloaded_urls_cache_path(cache_dir: &std::path::Path, file_path: &str) -> PathBuf {
+    let resolved = subtitles::resolve_video_file_path(file_path);
+    let key = resolved
+        .to_string_lossy()
+        .trim()
+        .replace('/', "\\")
+        .to_lowercase();
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in key.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    cache_dir
+        .join("subtitles")
+        .join(format!("dl_{:016x}.json", hash))
+}
+
+fn read_downloaded_urls_map(
+    cache_dir: &std::path::Path,
+    file_path: &str,
+) -> std::collections::HashMap<String, String> {
+    let path = downloaded_urls_cache_path(cache_dir, file_path);
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return std::collections::HashMap::new();
+    };
+    let Ok(map) = serde_json::from_str::<std::collections::HashMap<String, String>>(&raw) else {
+        return std::collections::HashMap::new();
+    };
+    map.into_iter()
+        .filter(|(_, saved)| std::path::Path::new(saved).is_file())
+        .collect()
+}
+
+fn record_downloaded_url(
+    cache_dir: &std::path::Path,
+    file_path: &str,
+    download_url: &str,
+    saved_path: &str,
+) {
+    let mut map = read_downloaded_urls_map(cache_dir, file_path);
+    map.insert(download_url.to_string(), saved_path.to_string());
+    let path = downloaded_urls_cache_path(cache_dir, file_path);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string(&map) {
+        let _ = std::fs::write(&path, json);
+    }
+}
+
 #[tauri::command]
 pub(crate) fn list_downloaded_subtitles(
     file_path: String,
 ) -> std::collections::HashMap<String, String> {
     subtitles::list_downloaded_subtitles(&file_path)
+}
+
+#[tauri::command]
+pub(crate) fn list_downloaded_subtitle_urls(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> std::collections::HashMap<String, String> {
+    read_downloaded_urls_map(&state.cache_dir, &file_path)
 }
 
 #[tauri::command]
@@ -248,6 +306,9 @@ pub(crate) async fn download_subtitle(
     };
     if let (Some(mid), true) = (media_id, has_local_file) {
         let _ = state.db.mark_file_has_subtitles(mid, trimmed);
+    }
+    if !trimmed.is_empty() {
+        record_downloaded_url(&state.cache_dir, trimmed, &download_url, &saved_path);
     }
     Ok(saved_path)
 }
