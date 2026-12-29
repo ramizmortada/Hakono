@@ -25,6 +25,7 @@ import {
   SHARE_FORMATS,
   SHARE_SOLID_SWATCHES,
   drawShareCard,
+  isShareListData,
   safeShareFilename,
   type ShareAlign,
   type ShareBgBlur,
@@ -33,7 +34,9 @@ import {
   type ShareFormat,
   type SharePosition,
   type ShareStudioOptions,
+  type ShareTarget,
 } from "@/lib/shareImage";
+import { ListShareStudio } from "@/components/ListShareStudio";
 import type { TmdbPosterOption } from "@/types";
 import { Button } from "@/components/ui/button";
 import { ColorPicker } from "@/components/ui/color-picker";
@@ -107,10 +110,17 @@ function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
 }
 
 interface ShareStudioPageProps {
-  card: ShareCardData;
+  target: ShareTarget;
 }
 
-export function ShareStudioPage({ card }: ShareStudioPageProps) {
+export function ShareStudioPage({ target }: ShareStudioPageProps) {
+  if (isShareListData(target)) {
+    return <ListShareStudio list={target} />;
+  }
+  return <EntryShareStudio card={target} />;
+}
+
+function EntryShareStudio({ card }: { card: ShareCardData }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const posterRef = useRef<HTMLImageElement | null>(null);
   const backdropRef = useRef<HTMLImageElement | null>(null);
@@ -487,7 +497,7 @@ export function ShareStudioPage({ card }: ShareStudioPageProps) {
             <h3 className="text-xs font-medium text-[hsl(var(--muted-foreground))]">
               Format
             </h3>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))]/60 p-1">
               {SHARE_FORMATS.map((f) => {
                 const active = options.format === f.id;
                 const Icon =
@@ -505,10 +515,10 @@ export function ShareStudioPage({ card }: ShareStudioPageProps) {
                         setOptions((p) => ({ ...p, format: f.id as ShareFormat }))
                       }
                       className={cn(
-                        "flex h-9 w-full items-center justify-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer",
+                        "flex h-8 w-full items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors cursor-pointer",
                         active
-                          ? "border-white/15 bg-[hsl(var(--accent))] text-[hsl(var(--foreground))]"
-                          : "border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))]/50 hover:text-[hsl(var(--foreground))]",
+                          ? "bg-[hsl(var(--accent))] text-[hsl(var(--foreground))]"
+                          : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]",
                       )}
                     >
                       <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
@@ -605,7 +615,7 @@ export function ShareStudioPage({ card }: ShareStudioPageProps) {
             <h3 className="text-xs font-medium text-[hsl(var(--muted-foreground))]">
               Background
             </h3>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))]/60 p-1">
               {(
                 [
                   { id: "solid", label: "Solid" },
@@ -628,12 +638,12 @@ export function ShareStudioPage({ card }: ShareStudioPageProps) {
                       }))
                     }
                     className={cn(
-                      "flex h-9 items-center justify-center rounded-lg border px-3 text-xs font-medium transition-colors",
+                      "flex h-8 items-center justify-center rounded-md px-2 text-xs font-medium transition-colors",
                       disabled
-                        ? "border-[hsl(var(--border))] opacity-40 cursor-not-allowed"
+                        ? "opacity-40 cursor-not-allowed"
                         : active
-                          ? "border-white/15 bg-[hsl(var(--accent))] text-[hsl(var(--foreground))] cursor-pointer"
-                          : "border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))]/50 hover:text-[hsl(var(--foreground))] cursor-pointer",
+                          ? "bg-[hsl(var(--accent))] text-[hsl(var(--foreground))] cursor-pointer"
+                          : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer",
                     )}
                   >
                     {label}

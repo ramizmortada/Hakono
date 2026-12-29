@@ -35,6 +35,7 @@ import {
   ListPlus,
   MessageSquareText,
   Plus,
+  Share2,
   Trash2,
   Upload,
   Users,
@@ -63,6 +64,7 @@ import {
 import { SelectionToggleButton } from "@/components/ui/selection-toggle";
 import { TierIcon } from "@/components/ui/tier-badge";
 import { SELECTION_SURFACE_ATTRS } from "@/lib/selectionDismiss";
+import { shareListFromDetail, type ShareListData } from "@/lib/shareImage";
 import { useBulkSelection } from "@/lib/useBulkSelection";
 import { useSelectionDismiss } from "@/lib/useSelectionDismiss";
 import { MediaCard, mediaFromLibraryItem } from "@/components/MediaCard";
@@ -229,6 +231,7 @@ interface ListDetailViewProps {
   onNotify?: (msg: string) => void;
   /** Clicking a list tag opens the Lists page filtered by that tag. */
   onOpenTag?: (tag: string) => void;
+  onShareImage?: (list: ShareListData) => void;
 }
 
 export function ListDetailView({
@@ -248,6 +251,7 @@ export function ListDetailView({
   wishlistKeySet,
   onNotify,
   onOpenTag,
+  onShareImage,
 }: ListDetailViewProps) {
   const queryClient = useQueryClient();
   const { prefs, updatePrefs, resetFilters: resetListPrefs } = useListPrefs(listId);
@@ -1422,6 +1426,16 @@ export function ListDetailView({
                 <Download className="h-3.5 w-3.5" />
                 Export
               </Button>
+              {!isPersonList && items.length > 0 && onShareImage && detail && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onShareImage(shareListFromDetail(detail))}
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share Image
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"

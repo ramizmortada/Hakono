@@ -1,7 +1,7 @@
 import { CircleDashed, CloudRain, Compass, Flame, Sun } from "lucide-react";
 import type { SortDirection, SortField } from "@/components/MediaTable";
 import type { StorageFilter } from "@/components/ui/storage-filter-select";
-import type { ShareCardData } from "@/lib/shareImage";
+import type { ShareTarget } from "@/lib/shareImage";
 import type { DiscoverDetailTarget, Tier } from "@/types";
 import { normalizeGenreNames } from "@/lib/genres";
 
@@ -130,7 +130,7 @@ export type NavEntry = {
   /** Open custom list when `tab === "lists"`; part of history so Back/Forward restore it. */
   selectedListId?: number | null;
   /** Open Share Studio page when non-null. */
-  shareCardTarget?: ShareCardData | null;
+  shareCardTarget?: ShareTarget | null;
   /** Library filter snapshot so switching Movies/Shows/status/mood/year/genre is recorded in history. */
   libraryType?: MediaTypeFilter;
   watchStatus?: string;

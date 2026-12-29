@@ -1,5 +1,11 @@
-import type { DatePrecision, DiaryEntryItem, Entry, Tier } from "@/types";
-import { TIER_CONFIG } from "./tiers.ts";
+import type {
+  CustomListDetail,
+  DatePrecision,
+  DiaryEntryItem,
+  Entry,
+  Tier,
+} from "@/types";
+import { TIER_CONFIG, TIERS } from "./tiers.ts";
 
 /**
  * Pure helpers + canvas drawing for the Share Studio.
@@ -49,12 +55,8 @@ export interface ShareStudioOptions {
 }
 
 export const SHARE_SOLID_SWATCHES: readonly { hex: string; label: string }[] = [
-  { hex: "#111113", label: "Graphite" },
-  { hex: "#09090b", label: "Pitch" },
-  { hex: "#161b22", label: "Slate" },
-  { hex: "#1b1614", label: "Espresso" },
-  { hex: "#101815", label: "Forest" },
-  { hex: "#f5f2eb", label: "Warm Paper" },
+  { hex: "#111113", label: "Dark" },
+  { hex: "#f5f2eb", label: "Light" },
 ];
 
 export const DEFAULT_SHARE_STUDIO_OPTIONS: ShareStudioOptions = {
@@ -798,6 +800,689 @@ export function drawShareCard(
       if (line !== "") ctx.fillText(line, anchorX, curY);
       curY += bodyLineH;
     }
+  }
+
+  ctx.restore();
+}
+
+// ----- List Share (Poster Grid & Tier List) --------------------------------
+
+export interface ShareListItem {
+  mediaItemId: number;
+  title: string;
+  year: number | null;
+  mediaType: "movie" | "tv";
+  tier: Tier | null;
+  posterLocalPath: string | null;
+  rank: number;
+}
+
+export interface ShareListData {
+  kind: "list";
+  listId: number;
+  title: string;
+  description: string | null;
+  items: ShareListItem[];
+}
+
+export type ShareTarget =
+  | ({ kind?: "entry" } & ShareCardData)
+  | ShareListData;
+
+export function isShareListData(
+  target: ShareTarget | null | undefined,
+): target is ShareListData {
+  return Boolean(target && "kind" in target && target.kind === "list");
+}
+
+export function shareListFromDetail(detail: CustomListDetail): ShareListData {
+  return {
+    kind: "list",
+    listId: detail.list.id,
+    title: detail.list.name,
+    description: detail.list.description ?? null,
+    items: detail.items.map((entry, idx) => ({
+      mediaItemId: entry.media.id,
+      title: entry.media.title,
+      year: entry.media.year ?? null,
+      mediaType: entry.media.media_type === "tv" ? "tv" : "movie",
+      tier: entry.media.tier ?? null,
+      posterLocalPath: entry.media.poster_local_path ?? null,
+      rank: idx + 1,
+    })),
+  };
+}
+
+export type ShareListLayout = "grid" | "tier";
+export type ShareListDensity = "large" | "balanced" | "compact";
+
+export interface ShareListStudioOptions {
+  format: ShareFormat;
+  position: SharePosition;
+  align: ShareAlign;
+  layout: ShareListLayout;
+  density: ShareListDensity;
+  singlePage: boolean;
+  bgSource: "solid" | "poster";
+  bgColor: string;
+  bgBlur: ShareBgBlur;
+  showHeader: boolean;
+  showDescription: boolean;
+  showRanks: boolean;
+  showTiers: boolean;
+  showTitles: boolean;
+  includeUnrated: boolean;
+  showBranding: boolean;
+}
+
+export const DEFAULT_SHARE_LIST_OPTIONS: ShareListStudioOptions = {
+  format: "portrait",
+  position: "top",
+  align: "center",
+  layout: "grid",
+  density: "balanced",
+  singlePage: false,
+  bgSource: "solid",
+  bgColor: "#111113",
+  bgBlur: "soft",
+  showHeader: true,
+  showDescription: true,
+  showRanks: false,
+  showTiers: true,
+  showTitles: false,
+  includeUnrated: false,
+  showBranding: true,
+};
+
+export interface ListGridDimensions {
+  cols: number;
+  rows: number;
+  perSlide: number;
+}
+
+export function getListGridDimensions(
+  format: ShareFormat,
+  density: ShareListDensity,
+): ListGridDimensions {
+  const table: Record<ShareListDensity, Record<ShareFormat, [number, number]>> = {
+    large: {
+      square: [3, 3],
+      portrait: [3, 4],
+      story: [3, 4],
+    },
+    balanced: {
+      square: [4, 4],
+      portrait: [4, 4],
+      story: [4, 5],
+    },
+    compact: {
+      square: [5, 4],
+      portrait: [5, 5],
+      story: [5, 5],
+    },
+  };
+  const [cols, rows] = table[density][format];
+  return { cols, rows, perSlide: cols * rows };
+}
+
+export interface PaginatedListResult {
+  pages: ShareListItem[][];
+  overflowCount: number;
+}
+
+export function paginateListItems(
+  items: ShareListItem[],
+  perSlide: number,
+  singlePage: boolean,
+): PaginatedListResult {
+  const safePer = Math.max(1, perSlide);
+  if (items.length === 0) {
+    return { pages: [[]], overflowCount: 0 };
+  }
+  if (singlePage && items.length > safePer) {
+    const kept = Math.max(1, safePer - 1);
+    return {
+      pages: [items.slice(0, kept)],
+      overflowCount: items.length - kept,
+    };
+  }
+  const pages: ShareListItem[][] = [];
+  for (let i = 0; i < items.length; i += safePer) {
+    pages.push(items.slice(i, i + safePer));
+  }
+  return { pages, overflowCount: 0 };
+}
+
+export interface ShareTierGroup {
+  tier: Tier | null;
+  label: string;
+  items: ShareListItem[];
+  continued?: boolean;
+}
+
+export function groupListByTier(
+  items: ShareListItem[],
+  includeUnrated: boolean,
+): ShareTierGroup[] {
+  const buckets = new Map<Tier, ShareListItem[]>();
+  for (const t of TIERS) buckets.set(t, []);
+  const unrated: ShareListItem[] = [];
+
+  for (const item of items) {
+    if (item.tier && buckets.has(item.tier)) {
+      buckets.get(item.tier)!.push(item);
+    } else {
+      unrated.push(item);
+    }
+  }
+
+  const groups: ShareTierGroup[] = [];
+  for (const t of TIERS) {
+    const list = buckets.get(t)!;
+    if (list.length > 0) {
+      groups.push({ tier: t, label: TIER_CONFIG[t].label, items: list });
+    }
+  }
+  if (includeUnrated && unrated.length > 0) {
+    groups.push({ tier: null, label: "Unrated", items: unrated });
+  }
+  return groups;
+}
+
+export function getTierSlideCapacity(
+  format: ShareFormat,
+  density: ShareListDensity,
+): { cols: number; maxRows: number } {
+  if (density === "large") {
+    return {
+      cols: 4,
+      maxRows: format === "story" ? 5 : format === "portrait" ? 4 : 3,
+    };
+  }
+  if (density === "compact") {
+    return {
+      cols: 6,
+      maxRows: format === "story" ? 7 : format === "portrait" ? 6 : 5,
+    };
+  }
+  return {
+    cols: 5,
+    maxRows: format === "story" ? 6 : format === "portrait" ? 5 : 4,
+  };
+}
+
+export function paginateTierGroups(
+  groups: ShareTierGroup[],
+  cols: number,
+  maxRowsPerSlide: number,
+): ShareTierGroup[][] {
+  if (groups.length === 0) return [[]];
+  const safeCols = Math.max(1, cols);
+  const safeMaxRows = Math.max(1, maxRowsPerSlide);
+  const slides: ShareTierGroup[][] = [];
+  let current: ShareTierGroup[] = [];
+  let usedRows = 0;
+
+  for (const group of groups) {
+    let offset = 0;
+    let isContinuation = false;
+    while (offset < group.items.length) {
+      const remainingItems = group.items.length - offset;
+      const neededRows = Math.ceil(remainingItems / safeCols);
+      const headerWeight = current.length === 0 ? 0 : 0.45;
+      const availRows = Math.floor(safeMaxRows - usedRows - headerWeight);
+
+      if (availRows <= 0 && current.length > 0) {
+        slides.push(current);
+        current = [];
+        usedRows = 0;
+        continue;
+      }
+
+      const rowsToTake = Math.max(1, Math.min(neededRows, Math.max(1, availRows)));
+      const takeCount = rowsToTake * safeCols;
+      const slice = group.items.slice(offset, offset + takeCount);
+      current.push({
+        tier: group.tier,
+        label: group.label,
+        items: slice,
+        continued: isContinuation,
+      });
+      usedRows += rowsToTake + headerWeight;
+      offset += slice.length;
+      isContinuation = true;
+
+      if (offset < group.items.length) {
+        slides.push(current);
+        current = [];
+        usedRows = 0;
+      }
+    }
+  }
+
+  if (current.length > 0) slides.push(current);
+  return slides;
+}
+
+export function drawListShareCard(
+  ctx: CanvasRenderingContext2D,
+  list: ShareListData,
+  params: {
+    options: ShareListStudioOptions;
+    pageIndex: number;
+    totalPages: number;
+    gridItems?: ShareListItem[];
+    overflowCount?: number;
+    tierGroups?: ShareTierGroup[];
+    posters: Map<number, CanvasImageSource>;
+    bgPoster?: CanvasImageSource | null;
+    fontFamily?: string;
+  },
+): void {
+  const {
+    options,
+    gridItems = [],
+    overflowCount = 0,
+    tierGroups = [],
+    posters,
+    bgPoster = null,
+  } = params;
+  const family =
+    params.fontFamily ?? '"Inter", "Segoe UI", system-ui, sans-serif';
+  const { width, height } = SHARE_CARD_SIZES[options.format];
+  const isStory = options.format === "story";
+  const isPortrait = options.format === "portrait";
+  const padX = isStory ? 64 : 56;
+  const topSafe = isStory ? 116 : isPortrait ? 60 : 52;
+  const bottomSafe = isStory ? 96 : 56;
+  const contentWidth = width - padX * 2;
+  const lightSurface =
+    options.bgSource === "solid" && isLightHexColor(options.bgColor || "#111113");
+  const titleInk = lightSurface ? "#18181b" : "#f4f4f5";
+  const metaInk = lightSurface ? "#52525b" : "#a1a1aa";
+  const cardBg = lightSurface ? "rgba(0, 0, 0, 0.05)" : "rgba(255, 255, 255, 0.06)";
+  const cardBorder = lightSurface ? "rgba(0, 0, 0, 0.1)" : "rgba(255, 255, 255, 0.12)";
+
+  ctx.save();
+  ctx.textBaseline = "top";
+  drawBackground(
+    ctx,
+    width,
+    height,
+    {
+      ...DEFAULT_SHARE_STUDIO_OPTIONS,
+      bgSource: options.bgSource,
+      bgColor: options.bgColor,
+      bgBlur: options.bgBlur,
+    },
+    bgPoster,
+    null,
+  );
+
+  const titleSize = isStory ? 50 : isPortrait ? 44 : 40;
+  const titleLineH = isStory ? 58 : isPortrait ? 52 : 46;
+  const metaSize = isStory ? 24 : 22;
+  const metaLineH = isStory ? 32 : 28;
+  const headerGap = isStory ? 32 : 24;
+
+  let titleLines: string[] = [];
+  let metaLines: string[] = [];
+  let headerH = 0;
+
+  if (options.showHeader) {
+    ctx.font = `600 ${titleSize}px ${family}`;
+    titleLines = wrapCanvasText(
+      ctx,
+      list.title.trim() || "Untitled List",
+      contentWidth,
+      2,
+    );
+    headerH += titleLines.length * titleLineH;
+
+    const countLabel = `${list.items.length} ${list.items.length === 1 ? "title" : "titles"}`;
+    const desc = options.showDescription ? (list.description ?? "").trim() : "";
+    const metaText = desc ? `${countLabel} · ${desc}` : countLabel;
+    ctx.font = `400 ${metaSize}px ${family}`;
+    metaLines = wrapCanvasText(ctx, metaText, contentWidth, desc ? 2 : 1);
+    headerH += 6 + metaLines.length * metaLineH + headerGap;
+  }
+
+  const footerH = 34;
+  const availStageH = Math.max(180, height - topSafe - bottomSafe - footerH);
+  const availH = Math.max(160, availStageH - headerH);
+
+  const alignBlockX = (blockW: number) => {
+    if (options.align === "left") return padX;
+    if (options.align === "right") return padX + (contentWidth - blockW);
+    return padX + Math.floor((contentWidth - blockW) / 2);
+  };
+
+  const drawHeaderAt = (yStart: number) => {
+    if (!options.showHeader) return;
+    let hy = yStart;
+    const headerAlign: CanvasTextAlign =
+      options.align === "center"
+        ? "center"
+        : options.align === "right"
+          ? "right"
+          : "left";
+    const anchorX =
+      options.align === "center"
+        ? padX + contentWidth / 2
+        : options.align === "right"
+          ? width - padX
+          : padX;
+
+    ctx.font = `600 ${titleSize}px ${family}`;
+    ctx.fillStyle = titleInk;
+    ctx.textAlign = headerAlign;
+    for (const line of titleLines) {
+      ctx.fillText(line, anchorX, hy);
+      hy += titleLineH;
+    }
+
+    hy += 6;
+    ctx.font = `400 ${metaSize}px ${family}`;
+    ctx.fillStyle = metaInk;
+    for (const line of metaLines) {
+      ctx.fillText(line, anchorX, hy);
+      hy += metaLineH;
+    }
+  };
+
+  const verticalStartY = (contentH: number) => {
+    const totalBlockH = headerH + contentH;
+    if (options.position === "middle") {
+      return topSafe + Math.max(0, Math.floor((availStageH - totalBlockH) / 2));
+    }
+    if (options.position === "bottom") {
+      return topSafe + Math.max(0, availStageH - totalBlockH);
+    }
+    return topSafe;
+  };
+
+  if (options.layout === "grid") {
+    const { cols, rows } = getListGridDimensions(options.format, options.density);
+    const gap = cols >= 5 ? 14 : 18;
+    const captionH = options.showTitles ? 30 : 0;
+    const maxCellW = Math.floor((contentWidth - gap * (cols - 1)) / cols);
+    const maxPosterH = Math.floor(
+      (availH - gap * (rows - 1) - captionH * rows) / rows,
+    );
+    const posterW = Math.max(
+      40,
+      Math.min(maxCellW, Math.floor(maxPosterH / 1.5)),
+    );
+    const posterH = Math.floor(posterW * 1.5);
+
+    const totalSlots = gridItems.length + (overflowCount > 0 ? 1 : 0);
+    const actualRows = Math.max(1, Math.ceil(totalSlots / cols));
+    const contentH =
+      actualRows * (posterH + captionH) + Math.max(0, actualRows - 1) * gap;
+    const blockY = verticalStartY(contentH);
+    drawHeaderAt(blockY);
+    const curY = blockY + headerH;
+
+    const drawItem = (item: ShareListItem, idx: number) => {
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const itemsInRow = Math.min(cols, totalSlots - row * cols);
+      const rowW = itemsInRow * posterW + Math.max(0, itemsInRow - 1) * gap;
+      const rowStartX = alignBlockX(rowW);
+      const x = rowStartX + col * (posterW + gap);
+      const y = curY + row * (posterH + captionH + gap);
+      const img = posters.get(item.mediaItemId) ?? null;
+
+      drawPosterFrame(
+        ctx,
+        img,
+        {
+          title: item.title,
+          year: item.year,
+          mediaType: item.mediaType,
+          tier: item.tier,
+          loggedDate: null,
+          datePrecision: null,
+          isRewatch: false,
+          body: null,
+          posterLocalPath: item.posterLocalPath,
+        },
+        x,
+        y,
+        posterW,
+        posterH,
+        cols >= 5 ? 10 : 12,
+        family,
+      );
+
+      if (options.showRanks) {
+        const badgeText = `#${item.rank}`;
+        ctx.font = `600 ${cols >= 5 ? 16 : 18}px ${family}`;
+        const bw = Math.ceil(ctx.measureText(badgeText).width) + 16;
+        const bh = cols >= 5 ? 26 : 28;
+        roundRectPath(ctx, x + 8, y + 8, bw, bh, 8);
+        ctx.fillStyle = "rgba(9, 9, 11, 0.78)";
+        ctx.fill();
+        ctx.fillStyle = "#f4f4f5";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(badgeText, x + 16, y + 8 + bh / 2 + 0.5);
+        ctx.textBaseline = "top";
+      }
+
+      if (options.showTiers && item.tier) {
+        const tc = TIER_CANVAS[item.tier];
+        const sz = cols >= 5 ? 26 : 30;
+        const bx = x + posterW - sz - 8;
+        const by = y + 8;
+        roundRectPath(ctx, bx, by, sz, sz, sz / 2);
+        ctx.fillStyle = "rgba(9, 9, 11, 0.82)";
+        ctx.fill();
+        ctx.save();
+        roundRectPath(ctx, bx + 0.5, by + 0.5, sz - 1, sz - 1, sz / 2);
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = tc.border;
+        ctx.stroke();
+        ctx.restore();
+        drawTierIcon(
+          ctx,
+          item.tier,
+          bx + (sz - (cols >= 5 ? 14 : 16)) / 2,
+          by + (sz - (cols >= 5 ? 14 : 16)) / 2,
+          cols >= 5 ? 14 : 16,
+          tc.fg,
+        );
+      }
+
+      if (options.showTitles) {
+        ctx.font = `500 ${cols >= 5 ? 16 : 18}px ${family}`;
+        ctx.fillStyle = titleInk;
+        ctx.textAlign = "left";
+        const [line] = wrapCanvasText(ctx, item.title, posterW, 1);
+        if (line) {
+          ctx.fillText(line, x, y + posterH + 6);
+        }
+      }
+    };
+
+    gridItems.forEach((item, idx) => drawItem(item, idx));
+
+    if (overflowCount > 0) {
+      const idx = gridItems.length;
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      const itemsInRow = Math.min(cols, totalSlots - row * cols);
+      const rowW = itemsInRow * posterW + Math.max(0, itemsInRow - 1) * gap;
+      const rowStartX = alignBlockX(rowW);
+      const x = rowStartX + col * (posterW + gap);
+      const y = curY + row * (posterH + captionH + gap);
+      roundRectPath(ctx, x, y, posterW, posterH, cols >= 5 ? 10 : 12);
+      ctx.fillStyle = cardBg;
+      ctx.fill();
+      ctx.save();
+      roundRectPath(ctx, x + 0.5, y + 0.5, posterW - 1, posterH - 1, cols >= 5 ? 10 : 12);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = cardBorder;
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = titleInk;
+      ctx.font = `600 ${cols >= 5 ? 24 : 28}px ${family}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`+${overflowCount}`, x + posterW / 2, y + posterH / 2 - 12);
+      ctx.font = `400 ${cols >= 5 ? 18 : 20}px ${family}`;
+      ctx.fillStyle = metaInk;
+      ctx.fillText("more", x + posterW / 2, y + posterH / 2 + 16);
+      ctx.textBaseline = "top";
+    }
+  } else {
+    const { cols } = getTierSlideCapacity(options.format, options.density);
+    const gap = cols >= 6 ? 12 : 14;
+    const pillH = 34;
+    const tierHeaderH = pillH + 14;
+    const bandGap = 24;
+    const totalRows = tierGroups.reduce(
+      (acc, g) => acc + Math.max(1, Math.ceil(g.items.length / cols)),
+      0,
+    );
+    const totalBands = Math.max(1, tierGroups.length);
+    const maxPosterH = Math.floor(
+      (availH -
+        totalBands * tierHeaderH -
+        Math.max(0, totalBands - 1) * bandGap -
+        Math.max(0, totalRows - totalBands) * gap) /
+        Math.max(1, totalRows),
+    );
+    const maxCellW = Math.floor((contentWidth - gap * (cols - 1)) / cols);
+    const posterW = Math.max(
+      40,
+      Math.min(maxCellW, Math.floor(maxPosterH / 1.5)),
+    );
+    const posterH = Math.floor(posterW * 1.5);
+    const gridW = cols * posterW + (cols - 1) * gap;
+    const tierStartX = alignBlockX(gridW);
+
+    const contentH =
+      tierGroups.length === 0
+        ? 0
+        : tierGroups.reduce((acc, g, idx) => {
+            const groupRows = Math.max(1, Math.ceil(g.items.length / cols));
+            const bandH =
+              tierHeaderH +
+              groupRows * posterH +
+              Math.max(0, groupRows - 1) * gap;
+            return acc + bandH + (idx < tierGroups.length - 1 ? bandGap : 0);
+          }, 0);
+
+    const blockY = verticalStartY(contentH);
+    drawHeaderAt(blockY);
+    let y = blockY + headerH;
+
+    for (const group of tierGroups) {
+      const tc = group.tier
+        ? (lightSurface ? TIER_CANVAS_LIGHT : TIER_CANVAS)[group.tier]
+        : {
+            fg: metaInk,
+            bg: cardBg,
+            border: cardBorder,
+          };
+
+      const labelText = group.label;
+      ctx.font = `600 20px ${family}`;
+      const labelW = ctx.measureText(labelText).width;
+      const iconSize = group.tier ? 18 : 0;
+      const pillPadX = 14;
+      const pillGap = group.tier ? 8 : 0;
+      const pillW = pillPadX + iconSize + pillGap + labelW + pillPadX;
+      const pillX =
+        options.align === "center"
+          ? tierStartX + Math.floor((gridW - pillW) / 2)
+          : options.align === "right"
+            ? tierStartX + gridW - pillW
+            : tierStartX;
+
+      roundRectPath(ctx, pillX, y, pillW, pillH, pillH / 2);
+      ctx.fillStyle = tc.bg;
+      ctx.fill();
+      ctx.save();
+      roundRectPath(
+        ctx,
+        pillX + 0.5,
+        y + 0.5,
+        pillW - 1,
+        pillH - 1,
+        pillH / 2,
+      );
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = tc.border;
+      ctx.stroke();
+      ctx.restore();
+
+      if (group.tier) {
+        drawTierIcon(
+          ctx,
+          group.tier,
+          pillX + pillPadX,
+          y + (pillH - iconSize) / 2,
+          iconSize,
+          tc.fg,
+        );
+      }
+      ctx.fillStyle = tc.fg;
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        labelText,
+        pillX + pillPadX + iconSize + pillGap,
+        y + pillH / 2 + 0.5,
+      );
+      ctx.textBaseline = "top";
+
+      y += tierHeaderH;
+
+      group.items.forEach((item, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const itemsInRow = Math.min(cols, group.items.length - row * cols);
+        const rowW = itemsInRow * posterW + Math.max(0, itemsInRow - 1) * gap;
+        const rowStartX = alignBlockX(rowW);
+        const ix = rowStartX + col * (posterW + gap);
+        const iy = y + row * (posterH + gap);
+        const img = posters.get(item.mediaItemId) ?? null;
+        drawPosterFrame(
+          ctx,
+          img,
+          {
+            title: item.title,
+            year: item.year,
+            mediaType: item.mediaType,
+            tier: item.tier,
+            loggedDate: null,
+            datePrecision: null,
+            isRewatch: false,
+            body: null,
+            posterLocalPath: item.posterLocalPath,
+          },
+          ix,
+          iy,
+          posterW,
+          posterH,
+          10,
+          family,
+        );
+      });
+
+      const groupRows = Math.max(1, Math.ceil(group.items.length / cols));
+      y += groupRows * posterH + Math.max(0, groupRows - 1) * gap + bandGap;
+    }
+  }
+
+  if (options.showBranding) {
+    const footerY = height - bottomSafe - 18;
+    ctx.font = `500 20px ${family}`;
+    ctx.fillStyle = metaInk;
+    ctx.textAlign = "left";
+    ctx.fillText("WatchFlow", padX, footerY);
   }
 
   ctx.restore();

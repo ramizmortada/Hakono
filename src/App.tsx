@@ -85,7 +85,7 @@ const EntriesView = lazy(() =>
 const ShareStudioPage = lazy(() =>
   import("@/components/ShareStudioPage").then((m) => ({ default: m.ShareStudioPage })),
 );
-import type { ShareCardData } from "@/lib/shareImage";
+import type { ShareTarget } from "@/lib/shareImage";
 import type { EntryComposerTarget } from "@/components/EntryComposerDialog";
 import { cn } from "@/lib/utils";
 import PlayerWindow from "@/components/player/PlayerWindow";
@@ -178,7 +178,7 @@ export function App() {
   const [discoverDetailTarget, setDiscoverDetailTarget] =
     useState<DiscoverDetailTarget | null>(initialPage.discoverDetailTarget);
   const [directorTarget, setDirectorTarget] = useState<string | null>(initialPage.directorTarget);
-  const [shareCardTarget, setShareCardTarget] = useState<ShareCardData | null>(null);
+  const [shareCardTarget, setShareCardTarget] = useState<ShareTarget | null>(null);
   const [navHistory, setNavHistory] = useState<NavEntry[]>(() => {
     if (
       initialPage.selectedId !== null ||
@@ -1200,7 +1200,7 @@ export function App() {
     });
   }
 
-  function openShareStudio(card: ShareCardData) {
+  function openShareStudio(card: ShareTarget) {
     const cur = navHistory[navIndex];
     pushNav({
       tab: cur?.tab ?? tab,
@@ -1849,7 +1849,7 @@ export function App() {
               onOpenExisting={(id) => finishCustomTitleDraft(id, true)}
             />
           ) : shareCardTarget !== null ? (
-            <ShareStudioPage card={shareCardTarget} />
+            <ShareStudioPage target={shareCardTarget} />
           ) : selectedId !== null || discoverDetailTarget !== null ? (
             <MediaDetailView
               mediaId={selectedId}
@@ -1955,6 +1955,7 @@ export function App() {
                 wishlistKeySet={wishlistKeySet}
                 onNotify={notifyMessage}
                 onOpenTag={openTagInLists}
+                onShareImage={openShareStudio}
               />
             ) : (
               <ListsView

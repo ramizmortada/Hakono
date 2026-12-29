@@ -46,7 +46,7 @@ import { NotificationRow } from "./NotificationRow";
 import { TIERS, TIER_CONFIG } from "@/lib/tiers";
 import { wishlistItemKey } from "@/lib/wishlistIdentity";
 import { cn } from "@/lib/utils";
-import type { ShareCardData } from "@/lib/shareImage";
+import type { ShareTarget } from "@/lib/shareImage";
 import type {
   CustomListSummary,
   DiscoverDetailTarget,
@@ -100,7 +100,7 @@ interface AppTopBarProps {
   /** True while the full-page "New Custom Title" draft is open. */
   customTitleDraftOpen?: boolean;
   /** Active Share Studio card when the Share Studio page is open. */
-  shareCardTarget?: ShareCardData | null;
+  shareCardTarget?: ShareTarget | null;
   /** Unified filter/search input rendered in the main header for the active view. */
   headerSearch?: {
     value: string;
