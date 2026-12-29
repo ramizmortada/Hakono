@@ -31,10 +31,11 @@ import {
 } from "@/lib/musubi";
 import { parseTraktFile, type ParsedTraktFile } from "@/lib/trakt";
 import { LetterboxdImportPlan } from "@/components/settings/LetterboxdImportPlan";
+import { GoodreadsImportPlan } from "@/components/settings/GoodreadsImportPlan";
 import type { MediaItem, PlannedPriority, Tier, TrackStatus } from "@/types";
 
 type ExportScope = "all" | "movie" | "tv";
-type ImportPlatform = "musubi" | "letterboxd" | "trakt";
+type ImportPlatform = "musubi" | "letterboxd" | "trakt" | "goodreads";
 type MusubiImportKind = "library" | "lists" | "entries";
 type ImportDestination = "completed" | "want_to_watch";
 const IS_DEV = import.meta.env.DEV;
@@ -1035,6 +1036,7 @@ export function SettingsDataTab({ onNotify }: SettingsDataTabProps) {
                   ? ([{ id: "musubi", label: "Musubi (Dev)" }] as const)
                   : []),
                 { id: "letterboxd", label: "Letterboxd" },
+                { id: "goodreads", label: "Goodreads" },
                 { id: "trakt", label: "Trakt.tv" },
               ] as const
             ).map((tab) => (
@@ -1097,6 +1099,8 @@ export function SettingsDataTab({ onNotify }: SettingsDataTabProps) {
 
         {platform === "letterboxd" ? (
           <LetterboxdImportPlan />
+        ) : platform === "goodreads" ? (
+          <GoodreadsImportPlan onNotify={onNotify} />
         ) : (
           <>
         {/* File Picker & Options */}

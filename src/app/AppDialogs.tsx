@@ -92,7 +92,7 @@ interface AppDialogsProps {
   settings: AppSettings | undefined;
   folders: WatchedFolder[];
   handleScan: (
-    mediaType?: "movie" | "tv",
+    mediaType?: "movie" | "tv" | "book",
     options?: { silent?: boolean },
   ) => Promise<ScanResult | null>;
   markOnboardingCompleted: (profileId: string) => void;
@@ -220,11 +220,12 @@ export function AppDialogs({
       <AddTitleFolderDialog
         open={addFolderOpen}
         onOpenChange={setAddFolderOpen}
-        defaultType={
-          (tab === "library" ? libraryMediaTypeFilter : mediaTypeFilter) === "tv"
-            ? "tv"
-            : "movie"
-        }
+        defaultType={(() => {
+          const activeType = tab === "library" ? libraryMediaTypeFilter : mediaTypeFilter;
+          if (activeType === "tv") return "tv";
+          if (activeType === "book") return "book";
+          return "movie";
+        })()}
         onImported={async (newId) => {
           await refreshAllLists();
           openDetail(newId);

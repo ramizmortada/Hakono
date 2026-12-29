@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpen,
   Download,
   Film,
   Image as ImageIcon,
@@ -1158,7 +1159,12 @@ export function MediaDetailView({
   // Section tab availability and resolution. Kept above the loading early
   // return below so every hook runs in the same order while the title data is
   // still loading (a conditional hook here crashed the page on open).
-  const hasEpisodesTab = mediaType === "tv" || (isInLibrary && files.length > 0);
+  // Books always expose the Local Files tab (even with no files yet) so a
+  // file or audiobook folder can be attached from the book page.
+  const hasEpisodesTab =
+    mediaType === "tv" ||
+    (mediaType === "book" && Boolean(item)) ||
+    (isInLibrary && files.length > 0);
   const hasSubtitlesTab = Boolean(activeSubFilePath);
   // A remembered/active tab stays available while its data is still loading,
   // so restoring it doesn't briefly flash the fallback tab.
@@ -1643,7 +1649,7 @@ export function MediaDetailView({
                   {
                     id: "episodes" as const,
                     label: mediaType === "tv" ? "Episodes" : "Local Files",
-                    Icon: mediaType === "tv" ? Tv : Film,
+                    Icon: mediaType === "tv" ? Tv : mediaType === "book" ? BookOpen : Film,
                     count: files.length > 0 ? files.length : undefined,
                   },
                 ]
@@ -1729,6 +1735,7 @@ export function MediaDetailView({
           mediaType={mediaType}
           mergedEpisodes={mergedEpisodes}
           nextEpisode={nextEpisode}
+          onFilesChanged={refresh}
           runtime={runtime}
           seasonFiles={seasonFiles}
           seasonProgressMap={seasonProgressMap}

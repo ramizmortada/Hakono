@@ -15,7 +15,7 @@ import {
   planToggleSelection,
 } from "./librarySelection";
 
-export type ScanTarget = "movie" | "tv" | "all" | null;
+export type ScanTarget = "movie" | "tv" | "book" | "all" | null;
 
 export interface DiskDeleteTarget {
   ids: number[];

@@ -35,7 +35,7 @@ export function noticeTitle(stage: NoticeStage): string {
     case "scanning":
       return "Scanning Folders";
     case "matching":
-      return "Matching TMDB Metadata";
+      return "Matching Metadata";
     case "applying_posters":
       return "Applying Folder Posters";
     case "done":

@@ -19,7 +19,7 @@ export const QBT_TORRENTS_KEY = ["qbt-torrents"] as const;
 
 export const LIBRARY_FS_DEBOUNCE_MS = 2000;
 export const SILENT_SCAN_NOTHING_CHANGED_FRAGMENT =
-  "(0 new, 0 matched on TMDB)";
+  "(0 new, 0 matched)";
 
 export type SettingsFocusSection = "torrents" | "yts" | "controls";
 

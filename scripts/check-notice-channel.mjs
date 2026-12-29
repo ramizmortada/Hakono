@@ -29,7 +29,7 @@ function eq(actual, expected, label) {
 
 {
   eq(noticeTitle("scanning"), "Scanning Folders", "scanning title");
-  eq(noticeTitle("matching"), "Matching TMDB Metadata", "matching title");
+  eq(noticeTitle("matching"), "Matching Metadata", "matching title");
   eq(
     noticeTitle("applying_posters"),
     "Applying Folder Posters",

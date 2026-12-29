@@ -253,7 +253,9 @@ export function MediaCard({
     media.tmdbId == null
       ? media.mediaType === "tv"
         ? `${media.watchedEpisodes ?? 0}/${media.totalEpisodes ?? 0} episodes`
-        : "Local Video"
+        : media.mediaType === "book"
+          ? "Book"
+          : "Local Video"
       : "TBA";
 
   return (

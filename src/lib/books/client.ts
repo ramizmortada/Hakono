@@ -186,6 +186,11 @@ function normalizeDoc(doc: OpenLibraryDoc): BookItem {
   };
 }
 
+/** Convert a raw Open Library search doc into the app's BookItem shape. */
+export function openLibraryDocToBook(doc: OpenLibraryDoc): BookItem {
+  return normalizeDoc(doc);
+}
+
 export function normalizeBookFormat(raw?: string | null): string | null {
   if (!raw) return null;
   const lower = raw.toLowerCase();
@@ -410,6 +415,34 @@ export async function searchBooks(
   const docs = (data.docs || []) as OpenLibraryDoc[];
   const items = docs.filter((d) => d.key && d.title).map(normalizeDoc);
   return { items, totalResults: Number(data.numFound || items.length) };
+}
+
+/**
+ * Search Open Library by title and author using the structured title/author
+ * query fields. Used by the Goodreads importer to resolve canonical work IDs.
+ */
+export async function searchBooksByTitleAuthor(
+  title: string,
+  author: string,
+  limit = 3,
+): Promise<BookItem[]> {
+  const parts: string[] = [];
+  if (title.trim()) parts.push(`title=${encodeURIComponent(title.trim())}`);
+  if (author.trim()) parts.push(`author=${encodeURIComponent(author.trim())}`);
+  if (parts.length === 0) return [];
+
+  const fields =
+    "key,title,author_name,author_key,first_publish_year,cover_i,isbn,subject,number_of_pages_median,ratings_average,ratings_count,first_sentence";
+  const url = `${OPEN_LIBRARY_BASE}/search.json?${parts.join("&")}&limit=${limit}&fields=${fields}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const docs = (data.docs || []) as OpenLibraryDoc[];
+    return docs.filter((d) => d.key && d.title).map(normalizeDoc);
+  } catch {
+    return [];
+  }
 }
 
 export async function getBookDetails(rawWorkId: string): Promise<BookDetails | null> {

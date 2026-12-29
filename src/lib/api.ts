@@ -103,7 +103,7 @@ export const api = {
     invoke<WatchedFolder>("add_folder", { path, mediaHint }),
   removeFolder: (folderId: number) =>
     invoke<void>("remove_folder", { folderId }),
-  scanLibrary: (mediaType?: "movie" | "tv") =>
+  scanLibrary: (mediaType?: "movie" | "tv" | "book") =>
     invoke<ScanResult>("scan_library", { mediaType: mediaType ?? null }),
   cancelScan: () => invoke<void>("cancel_scan"),
   rematchUnmatched: () => invoke<ScanResult>("rematch_unmatched"),
@@ -128,6 +128,10 @@ export const api = {
     invoke<MediaItem>("update_book_reading_progress", { input }),
   switchBookEdition: (input: SwitchBookEditionInput) =>
     invoke<MediaItem>("switch_book_edition", { input }),
+  attachBookFile: (mediaId: number, filePath: string) =>
+    invoke<void>("attach_book_file", { mediaId, filePath }),
+  attachBookFolder: (mediaId: number, folderPath: string) =>
+    invoke<number>("attach_book_folder", { mediaId, folderPath }),
   getFilterOptions: (mediaType?: string) =>
     invoke<FilterOptions>("get_filter_options", {
       mediaType: mediaType ?? null,

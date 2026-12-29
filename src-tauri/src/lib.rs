@@ -458,6 +458,8 @@ pub fn run() {
             commands::books::track_book,
             commands::books::update_book_reading_progress,
             commands::books::switch_book_edition,
+            commands::books::attach_book_file,
+            commands::books::attach_book_folder,
             commands::library::get_filter_options,
             commands::library::set_watch_status,
             commands::library::set_media_status,

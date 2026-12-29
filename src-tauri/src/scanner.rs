@@ -2,7 +2,11 @@ use crate::db::Database;
 use crate::AppState;
 use notify::{RecursiveMode, Watcher};
 use crate::models::{ScanProgress, ScanResult, TorrentMatch};
-use crate::parser::{detect_subtitles, is_sample_or_trailer, is_video_file, parse_media_path};
+use crate::parser::{
+    book_group_key_from_stem, book_group_keys_compatible, book_main_title_from_stem,
+    detect_subtitles, is_book_file, is_ebook_file, is_generic_book_stem, is_sample_or_trailer,
+    is_video_file, normalize_book_title_tokens, parse_book_path, parse_media_path, ParsedBook,
+};
 use crate::tmdb;
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
@@ -76,10 +80,901 @@ pub fn get_video_duration_secs(_path: &Path) -> Option<i64> {
     None
 }
 
+fn url_encode_query(raw: &str) -> String {
+    let mut out = String::new();
+    for b in raw.as_bytes() {
+        match *b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*b as char)
+            }
+            b' ' => out.push_str("%20"),
+            other => out.push_str(&format!("%{:02X}", other)),
+        }
+    }
+    out
+}
+
+fn sanitize_book_cache_key(raw: &str) -> String {
+    raw.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+const GOODREADS_GENRE_RULES: &[(&str, &[&str])] = &[
+    ("Art", &["art", "painting", "sculpture", "architecture", "photography"]),
+    ("Biography", &["biography", "autobiography"]),
+    ("Business", &["business", "economics", "finance", "entrepreneurship", "management"]),
+    ("Chick Lit", &["chick lit"]),
+    ("Children's", &["children's", "juvenile", "picture books"]),
+    ("Christian", &["christian", "christianity"]),
+    ("Classics", &["classics", "classic literature", "mythology"]),
+    ("Comics", &["comic", "comics"]),
+    ("Contemporary", &["contemporary"]),
+    ("Cookbooks", &["cookbook", "cooking", "recipes"]),
+    ("Crime", &["crime", "true crime"]),
+    ("Fantasy", &["fantasy", "magic", "sword and sorcery"]),
+    ("Gay and Lesbian", &["lgbt", "gay", "lesbian", "queer"]),
+    ("Graphic Novels", &["graphic novel"]),
+    ("Historical Fiction", &["historical fiction", "historical novel"]),
+    ("History", &["history", "civilization", "world war", "ancient", "medieval"]),
+    ("Horror", &["horror", "ghost stories", "haunted", "occult"]),
+    ("Humor and Comedy", &["humor", "comedy", "satire"]),
+    ("Manga", &["manga"]),
+    ("Memoir", &["memoir", "diaries", "letters"]),
+    ("Music", &["music", "musicians"]),
+    ("Mystery", &["mystery", "detective", "whodunit"]),
+    ("Nonfiction", &["non-fiction", "nonfiction", "non fiction", "essays"]),
+    ("Paranormal", &["paranormal", "vampires", "supernatural"]),
+    ("Philosophy", &["philosophy", "ethics", "existentialism", "metaphysics"]),
+    ("Poetry", &["poetry", "poems"]),
+    ("Psychology", &["psychology", "mindfulness", "mental health", "behavioral"]),
+    ("Religion", &["religion", "theology", "islam", "buddhism", "judaism"]),
+    ("Romance", &["romance", "love stories", "romantic"]),
+    ("Science", &["science", "physics", "biology", "astronomy", "mathematics"]),
+    ("Science Fiction", &["science fiction", "sci-fi", "space opera", "cyberpunk", "dystopian", "time travel"]),
+    ("Self Help", &["self-help", "self help", "personal growth", "personal development", "productivity"]),
+    ("Spirituality", &["spirituality", "spiritual"]),
+    ("Sports", &["sports", "athletics"]),
+    ("Suspense", &["suspense"]),
+    ("Thriller", &["thriller", "espionage"]),
+    ("Travel", &["travel", "voyages"]),
+    ("Young Adult", &["young adult", "teen"]),
+    ("Fiction", &["literature", "novels", "short stories"]),
+];
+
+fn map_subjects_to_genres(subjects: &[String]) -> Vec<String> {
+    let ignored = [
+        "accessible book",
+        "protected daisy",
+        "in library",
+        "lending library",
+        "overdrive",
+        "large type books",
+        "open_library_work",
+        "internet archive",
+        "translations into",
+        "reading level",
+        "fast (facet",
+        "facets",
+    ];
+    let mut genres: Vec<String> = Vec::new();
+    for s in subjects {
+        if s.len() < 3 || s.len() > 60 {
+            continue;
+        }
+        let lower = s.to_lowercase();
+        if ignored.iter().any(|noise| lower.contains(noise)) {
+            continue;
+        }
+        for (genre, patterns) in GOODREADS_GENRE_RULES {
+            let matched = patterns.iter().any(|p| lower.contains(p))
+                || (*genre == "Fiction"
+                    && lower.contains("fiction")
+                    && !lower.contains("nonfiction")
+                    && !lower.contains("non-fiction")
+                    && !lower.contains("non fiction"));
+            if matched {
+                if !genres.iter().any(|g| g == genre) {
+                    genres.push((*genre).to_string());
+                }
+                break;
+            }
+        }
+        if genres.len() >= 3 {
+            break;
+        }
+    }
+    if genres.is_empty() {
+        genres.push("Fiction".to_string());
+    }
+    genres.truncate(3);
+    genres
+}
+
+#[derive(Debug, Clone, Default)]
+struct BookEnrichment {
+    work_id: String,
+    title: Option<String>,
+    authors: Vec<String>,
+    year: Option<i32>,
+    cover_url: Option<String>,
+    subjects: Vec<String>,
+    page_count: Option<i64>,
+    publisher: Option<String>,
+    publish_date: Option<String>,
+    overview: Option<String>,
+    isbn: Option<String>,
+}
+
+fn parse_year_from_str(raw: &str) -> Option<i32> {
+    let bytes = raw.as_bytes();
+    for i in 0..bytes.len().saturating_sub(3) {
+        if bytes[i..i + 4].iter().all(|b| b.is_ascii_digit()) {
+            if let Ok(y) = raw[i..i + 4].parse::<i32>() {
+                if (1000..=2100).contains(&y) {
+                    return Some(y);
+                }
+            }
+        }
+    }
+    None
+}
+
+fn description_text(value: &serde_json::Value) -> Option<String> {
+    if let Some(s) = value.as_str() {
+        let trimmed = s.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_string());
+        }
+    } else if let Some(obj) = value.as_object() {
+        if let Some(s) = obj.get("value").and_then(|v| v.as_str()) {
+            let trimmed = s.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn enrichment_from_search_doc(doc: &serde_json::Value) -> Option<BookEnrichment> {
+    let key = doc.get("key")?.as_str()?;
+    let work_id = key.trim_start_matches("/works/").trim().to_string();
+    if work_id.is_empty() {
+        return None;
+    }
+    let authors: Vec<String> = doc
+        .get("author_name")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let year = doc
+        .get("first_publish_year")
+        .and_then(|v| v.as_i64())
+        .map(|y| y as i32);
+    let cover_url = doc
+        .get("cover_i")
+        .and_then(|v| v.as_i64())
+        .filter(|id| *id > 0)
+        .map(|id| format!("https://covers.openlibrary.org/b/id/{}-L.jpg", id));
+    let subjects: Vec<String> = doc
+        .get("subject")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    let page_count = doc
+        .get("number_of_pages_median")
+        .and_then(|v| v.as_i64());
+    let publisher = doc
+        .get("publisher")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let publish_date = doc
+        .get("publish_date")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let overview = doc.get("first_sentence").and_then(description_text);
+    Some(BookEnrichment {
+        work_id,
+        title: doc.get("title").and_then(|v| v.as_str()).map(String::from),
+        authors,
+        year,
+        cover_url,
+        subjects,
+        page_count,
+        publisher,
+        publish_date,
+        overview,
+        isbn: None,
+    })
+}
+
+async fn fetch_open_library_by_isbn(client: &reqwest::Client, isbn: &str) -> Option<BookEnrichment> {
+    let url = format!(
+        "https://openlibrary.org/isbn/{}.json",
+        url_encode_query(isbn)
+    );
+    let resp = client.get(&url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let doc: serde_json::Value = resp.json().await.ok()?;
+    let work_id = doc
+        .get("works")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|w| w.get("key"))
+        .and_then(|k| k.as_str())
+        .map(|k| k.trim_start_matches("/works/").trim().to_string())
+        .filter(|k| !k.is_empty())?;
+
+    let mut enr = BookEnrichment {
+        work_id: work_id.clone(),
+        title: doc.get("title").and_then(|v| v.as_str()).map(String::from),
+        authors: Vec::new(),
+        year: None,
+        cover_url: doc
+            .get("covers")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.iter().find_map(|c| c.as_i64()))
+            .filter(|id| *id > 0)
+            .map(|id| format!("https://covers.openlibrary.org/b/id/{}-L.jpg", id)),
+        subjects: Vec::new(),
+        page_count: doc.get("number_of_pages").and_then(|v| v.as_i64()),
+        publisher: doc
+            .get("publishers")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|v| v.as_str())
+            .map(String::from),
+        publish_date: doc.get("publish_date").and_then(|v| v.as_str()).map(String::from),
+        overview: None,
+        isbn: Some(isbn.to_string()),
+    };
+
+    // Work document: canonical title, subjects/genres, first publish year, description, authors.
+    if let Ok(wresp) = client
+        .get(format!("https://openlibrary.org/works/{}.json", work_id))
+        .send()
+        .await
+    {
+        if wresp.status().is_success() {
+            if let Ok(work) = wresp.json::<serde_json::Value>().await {
+                if let Some(subjects) = work.get("subjects").and_then(|v| v.as_array()) {
+                    enr.subjects = subjects
+                        .iter()
+                        .filter_map(|v| v.as_str().map(String::from))
+                        .collect();
+                }
+                if enr.year.is_none() {
+                    enr.year = work
+                        .get("first_publish_date")
+                        .and_then(|v| v.as_str())
+                        .and_then(parse_year_from_str);
+                }
+                if enr.title.is_none() {
+                    enr.title = work.get("title").and_then(|v| v.as_str()).map(String::from);
+                }
+                if enr.overview.is_none() {
+                    enr.overview = work.get("description").and_then(description_text);
+                }
+                if enr.authors.is_empty() {
+                    if let Some(authors) = work.get("authors").and_then(|v| v.as_array()) {
+                        for a in authors.iter().take(3) {
+                            let Some(akey) = a
+                                .get("author")
+                                .and_then(|x| x.get("key"))
+                                .and_then(|k| k.as_str())
+                            else {
+                                continue;
+                            };
+                            if let Ok(aresp) = client
+                                .get(format!("https://openlibrary.org{}.json", akey))
+                                .send()
+                                .await
+                            {
+                                if let Ok(adoc) = aresp.json::<serde_json::Value>().await {
+                                    if let Some(name) = adoc.get("name").and_then(|v| v.as_str()) {
+                                        let trimmed = name.trim();
+                                        if !trimmed.is_empty() {
+                                            enr.authors.push(trimmed.to_string());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if enr.year.is_none() {
+        enr.year = enr.publish_date.as_deref().and_then(parse_year_from_str);
+    }
+    Some(enr)
+}
+
+async fn fetch_open_library_docs(
+    client: &reqwest::Client,
+    url: &str,
+) -> Option<Vec<serde_json::Value>> {
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let doc: serde_json::Value = resp.json().await.ok()?;
+    doc.get("docs")
+        .and_then(|v| v.as_array())
+        .map(|docs| docs.to_vec())
+}
+
+/// Accepts a search doc when its title matches the parsed title, or when the
+/// doc title is a prefix of the query (filename had a subtitle/author suffix
+/// such as "Atomic Habits An Easy Proven Way..." or "-robert-greene").
+/// Drops a leading English article ("the", "a", "an") so "The Direct Path"
+/// and OL's "Direct Path" compare as the same title.
+fn trim_leading_article(tokens: &[String]) -> &[String] {
+    match tokens.first().map(|t| t.as_str()) {
+        Some("the") | Some("a") | Some("an") if tokens.len() > 1 => &tokens[1..],
+        _ => tokens,
+    }
+}
+
+/// Strips a leading English article from a raw title string, if present.
+fn trim_leading_article_word(title: &str) -> Option<String> {
+    let title = title.trim();
+    let mut parts = title.splitn(2, char::is_whitespace);
+    let first = parts.next()?;
+    let rest = parts.next()?.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    matches!(first.to_ascii_lowercase().as_str(), "the" | "a" | "an").then(|| rest.to_string())
+}
+
+fn search_doc_matches_title(
+    doc: &serde_json::Value,
+    title: &str,
+    extra: Option<&str>,
+) -> bool {
+    let Some(doc_title) = doc.get("title").and_then(|v| v.as_str()) else {
+        return false;
+    };
+    let doc_all = normalize_book_title_tokens(doc_title);
+    let doc_tokens = trim_leading_article(&doc_all);
+    if doc_tokens.is_empty() {
+        return false;
+    }
+    let query = match extra.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(extra) => format!("{} {}", title, extra),
+        None => title.to_string(),
+    };
+    let query_all = normalize_book_title_tokens(&query);
+    let query_tokens = trim_leading_article(&query_all);
+    if query_tokens.is_empty() {
+        return false;
+    }
+    if doc_tokens == query_tokens {
+        return true;
+    }
+    // OL often shortens a title in search results ("Awake It's Your Turn" ->
+    // "Awake", "The Direct Path: A User Guide" -> "Direct Path"), so accept a
+    // doc whose title tokens are a prefix of the query tokens.
+    if doc_tokens.len() < query_tokens.len()
+        && query_tokens[..doc_tokens.len()] == doc_tokens[..]
+    {
+        return true;
+    }
+    // The query may be an exact title with extra edition words in the doc
+    // (e.g. "Fear and Trembling/Repetition").
+    if query_tokens.len() >= 2
+        && doc_tokens.len() > query_tokens.len()
+        && doc_tokens.len() - query_tokens.len() <= 2
+        && doc_tokens[..query_tokens.len()] == query_tokens[..]
+    {
+        return true;
+    }
+    false
+}
+
+async fn fetch_open_library_by_search(
+    client: &reqwest::Client,
+    title: &str,
+    author: Option<&str>,
+) -> Option<BookEnrichment> {
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let author = author.map(str::trim).filter(|a| !a.is_empty());
+
+    // 1. Title (+ author) query.
+    let mut url = format!(
+        "https://openlibrary.org/search.json?title={}&limit=5",
+        url_encode_query(title)
+    );
+    if let Some(author) = author {
+        url.push_str(&format!("&author={}", url_encode_query(author)));
+    }
+    if let Some(docs) = fetch_open_library_docs(client, &url).await {
+        if author.is_some() {
+            if let Some(first) = docs.first() {
+                if let Some(enr) = enrichment_from_search_doc(first) {
+                    return Some(enr);
+                }
+            }
+        } else if let Some(doc) = docs
+            .iter()
+            .find(|doc| search_doc_matches_title(doc, title, None))
+        {
+            if let Some(enr) = enrichment_from_search_doc(doc) {
+                return Some(enr);
+            }
+        }
+    }
+
+    // 2. Title-only query (author may be a pen name or missing from OL).
+    if author.is_some() {
+        let url = format!(
+            "https://openlibrary.org/search.json?title={}&limit=5",
+            url_encode_query(title)
+        );
+        if let Some(docs) = fetch_open_library_docs(client, &url).await {
+            if let Some(doc) = docs
+                .iter()
+                .find(|doc| search_doc_matches_title(doc, title, None))
+            {
+                if let Some(enr) = enrichment_from_search_doc(doc) {
+                    return Some(enr);
+                }
+            }
+        }
+    }
+
+    // 3. Full-text query with containment check: handles truncated subtitles,
+    // underscore variants and hyphenated author slugs.
+    let base_query = match author {
+        Some(author) => format!("{} {}", title, author),
+        None => title.to_string(),
+    };
+    let mut queries = vec![base_query.clone()];
+    // OL's q search ANDs terms, so trailing filename junk ("-Yonagu Books")
+    // can produce zero hits; retry with up to 3 trailing tokens removed.
+    let tokens: Vec<&str> = base_query.split_whitespace().collect();
+    let max_drop = 3.min(tokens.len().saturating_sub(2));
+    for drop in 1..=max_drop {
+        queries.push(tokens[..tokens.len() - drop].join(" "));
+    }
+    // A leading article ("The Direct Path") can produce zero full-text hits
+    // even though OL indexes the title without it ("Direct Path").
+    if let Some(stripped_title) = trim_leading_article_word(title) {
+        let stripped_query = match author {
+            Some(author) => format!("{} {}", stripped_title, author),
+            None => stripped_title.to_string(),
+        };
+        if !queries.contains(&stripped_query) {
+            queries.push(stripped_query.clone());
+        }
+        let stripped_tokens: Vec<&str> = stripped_query.split_whitespace().collect();
+        let stripped_max_drop = 3.min(stripped_tokens.len().saturating_sub(2));
+        for drop in 1..=stripped_max_drop {
+            let q = stripped_tokens[..stripped_tokens.len() - drop].join(" ");
+            if !queries.contains(&q) {
+                queries.push(q);
+            }
+        }
+    }
+    for query in queries {
+        let url = format!(
+            "https://openlibrary.org/search.json?q={}&limit=5",
+            url_encode_query(&query)
+        );
+        let Some(docs) = fetch_open_library_docs(client, &url).await else {
+            continue;
+        };
+        if let Some(doc) = docs
+            .iter()
+            .find(|doc| search_doc_matches_title(doc, title, author))
+        {
+            if let Some(enr) = enrichment_from_search_doc(doc) {
+                return Some(enr);
+            }
+        }
+    }
+    None
+}
+
+/// Enriches a scanned book media item from Open Library (ISBN lookup, then title+author search).
+async fn enrich_book_item(
+    db: &Database,
+    cache_dir: &Path,
+    item_id: i64,
+    title: &str,
+    author: Option<&str>,
+    isbn: Option<&str>,
+    year: Option<i32>,
+) -> bool {
+    if db.is_manual_metadata(item_id) {
+        return false;
+    }
+    let client = crate::shared_http_client();
+    let mut enrichment: Option<BookEnrichment> = None;
+    if let Some(isbn) = isbn.map(str::trim).filter(|s| !s.is_empty()) {
+        enrichment = fetch_open_library_by_isbn(client, isbn).await;
+    }
+    if enrichment.is_none() {
+        enrichment = fetch_open_library_by_search(client, title, author).await;
+    }
+    let Some(enr) = enrichment else {
+        return false;
+    };
+
+    let genres = map_subjects_to_genres(&enr.subjects);
+    let cover_local = match enr.cover_url.as_deref() {
+        Some(url) => {
+            let dest = cache_dir
+                .join("posters")
+                .join(format!("book_{}.jpg", sanitize_book_cache_key(&enr.work_id)));
+            crate::metadata::provider::download_and_cache_image(client, url, &dest).await
+        }
+        None => None,
+    };
+
+    let genres_json = serde_json::to_string(&genres).unwrap_or_else(|_| "[]".to_string());
+    let publishers: Vec<String> = enr.publisher.iter().cloned().collect();
+    let publishers_json = serde_json::to_string(&publishers).unwrap_or_else(|_| "[]".to_string());
+    let authors_joined = enr.authors.join(", ");
+    let final_title = enr
+        .title
+        .clone()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    let final_year = enr.year.or(year);
+    let final_isbn = enr
+        .isbn
+        .clone()
+        .or_else(|| isbn.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
+    let now = Utc::now().to_rfc3339();
+
+    let updated = {
+        let Ok(conn) = db.conn.lock() else {
+            return false;
+        };
+        conn.execute(
+            "UPDATE media_items SET
+                work_id = ?1,
+                external_id = CASE WHEN COALESCE(external_id, '') = '' THEN ?1 ELSE external_id END,
+                title = COALESCE(?2, title),
+                director = CASE WHEN COALESCE(director, '') = '' AND ?3 != '' THEN ?3 ELSE director END,
+                year = COALESCE(?4, year),
+                overview = CASE WHEN COALESCE(overview, '') = '' THEN ?5 ELSE overview END,
+                genres_json = ?6,
+                poster_local_path = COALESCE(?7, poster_local_path),
+                page_count = COALESCE(page_count, ?8),
+                publishers_json = CASE WHEN ?9 != '[]' THEN ?9 ELSE publishers_json END,
+                publish_date = COALESCE(publish_date, ?10),
+                isbn = COALESCE(isbn, ?11),
+                updated_at = ?12
+             WHERE id = ?13",
+            params![
+                enr.work_id,
+                final_title,
+                authors_joined,
+                final_year,
+                enr.overview,
+                genres_json,
+                cover_local,
+                enr.page_count.map(|p| p as i32),
+                publishers_json,
+                enr.publish_date,
+                final_isbn,
+                now,
+                item_id,
+            ],
+        )
+        .map(|n| n > 0)
+        .unwrap_or(false)
+    };
+    updated
+}
+
+struct ScannedBookEntry {
+    path_str: String,
+    file_name: String,
+    size: i64,
+    parsed: ParsedBook,
+}
+
+struct BookEnrichTarget {
+    item_id: i64,
+    title: String,
+    author: Option<String>,
+    isbn: Option<String>,
+    year: Option<i32>,
+}
+
+fn process_scanned_book_entries(
+    db: &Database,
+    folder_id: i64,
+    entries: Vec<ScannedBookEntry>,
+) -> Result<(usize, Vec<BookEnrichTarget>), String> {
+    use std::collections::BTreeMap;
+    let mut raw_groups: BTreeMap<String, Vec<ScannedBookEntry>> = BTreeMap::new();
+    for e in entries {
+        let key = if let Some(gk) = e.parsed.group_key.clone() {
+            format!("folder:{}", gk)
+        } else {
+            let stem = Path::new(&e.file_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&e.file_name);
+            format!("title:{}", book_group_key_from_stem(stem))
+        };
+        raw_groups.entry(key).or_default().push(e);
+    }
+
+    // Fold title groups whose keys differ only by a leaked author suffix
+    // (e.g. "art of seduction" vs "art of seduction robert greene").
+    let mut groups: Vec<(String, Vec<ScannedBookEntry>)> = Vec::new();
+    for (key, group) in raw_groups {
+        let mut pending = Some(group);
+        if let Some(title_key) = key.strip_prefix("title:") {
+            for (existing_key, existing_group) in groups.iter_mut() {
+                if let Some(existing_title_key) = existing_key.strip_prefix("title:") {
+                    if book_group_keys_compatible(title_key, existing_title_key) {
+                        if let Some(g) = pending.take() {
+                            existing_group.extend(g);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(g) = pending {
+            groups.push((key, g));
+        }
+    }
+
+    let mut new_files = 0usize;
+    let mut to_enrich = Vec::new();
+    for (group_key, mut group) in groups {
+        group.sort_by(|a, b| {
+            let pa = a.parsed.part.unwrap_or(i32::MAX);
+            let pb = b.parsed.part.unwrap_or(i32::MAX);
+            let ta = normalize_book_title_tokens(&a.parsed.title).len();
+            let tb = normalize_book_title_tokens(&b.parsed.title).len();
+            pa.cmp(&pb)
+                .then_with(|| ta.cmp(&tb))
+                .then_with(|| a.file_name.to_lowercase().cmp(&b.file_name.to_lowercase()))
+        });
+        let rep = &group[0];
+        let title = rep.parsed.title.clone();
+        let author = group.iter().find_map(|e| e.parsed.author.clone());
+        let year = group.iter().find_map(|e| e.parsed.year);
+        let isbn = group.iter().find_map(|e| e.parsed.isbn.clone());
+
+        let title_key = group_key
+            .strip_prefix("title:")
+            .map(|s| s.to_string())
+            .unwrap_or_else(|| normalize_book_title_tokens(&title).join(" "));
+
+        let conn = db.conn.lock().map_err(|e| e.to_string())?;
+        let now = Utc::now().to_rfc3339();
+        let mut matching: Vec<(i64, bool)> = Vec::new();
+        if let Some(ref isbn_code) = isbn {
+            let by_isbn: Option<(i64, bool)> = conn
+                .query_row(
+                    "SELECT id, (work_id IS NOT NULL AND work_id != '') FROM media_items WHERE media_type = 'book' AND isbn = ?1 LIMIT 1",
+                    params![isbn_code],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(found) = by_isbn {
+                matching.push(found);
+            }
+        }
+        if matching.is_empty() {
+            let candidates: Vec<(i64, String, bool)> = {
+                let mut stmt = conn
+                    .prepare(
+                        "SELECT id, title, (work_id IS NOT NULL AND work_id != '') FROM media_items WHERE media_type = 'book'",
+                    )
+                    .map_err(|e| e.to_string())?;
+                let rows = stmt
+                    .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .map_err(|e| e.to_string())?;
+                rows.filter_map(|r| r.ok()).collect()
+            };
+            let mut file_stmt = conn
+                .prepare("SELECT file_name FROM media_files WHERE media_item_id = ?1")
+                .map_err(|e| e.to_string())?;
+            for (id, row_title, has_work) in candidates {
+                let row_key = normalize_book_title_tokens(&row_title).join(" ");
+                let mut is_match = !title_key.is_empty()
+                    && (row_key == title_key
+                        || book_group_keys_compatible(&row_key, &title_key));
+                if !is_match && !title_key.is_empty() {
+                    let file_names: Vec<String> = file_stmt
+                        .query_map(params![id], |r| r.get::<_, String>(0))
+                        .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                        .unwrap_or_default();
+                    for file_name in file_names {
+                        let stem = Path::new(&file_name)
+                            .file_stem()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or(&file_name);
+                        let file_key = book_group_key_from_stem(stem);
+                        if !file_key.is_empty()
+                            && (file_key == title_key
+                                || book_group_keys_compatible(&file_key, &title_key))
+                        {
+                            is_match = true;
+                            break;
+                        }
+                    }
+                }
+                if is_match {
+                    matching.push((id, has_work));
+                }
+            }
+        }
+
+        let (item_id, matched) = if !matching.is_empty() {
+            // Prefer an already-matched row as the surviving title, then merge
+            // every other duplicate book row and its files into it.
+            matching.sort_by_key(|(id, has_work)| (!*has_work, *id));
+            let (target_id, _) = matching[0];
+            let mut has_work = matching.iter().any(|(_, w)| *w);
+            for (other_id, _) in matching.iter().skip(1) {
+                if *other_id != target_id {
+                    crate::db::media::merge_media_item_conn(&conn, *other_id, target_id, &now)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+            if let Some(ref a) = author {
+                let _ = conn.execute(
+                    "UPDATE media_items SET director = CASE WHEN COALESCE(director, '') = '' THEN ?1 ELSE director END, year = COALESCE(year, ?2) WHERE id = ?3",
+                    params![a, year, target_id],
+                );
+            }
+            has_work = has_work
+                || conn
+                    .query_row(
+                        "SELECT (work_id IS NOT NULL AND work_id != '') FROM media_items WHERE id = ?1",
+                        params![target_id],
+                        |r| r.get::<_, bool>(0),
+                    )
+                    .unwrap_or(false);
+            (target_id, has_work)
+        } else {
+            conn.execute(
+                "INSERT INTO media_items (media_type, title, year, director, added_at) VALUES ('book', ?1, ?2, ?3, ?4)",
+                params![title, year, author, now],
+            )
+            .map_err(|e| e.to_string())?;
+            (conn.last_insert_rowid(), false)
+        };
+
+        for (idx, e) in group.iter().enumerate() {
+            let episode = if e.parsed.is_audio {
+                Some((idx + 1) as i32)
+            } else {
+                None
+            };
+            let existing_file: Option<(i64, i64)> = conn
+                .query_row(
+                    "SELECT id, file_size FROM media_files WHERE file_path = ?1",
+                    params![e.path_str],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()
+                .map_err(|err| err.to_string())?;
+            let duration_secs = if e.parsed.is_audio {
+                get_video_duration_secs(Path::new(&e.path_str))
+            } else {
+                None
+            };
+            if let Some((fid, prev_size)) = existing_file {
+                conn.execute(
+                    "UPDATE media_files SET media_item_id = ?1 WHERE id = ?2 AND media_item_id != ?1",
+                    params![item_id, fid],
+                )
+                .map_err(|err| err.to_string())?;
+                if prev_size != e.size || e.parsed.is_audio {
+                    conn.execute(
+                        "UPDATE media_files SET file_size = ?1, resolution = COALESCE(?2, resolution), duration_secs = COALESCE(duration_secs, ?3), episode = COALESCE(?4, episode) WHERE id = ?5",
+                        params![e.size, e.parsed.file_format, duration_secs, episode, fid],
+                    )
+                    .map_err(|err| err.to_string())?;
+                }
+            } else {
+                let now = Utc::now().to_rfc3339();
+                conn.execute(
+                    "INSERT INTO media_files (media_item_id, folder_id, file_path, file_name, file_size, episode, resolution, duration_secs, has_subtitles, added_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9)
+                     ON CONFLICT(file_path) DO UPDATE SET
+                        media_item_id = excluded.media_item_id,
+                        folder_id = COALESCE(excluded.folder_id, media_files.folder_id),
+                        file_size = excluded.file_size,
+                        episode = COALESCE(excluded.episode, media_files.episode),
+                        resolution = COALESCE(excluded.resolution, media_files.resolution),
+                        duration_secs = COALESCE(media_files.duration_secs, excluded.duration_secs)",
+                    params![
+                        item_id,
+                        folder_id,
+                        e.path_str,
+                        e.file_name,
+                        e.size,
+                        episode,
+                        e.parsed.file_format,
+                        duration_secs,
+                        now
+                    ],
+                )
+                .map_err(|err| err.to_string())?;
+                new_files += 1;
+            }
+        }
+
+        if !matched {
+            let rep_stem = Path::new(&rep.file_name)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&rep.file_name);
+            let standalone = group_key.starts_with("title:");
+            let search_title = if standalone {
+                if is_generic_book_stem(rep_stem) {
+                    None
+                } else {
+                    Some(book_main_title_from_stem(rep_stem))
+                }
+            } else {
+                Some(title.clone())
+            };
+            if let Some(search_title) = search_title {
+                to_enrich.push(BookEnrichTarget {
+                    item_id,
+                    title: search_title,
+                    author,
+                    isbn,
+                    year,
+                });
+            }
+        }
+    }
+    Ok((new_files, to_enrich))
+}
+
+
 fn is_ignored_dir(name: &str) -> bool {
+    // Folders starting with "_" or "." are non-library staging/notes areas
+    // (e.g. a "_Non-Books" folder next to the books).
+    if name.starts_with('_') || name.starts_with('.') {
+        return true;
+    }
     matches!(
         name.to_lowercase().as_str(),
-        "$recycle.bin" | "system volume information" | ".git" | "node_modules" | "__macosx"
+        "$recycle.bin" | "system volume information" | "node_modules" | "__macosx"
     )
 }
 
@@ -163,10 +1058,13 @@ pub async fn scan_all_folders(
         .into_iter()
         .filter(|f| match media_filter {
             Some(mf) if mf == "movie" || mf == "tv" => f.media_hint == mf || f.media_hint == "auto",
+            Some("book") => f.media_hint == "book" || f.media_hint == "auto",
             _ => true,
         })
         .collect();
     let settings = db.get_settings()?;
+    let book_scan_only = matches!(media_filter, Some("book"));
+    let video_scan_only = matches!(media_filter, Some("movie") | Some("tv"));
 
     emit_progress(app, "scanning", "Scanning watched folders...".to_string(), 0, 0);
 
@@ -174,14 +1072,21 @@ pub async fn scan_all_folders(
     let db_clone = Arc::clone(db);
     let cancel_clone = Arc::clone(cancel_requested);
 
-    let (files_found, new_files, removed_files, items_to_enrich, cancelled) =
-        tokio::task::spawn_blocking(move || -> Result<_, String> {
+    let (
+        files_found,
+        new_files,
+        removed_files,
+        items_to_enrich,
+        book_items_to_enrich,
+        cancelled,
+    ) = tokio::task::spawn_blocking(move || -> Result<_, String> {
             let mut files_found = 0usize;
             let mut entries_checked = 0usize;
             let mut new_files = 0usize;
             let mut scanned_folder_ids = Vec::<i64>::new();
             let mut seen_paths = HashSet::<String>::new();
             let mut items_to_enrich = Vec::<(i64, String, Option<i32>, String)>::new();
+            let mut book_items_to_enrich = Vec::<BookEnrichTarget>::new();
 
             for folder in &folders {
                 let root = Path::new(&folder.path);
@@ -189,6 +1094,12 @@ pub async fn scan_all_folders(
                     continue;
                 }
                 scanned_folder_ids.push(folder.id);
+                let is_book_hint = folder.media_hint == "book";
+                let is_auto_book_hint = folder.media_hint == "auto" && !video_scan_only;
+                let scan_videos = folder.media_hint == "movie"
+                    || folder.media_hint == "tv"
+                    || (folder.media_hint == "auto" && !book_scan_only);
+                let mut book_entries = Vec::<ScannedBookEntry>::new();
 
                 let walker = WalkDir::new(root).into_iter().filter_entry(|e| {
                     if e.file_type().is_dir() {
@@ -201,7 +1112,7 @@ pub async fn scan_all_folders(
 
                 for entry in walker.flatten() {
                     if cancel_clone.load(Ordering::SeqCst) {
-                        return Ok((files_found, new_files, 0, items_to_enrich, true));
+                        return Ok((files_found, new_files, 0, items_to_enrich, book_items_to_enrich, true));
                     }
 
                     entries_checked += 1;
@@ -210,7 +1121,7 @@ pub async fn scan_all_folders(
                             &app_clone,
                             "scanning",
                             format!(
-                                "Scanning... ({} items checked, {} videos found)",
+                                "Scanning... ({} items checked, {} files found)",
                                 entries_checked, files_found
                             ),
                             files_found,
@@ -219,11 +1130,22 @@ pub async fn scan_all_folders(
                     }
 
                     let path = entry.path();
-                    if !path.is_file() || !is_video_file(path) {
+                    if !path.is_file() {
+                        continue;
+                    }
+                    let is_book_candidate = if is_book_hint {
+                        is_book_file(path)
+                    } else if is_auto_book_hint {
+                        is_ebook_file(path)
+                    } else {
+                        false
+                    };
+                    let is_video_candidate = scan_videos && is_video_file(path);
+                    if !is_book_candidate && !is_video_candidate {
                         continue;
                     }
                     let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-                    if is_sample_or_trailer(path, size) {
+                    if is_video_candidate && is_sample_or_trailer(path, size) {
                         continue;
                     }
 
@@ -241,6 +1163,31 @@ pub async fn scan_all_folders(
                     }
                     seen_paths.insert(path_str.clone());
                     files_found += 1;
+
+                    if is_book_candidate {
+                        let parsed_book = parse_book_path(path, root);
+                        if files_found == 1 || files_found % 25 == 0 {
+                            emit_progress(
+                                &app_clone,
+                                "scanning",
+                                format!("Found {} book files...", files_found),
+                                files_found,
+                                0,
+                            );
+                        }
+                        let file_name = path
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("book")
+                            .to_string();
+                        book_entries.push(ScannedBookEntry {
+                            path_str,
+                            file_name,
+                            size: size as i64,
+                            parsed: parsed_book,
+                        });
+                        continue;
+                    }
 
                     let parsed = parse_media_path(path, root, &folder.media_hint);
                     let file_name = path
@@ -281,6 +1228,13 @@ pub async fn scan_all_folders(
                         items_to_enrich.push((item_id, parsed.title, parsed.year, parsed.media_type));
                     }
                 }
+
+                if !book_entries.is_empty() {
+                    let (new_book_files, enrich_targets) =
+                        process_scanned_book_entries(&db_clone, folder.id, book_entries)?;
+                    new_files += new_book_files;
+                    book_items_to_enrich.extend(enrich_targets);
+                }
             }
 
             let removed_files = prune_missing_files(
@@ -289,7 +1243,7 @@ pub async fn scan_all_folders(
                 &seen_paths,
                 &incomplete_qbt_paths,
             )?;
-            Ok((files_found, new_files, removed_files, items_to_enrich, false))
+            Ok((files_found, new_files, removed_files, items_to_enrich, book_items_to_enrich, false))
         })
         .await
         .map_err(|e| format!("Scan task failed: {}", e))??;
@@ -308,9 +1262,9 @@ pub async fn scan_all_folders(
     emit_progress(
         app,
         "matching",
-        format!("Found {} video files. Preparing TMDB match...", files_found),
+        format!("Found {} files", files_found),
         0,
-        items_to_enrich.len(),
+        items_to_enrich.len() + book_items_to_enrich.len(),
     );
 
     // Deduplicate items_to_enrich by item_id (already-matched items are skipped)
@@ -322,10 +1276,11 @@ pub async fn scan_all_folders(
         }
     }
 
-    let total_to_match = unique_items.len();
+    let video_total = unique_items.len();
+    let total_to_match = video_total + book_items_to_enrich.len();
     let mut tmdb_matched = 0usize;
 
-    if total_to_match > 0 {
+    if video_total > 0 {
         for (idx, (item_id, title, year, media_type)) in unique_items.into_iter().enumerate() {
             if cancel_requested.load(Ordering::SeqCst) {
                 emit_progress(
@@ -348,7 +1303,7 @@ pub async fn scan_all_folders(
             emit_progress(
                 app,
                 "matching",
-                format!("Matching metadata ({}/{}): {}", idx + 1, total_to_match, title),
+                format!("{}/{}: {}", idx + 1, total_to_match, title),
                 idx + 1,
                 total_to_match,
             );
@@ -371,6 +1326,59 @@ pub async fn scan_all_folders(
         }
     }
 
+    // Book metadata enrichment via Open Library (ISBN first, then title + author search)
+    if !book_items_to_enrich.is_empty() {
+        let mut seen_book_ids = HashSet::new();
+        let book_targets: Vec<BookEnrichTarget> = book_items_to_enrich
+            .into_iter()
+            .filter(|t| seen_book_ids.insert(t.item_id))
+            .collect();
+        let book_total = book_targets.len();
+        for (idx, target) in book_targets.into_iter().enumerate() {
+            if cancel_requested.load(Ordering::SeqCst) {
+                emit_progress(
+                    app,
+                    "done",
+                    format!("Cancelled ({} matched so far)", tmdb_matched),
+                    video_total + idx,
+                    video_total + book_total,
+                );
+                return Ok(ScanResult {
+                    files_found,
+                    new_files,
+                    removed_files,
+                    tmdb_matched,
+                });
+            }
+            emit_progress(
+                app,
+                "matching",
+                format!(
+                    "{}/{}: {}",
+                    video_total + idx + 1,
+                    total_to_match,
+                    target.title
+                ),
+                video_total + idx + 1,
+                video_total + book_total,
+            );
+            if enrich_book_item(
+                db,
+                cache_dir,
+                target.item_id,
+                &target.title,
+                target.author.as_deref(),
+                target.isbn.as_deref(),
+                target.year,
+            )
+            .await
+            {
+                tmdb_matched += 1;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+        }
+    }
+
     let result = ScanResult {
         files_found,
         new_files,
@@ -382,7 +1390,7 @@ pub async fn scan_all_folders(
         app,
         "done",
         format!(
-            "Done: {} files ({} new, {} matched on TMDB)",
+            "Done: {} files ({} new, {} matched)",
             files_found, new_files, tmdb_matched
         ),
         total_to_match,
@@ -390,6 +1398,43 @@ pub async fn scan_all_folders(
     );
 
     Ok(result)
+}
+
+async fn rematch_book_target(
+    db: &Database,
+    cache_dir: &Path,
+    item_id: i64,
+    file_path: &str,
+    root_path: &str,
+    clear_work_id: bool,
+) -> (String, bool) {
+    let parsed_book = parse_book_path(Path::new(file_path), Path::new(root_path));
+    let title_for_progress = parsed_book.title.clone();
+    let author_str = parsed_book.author.clone().unwrap_or_default();
+    if let Ok(conn) = db.conn.lock() {
+        if clear_work_id {
+            let _ = conn.execute(
+                "UPDATE media_items SET work_id = NULL, external_id = NULL, title = ?1, year = COALESCE(?2, year), director = CASE WHEN ?3 != '' THEN ?3 ELSE director END WHERE id = ?4",
+                params![parsed_book.title, parsed_book.year, author_str, item_id],
+            );
+        } else {
+            let _ = conn.execute(
+                "UPDATE media_items SET title = ?1, year = COALESCE(?2, year), director = CASE WHEN COALESCE(director, '') = '' AND ?3 != '' THEN ?3 ELSE director END WHERE id = ?4",
+                params![parsed_book.title, parsed_book.year, author_str, item_id],
+            );
+        }
+    }
+    let matched = enrich_book_item(
+        db,
+        cache_dir,
+        item_id,
+        &parsed_book.title,
+        parsed_book.author.as_deref(),
+        parsed_book.isbn.as_deref(),
+        parsed_book.year,
+    )
+    .await;
+    (title_for_progress, matched)
 }
 
 pub async fn rematch_unmatched(
@@ -400,15 +1445,16 @@ pub async fn rematch_unmatched(
 ) -> Result<ScanResult, String> {
     let settings = db.get_settings()?;
 
-    let targets: Vec<(i64, String, String, String)> = {
+    let targets: Vec<(i64, String, String, String, String)> = {
         let conn = db.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT m.id, mf.file_path, COALESCE(wf.path, ''), COALESCE(wf.media_hint, m.media_type)
+                "SELECT m.id, mf.file_path, COALESCE(wf.path, ''), COALESCE(wf.media_hint, m.media_type), m.media_type
                  FROM media_items m
                  JOIN media_files mf ON mf.media_item_id = m.id
                  LEFT JOIN watched_folders wf ON wf.id = mf.folder_id
-                 WHERE m.tmdb_id IS NULL
+                 WHERE ((m.media_type = 'book' AND (m.work_id IS NULL OR m.work_id = ''))
+                        OR (m.media_type != 'book' AND m.tmdb_id IS NULL))
                    AND COALESCE(m.auto_match_disabled, 0) = 0
                    AND COALESCE(m.metadata_source, 'auto') != 'manual'
                  GROUP BY m.id",
@@ -421,6 +1467,7 @@ pub async fn rematch_unmatched(
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
                     r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
                 ))
             })
             .map_err(|e| e.to_string())?;
@@ -434,7 +1481,7 @@ pub async fn rematch_unmatched(
     let total = targets.len();
     let mut tmdb_matched = 0usize;
 
-    for (idx, (item_id, file_path, root_path, hint)) in targets.into_iter().enumerate() {
+    for (idx, (item_id, file_path, root_path, hint, media_type)) in targets.into_iter().enumerate() {
         if cancel_requested.load(Ordering::SeqCst) {
             emit_progress(
                 app,
@@ -449,6 +1496,31 @@ pub async fn rematch_unmatched(
                 removed_files: 0,
                 tmdb_matched,
             });
+        }
+
+        if media_type == "book" {
+            let parsed_book = parse_book_path(Path::new(&file_path), Path::new(&root_path));
+            emit_progress(
+                app,
+                "matching",
+                format!("Re-matching book ({}/{}): {}", idx + 1, total, parsed_book.title),
+                idx + 1,
+                total,
+            );
+            let (_title, matched) = rematch_book_target(
+                db,
+                cache_dir,
+                item_id,
+                &file_path,
+                &root_path,
+                false,
+            )
+            .await;
+            if matched {
+                tmdb_matched += 1;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            continue;
         }
 
         let parsed = parse_media_path(Path::new(&file_path), Path::new(&root_path), &hint);
@@ -511,13 +1583,13 @@ pub async fn rematch_items(
 ) -> Result<ScanResult, String> {
     let settings = db.get_settings()?;
 
-    let targets: Vec<(i64, String, String, String)> = {
+    let targets: Vec<(i64, String, String, String, String)> = {
         let conn = db.conn.lock().map_err(|e| e.to_string())?;
         let mut out = Vec::new();
         for &mid in media_ids {
-            let row: Option<(i64, String, String, String)> = conn
+            let row: Option<(i64, String, String, String, String)> = conn
                 .query_row(
-                    "SELECT m.id, mf.file_path, COALESCE(wf.path, ''), COALESCE(wf.media_hint, m.media_type)
+                    "SELECT m.id, mf.file_path, COALESCE(wf.path, ''), COALESCE(wf.media_hint, m.media_type), m.media_type
                      FROM media_items m
                      JOIN media_files mf ON mf.media_item_id = m.id
                      LEFT JOIN watched_folders wf ON wf.id = mf.folder_id
@@ -525,7 +1597,7 @@ pub async fn rematch_items(
                        AND COALESCE(m.metadata_source, 'auto') != 'manual'
                      LIMIT 1",
                     params![mid],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
                 )
                 .optional()
                 .map_err(|e| e.to_string())?;
@@ -539,7 +1611,7 @@ pub async fn rematch_items(
     let total = targets.len();
     let mut tmdb_matched = 0usize;
 
-    for (idx, (item_id, file_path, root_path, hint)) in targets.into_iter().enumerate() {
+    for (idx, (item_id, file_path, root_path, hint, media_type)) in targets.into_iter().enumerate() {
         if cancel_requested.load(Ordering::SeqCst) {
             emit_progress(
                 app,
@@ -554,6 +1626,31 @@ pub async fn rematch_items(
                 removed_files: 0,
                 tmdb_matched,
             });
+        }
+
+        if media_type == "book" {
+            let parsed_book = parse_book_path(Path::new(&file_path), Path::new(&root_path));
+            emit_progress(
+                app,
+                "matching",
+                format!("Re-matching book ({}/{}): {}", idx + 1, total, parsed_book.title),
+                idx + 1,
+                total,
+            );
+            let (_title, matched) = rematch_book_target(
+                db,
+                cache_dir,
+                item_id,
+                &file_path,
+                &root_path,
+                true,
+            )
+            .await;
+            if matched {
+                tmdb_matched += 1;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            continue;
         }
 
         let parsed = parse_media_path(Path::new(&file_path), Path::new(&root_path), &hint);
@@ -1268,9 +2365,9 @@ pub(crate) fn refresh_watchers(app: &tauri::AppHandle, state: &AppState) -> Resu
                         return false;
                     }
                     if is_create {
-                        is_video_file(p)
+                        is_video_file(p) || is_book_file(p)
                     } else {
-                        is_video_file(p) || p.is_dir() || p.extension().is_none()
+                        is_video_file(p) || is_book_file(p) || p.is_dir() || p.extension().is_none()
                     }
                 });
                 if relevant {

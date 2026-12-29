@@ -282,7 +282,7 @@ export function App() {
   }
 
   const [cmdOpen, setCmdOpen] = useState(false);
-  const [scanTarget, setScanTarget] = useState<"movie" | "tv" | "all" | null>(null);
+  const [scanTarget, setScanTarget] = useState<"movie" | "tv" | "book" | "all" | null>(null);
   const scanning = scanTarget !== null;
   const silentScanRef = useRef(false);
   const {
@@ -895,7 +895,7 @@ export function App() {
   }
 
   async function handleScan(
-    mediaType?: "movie" | "tv",
+    mediaType?: "movie" | "tv" | "book",
     options?: { silent?: boolean }
   ): Promise<ScanResult | null> {
     if (scanning) return null;
@@ -910,7 +910,9 @@ export function App() {
             ? "Scanning movie folders..."
             : mediaType === "tv"
               ? "Scanning show folders..."
-              : "Starting library scan...",
+              : mediaType === "book"
+                ? "Scanning book folders..."
+                : "Starting library scan...",
         current: 0,
         total: 0,
       });

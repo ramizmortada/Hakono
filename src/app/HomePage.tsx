@@ -26,7 +26,7 @@ interface HomePageProps {
   setTab: Dispatch<SetStateAction<NavTab>>;
   scanning: boolean;
   handleScan: (
-    mediaType?: "movie" | "tv",
+    mediaType?: "movie" | "tv" | "book",
     options?: { silent?: boolean },
   ) => Promise<ScanResult | null>;
   settings: AppSettings | undefined;

@@ -43,7 +43,7 @@ export interface AppEventListenersParams {
   folders: WatchedFolder[];
   qbtTorrents: TorrentItem[];
   handleScan: (
-    mediaType?: "movie" | "tv",
+    mediaType?: "movie" | "tv" | "book",
     options?: { silent?: boolean },
   ) => Promise<ScanResult | null>;
   silentScanRef: RefObject<boolean>;

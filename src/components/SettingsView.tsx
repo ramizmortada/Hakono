@@ -8,6 +8,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { githubReleaseTagUrl } from "../lib/github";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import {
+  BookOpen,
   Bug,
   Check,
   Copy,
@@ -53,8 +54,8 @@ import { HiddenFilesSection } from "@/components/settings/HiddenFilesSection";
 import type { ProfileInfo, ScanResult } from "@/types";
 
 interface SettingsViewProps {
-  scanTarget: "movie" | "tv" | "all" | null;
-  onStartScan: (mediaType?: "movie" | "tv") => Promise<ScanResult | null>;
+  scanTarget: "movie" | "tv" | "book" | "all" | null;
+  onStartScan: (mediaType?: "movie" | "tv" | "book") => Promise<ScanResult | null>;
   onRematchUnmatched: () => Promise<ScanResult | null>;
   focusSection?: "torrents" | "yts" | "controls" | null;
   onFocusedSection?: () => void;
@@ -266,16 +267,19 @@ export function SettingsView({
 
   const movieFolders = folders.filter((f) => f.media_hint === "movie");
   const tvFolders = folders.filter((f) => f.media_hint === "tv");
+  const bookFolders = folders.filter((f) => f.media_hint === "book");
   const legacyAutoFolders = folders.filter((f) => f.media_hint === "auto");
 
-  async function handleAddFolder(hint: "movie" | "tv") {
+  async function handleAddFolder(hint: "movie" | "tv" | "book") {
     const selected = await openDialog({
       directory: true,
       multiple: false,
       title:
         hint === "movie"
           ? "Select Movies Folder"
-          : "Select TV Shows Folder",
+          : hint === "tv"
+            ? "Select TV Shows Folder"
+            : "Select Books Folder",
     });
     if (typeof selected === "string" && selected.trim()) {
       await api.addFolder(selected, hint);
@@ -332,7 +336,7 @@ export function SettingsView({
     await queryClient.invalidateQueries({ queryKey: ["filter-options"] });
   }
 
-  async function handleScan(mediaType?: "movie" | "tv") {
+  async function handleScan(mediaType?: "movie" | "tv" | "book") {
     setScanResult(null);
     const res = await onStartScan(mediaType);
     if (res) {
@@ -771,6 +775,66 @@ export function SettingsView({
         </div>
       </section>
 
+      {/* Book Folders */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
+              <BookOpen className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+              <span>Book Folders</span>
+            </h2>
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              Ebooks (PDF, EPUB, MOBI...) and audiobooks (M4B, MP3...) inside these folders are scanned and matched as Books.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => handleScan("book")}
+              disabled={scanning || bookFolders.length === 0}
+            >
+              {scanTarget === "book" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Scan Books
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => handleAddFolder("book")}>
+              <FolderPlus className="h-4 w-4" />
+              Add Book Folder
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          {bookFolders.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[hsl(var(--border))] p-4 text-center text-xs text-[hsl(var(--muted-foreground))]">
+              No book folders added yet.
+            </div>
+          ) : (
+            bookFolders.map((f) => (
+              <div
+                key={f.id}
+                className="flex items-center justify-between gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-2.5"
+              >
+                <p className="truncate text-sm font-medium">{f.path}</p>
+                <Tooltip content="Remove folder" side="left">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setDeleteFolderTarget({ id: f.id, path: f.path })}
+                  >
+                    <Trash2 className="h-4 w-4 text-red-400" />
+                  </Button>
+                </Tooltip>
+              </div>
+            ))
+          )}
+        </div>
+      </section>
+
       {/* Legacy Auto Folders (if any from earlier) */}
       {legacyAutoFolders.length > 0 && (
         <section className="space-y-3">
@@ -779,7 +843,7 @@ export function SettingsView({
               Unassigned (Auto-detect) Folders
             </h2>
             <p className="text-xs text-[hsl(var(--muted-foreground))]">
-              For best accuracy, remove these and re-add them under Movie Folders or TV Show Folders above.
+              Auto folders scan videos (and ebooks). For best accuracy, remove these and re-add them under Movie, TV Show, or Book Folders above.
             </p>
           </div>
           <div className="space-y-2">
@@ -819,7 +883,7 @@ export function SettingsView({
             )}
             {scanTarget === "all" ? "Scanning..." : "Scan All Folders"}
           </Button>
-          <Tooltip content="Re-parse and match only items missing TMDB data" side="top">
+          <Tooltip content="Re-parse and match only items missing TMDB or Open Library data" side="top">
             <Button
               variant="secondary"
               onClick={handleRematch}
@@ -834,7 +898,7 @@ export function SettingsView({
         {scanResult && (
           <span className="text-xs text-emerald-400">
             Found {scanResult.files_found} files • {scanResult.new_files} new •{" "}
-            {scanResult.tmdb_matched} matched on TMDB
+            {scanResult.tmdb_matched} matched
           </span>
         )}
       </div>

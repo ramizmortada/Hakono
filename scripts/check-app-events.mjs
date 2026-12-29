@@ -62,7 +62,7 @@ function typesFor(payload, silent) {
   eq(LIBRARY_FS_DEBOUNCE_MS, 2000, "library fs debounce is 2000ms");
   eq(
     SILENT_SCAN_NOTHING_CHANGED_FRAGMENT,
-    "(0 new, 0 matched on TMDB)",
+    "(0 new, 0 matched)",
     "silent scan nothing-changed fragment",
   );
 }
@@ -108,7 +108,7 @@ function typesFor(payload, silent) {
 
 {
   const nothingChanged = progress("done", {
-    message: "Complete (0 new, 0 matched on TMDB)",
+    message: "Complete (0 new, 0 matched)",
     total: 0,
   });
   eq(
@@ -128,7 +128,7 @@ function typesFor(payload, silent) {
 
 {
   const doneWithNew = progress("done", {
-    message: "Complete (1 new, 0 matched on TMDB)",
+    message: "Complete (1 new, 0 matched)",
     total: 1,
   });
   eq(

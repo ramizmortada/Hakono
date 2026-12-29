@@ -1,13 +1,19 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
+  BookOpen,
   CheckCircle2,
   CircleDashed,
   Download,
   Eye,
+  FolderOpen,
+  Headphones,
   Loader2,
+  Paperclip,
   Subtitles,
   Tv,
 } from "lucide-react";
+import { api } from "@/lib/api";
 import { PlayableCard } from "@/components/PlayableCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +22,7 @@ import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { ToastContent } from "@/components/ui/toast";
 import type { PlaybackMeta } from "@/lib/playback";
-import { cn, formatDuration } from "@/lib/utils";
+import { cn, formatBytes, formatDuration } from "@/lib/utils";
 import type {
   MediaFile,
   MediaItem,
@@ -56,6 +62,7 @@ export interface EpisodesTabProps {
   mediaType: "movie" | "tv" | "book";
   mergedEpisodes: { ep: TmdbTvEpisode; file: MediaFile | null }[];
   nextEpisode: NextEpisodeCard | null;
+  onFilesChanged?: () => void | Promise<void>;
   runtime: number | null;
   seasonFiles: MediaFile[];
   seasonProgressMap: Map<number, { downloaded: number; total: number }>;
@@ -70,6 +77,169 @@ export interface EpisodesTabProps {
   tmdbEpisodes: TmdbTvEpisode[];
   userPickedTabRef: RefObject<boolean>;
   watchedEpSet: Set<string>;
+}
+
+const BOOK_FILE_FILTERS = [
+  {
+    name: "Books & Audiobooks",
+    extensions: [
+      "pdf",
+      "epub",
+      "cbz",
+      "cbr",
+      "mobi",
+      "azw3",
+      "docx",
+      "txt",
+      "m4b",
+      "mp3",
+      "m4a",
+      "opus",
+      "flac",
+    ],
+  },
+];
+
+function isAudioBookFile(fileName: string): boolean {
+  return /\.(m4b|mp3|m4a|opus|flac)$/i.test(fileName);
+}
+
+function BookFilesSection({
+  files,
+  mediaId,
+  onFilesChanged,
+  showToast,
+}: {
+  files: MediaFile[];
+  mediaId: number | null;
+  onFilesChanged?: () => void | Promise<void>;
+  showToast: (input: ToastContent) => void;
+}) {
+  const [busy, setBusy] = useState<"file" | "folder" | null>(null);
+
+  async function attach(kind: "file" | "folder") {
+    if (mediaId == null || busy) return;
+    if (kind === "file") {
+      const selected = await openDialog({
+        directory: false,
+        multiple: false,
+        title: "Select Book or Audiobook File",
+        filters: BOOK_FILE_FILTERS,
+      });
+      if (typeof selected !== "string" || !selected.trim()) return;
+      setBusy("file");
+      try {
+        await api.attachBookFile(mediaId, selected);
+        await onFilesChanged?.();
+        showToast("Book file attached.");
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : String(err));
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
+    const selected = await openDialog({
+      directory: true,
+      multiple: false,
+      title: "Select Book or Audiobook Folder",
+    });
+    if (typeof selected !== "string" || !selected.trim()) return;
+    setBusy("folder");
+    try {
+      const count = await api.attachBookFolder(mediaId, selected);
+      await onFilesChanged?.();
+      showToast(
+        `${count} book file${count === 1 ? "" : "s"} attached.`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-xs text-[hsl(var(--muted-foreground))]">
+          {files.length > 0
+            ? `${files.length} file${files.length === 1 ? "" : "s"} attached to this book.`
+            : "No book or audiobook files attached yet."}
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={mediaId == null || busy !== null}
+            onClick={() => void attach("file")}
+          >
+            {busy === "file" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Paperclip className="h-3.5 w-3.5" />
+            )}
+            Attach Book / Audiobook File
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={mediaId == null || busy !== null}
+            onClick={() => void attach("folder")}
+          >
+            {busy === "folder" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <FolderOpen className="h-3.5 w-3.5" />
+            )}
+            Attach Folder
+          </Button>
+        </div>
+      </div>
+
+      {files.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[hsl(var(--border))] p-6 text-center text-xs text-[hsl(var(--muted-foreground))]">
+          Attach a PDF, EPUB, CBZ, MOBI, DOCX, TXT, M4B, MP3, M4A, OPUS or FLAC file to keep it with this book.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {files.map((file) => {
+            const audio = isAudioBookFile(file.file_name);
+            const Icon = audio ? Headphones : BookOpen;
+            const duration = formatFileDuration(file.duration_secs);
+            return (
+              <div
+                key={file.id}
+                className="flex items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-3"
+              >
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]">
+                  <Icon className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <Tooltip content={file.file_name} side="top" className="block w-full" multiline>
+                    <p className="truncate text-sm font-medium">{file.file_name}</p>
+                  </Tooltip>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
+                    {file.resolution && <span>{file.resolution}</span>}
+                    {file.file_size > 0 && <span>{formatBytes(file.file_size)}</span>}
+                    {duration && <span>{duration}</span>}
+                    {audio && file.episode != null && <span>Part {file.episode}</span>}
+                  </div>
+                </div>
+                {file.resolution && (
+                  <Badge variant="secondary" className="shrink-0">
+                    {file.resolution}
+                  </Badge>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function EpisodesTab({
@@ -91,6 +261,7 @@ export function EpisodesTab({
   mediaType,
   mergedEpisodes,
   nextEpisode,
+  onFilesChanged,
   runtime,
   seasonFiles,
   seasonProgressMap,
@@ -106,6 +277,16 @@ export function EpisodesTab({
   userPickedTabRef,
   watchedEpSet,
 }: EpisodesTabProps) {
+  if (mediaType === "book") {
+    return (
+      <BookFilesSection
+        files={extraLocalFiles}
+        mediaId={effectiveMediaId ?? item?.id ?? null}
+        onFilesChanged={onFilesChanged}
+        showToast={showToast}
+      />
+    );
+  }
   return (
         <div className="space-y-4">
           {mediaType === "tv" && nextEpisode && (() => {

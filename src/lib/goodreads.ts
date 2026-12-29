@@ -1,4 +1,4 @@
-import type { Tier, TrackStatus } from "@/types";
+import type { PlannedPriority, Tier, TrackStatus } from "@/types";
 
 export interface ParsedGoodreadsBook {
   bookId: string;
@@ -19,6 +19,7 @@ export interface ParsedGoodreadsBook {
   dateAdded?: string;
   exclusiveShelf: string;
   status: TrackStatus;
+  plannedPriority?: PlannedPriority;
   bookshelves: string[];
   review?: string;
 }
@@ -73,19 +74,30 @@ function tokenizeCSV(text: string): string[][] {
   return rows;
 }
 
+function collapseWhitespace(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+/** Strip Excel's sandboxed formula wrapper (e.g. =""0439708184"") and punctuation. */
 export function cleanIsbnValue(raw?: string): string | undefined {
   if (!raw) return undefined;
   const stripped = raw
-    .replace(/^="?|"?$/g, "")
+    .trim()
+    .replace(/^=?"?|"?$/g, "")
     .replace(/[^0-9Xx]/g, "")
-    .toUpperCase()
-    .trim();
+    .toUpperCase();
   return stripped.length >= 9 ? stripped : undefined;
 }
 
+/**
+ * Goodreads titles often carry a series suffix, including localized names such
+ * as "(روبرت لانغدون، #2)". Strip anything bracketed that contains a #number.
+ */
 export function cleanBookTitle(raw: string): string {
   if (!raw) return "";
-  return raw.replace(/\s*[\(\[][^()\[\]]*#\d+[^()\[\]]*[\)\]]/gi, "").trim();
+  return collapseWhitespace(
+    raw.replace(/\s*[\(\[][^()\[\]]*#\d+[^()\[\]]*[\)\]]/gi, " ")
+  );
 }
 
 function mapGoodreadsRatingToTier(rating: number): Tier | undefined {
@@ -97,14 +109,53 @@ function mapGoodreadsRatingToTier(rating: number): Tier | undefined {
   return undefined;
 }
 
+/** Normalize Goodreads date fields ("2020/12/31", "2020/12", "2020") to ISO-ish. */
+export function normalizeGoodreadsDate(raw?: string): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const parts = trimmed.replace(/\//g, "-").split("-");
+  const year = parts[0]?.match(/^\d{4}$/)?.[0];
+  if (!year) return undefined;
+  const monthRaw = parts[1]?.match(/^\d{1,2}$/)?.[0];
+  if (!monthRaw) return year;
+  const month = monthRaw.padStart(2, "0");
+  const dayRaw = parts[2]?.match(/^\d{1,2}$/)?.[0];
+  if (!dayRaw) return `${year}-${month}`;
+  return `${year}-${month}-${dayRaw.padStart(2, "0")}`;
+}
+
+function parseShelves(raw?: string): string[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(",")) {
+    const shelf = collapseWhitespace(part);
+    if (!shelf) continue;
+    const key = shelf.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(shelf);
+  }
+  return result;
+}
+
+function shelfHasNext(shelves: string[]): boolean {
+  return shelves.some((shelf) => /\bnext\b/i.test(shelf));
+}
+
 export function parseGoodreadsCSV(csvText: string): ParsedGoodreadsFile {
-  if (!csvText?.trim()) {
-    return { items: [], totalRows: 0, readCount: 0, currentlyReadingCount: 0, toReadCount: 0, ratedCount: 0 };
-  }
+  const empty: ParsedGoodreadsFile = {
+    items: [],
+    totalRows: 0,
+    readCount: 0,
+    currentlyReadingCount: 0,
+    toReadCount: 0,
+    ratedCount: 0,
+  };
+  if (!csvText?.trim()) return empty;
   const rows = tokenizeCSV(csvText);
-  if (rows.length < 2) {
-    return { items: [], totalRows: 0, readCount: 0, currentlyReadingCount: 0, toReadCount: 0, ratedCount: 0 };
-  }
+  if (rows.length < 2) return empty;
 
   const headers = rows[0].map((h) => h.trim().toLowerCase());
   const col = (name: string) => headers.indexOf(name);
@@ -135,24 +186,32 @@ export function parseGoodreadsCSV(csvText: string): ParsedGoodreadsFile {
 
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i];
-    const title = (idxTitle >= 0 ? r[idxTitle] : "")?.trim();
-    if (!title) continue;
+    const rawTitle = collapseWhitespace(idxTitle >= 0 ? r[idxTitle] ?? "" : "");
+    if (!rawTitle) continue;
 
-    const shelf = ((idxShelf >= 0 ? r[idxShelf] : "") || "to-read").trim().toLowerCase();
+    const shelf = collapseWhitespace(
+      (idxShelf >= 0 ? r[idxShelf] : "") || "to-read"
+    ).toLowerCase();
+    const bookshelves = parseShelves(idxShelves >= 0 ? r[idxShelves] : undefined);
+
     let status: TrackStatus = "planned";
+    let plannedPriority: PlannedPriority | undefined;
     if (shelf === "read") {
       status = "completed";
       readCount++;
     } else if (shelf === "currently-reading") {
       status = "in_progress";
       currentlyReadingCount++;
+    } else if (shelf === "did-not-finish" || shelf === "dnf") {
+      status = "dropped";
     } else if (shelf === "to-read") {
       status = "planned";
       toReadCount++;
-    } else if (shelf === "did-not-finish" || shelf === "dnf") {
-      status = "dropped";
+      if (shelfHasNext(bookshelves)) plannedPriority = "up_next";
     } else {
+      status = "planned";
       toReadCount++;
+      if (shelfHasNext(bookshelves)) plannedPriority = "up_next";
     }
 
     const myRating = Number(idxRating >= 0 ? r[idxRating] : 0) || 0;
@@ -164,30 +223,33 @@ export function parseGoodreadsCSV(csvText: string): ParsedGoodreadsFile {
       return Number.isFinite(n) && n > 0 ? n : undefined;
     };
 
+    const authorRaw = collapseWhitespace(idxAuthor >= 0 ? r[idxAuthor] ?? "" : "");
+    const additionalRaw = collapseWhitespace(
+      idxAddAuthors >= 0 ? r[idxAddAuthors] ?? "" : ""
+    );
+
     items.push({
-      bookId: (idxId >= 0 ? r[idxId] : "") || `${i}`,
-      title,
-      cleanTitle: cleanBookTitle(title),
-      author: (idxAuthor >= 0 ? r[idxAuthor] : "")?.trim() || "Unknown Author",
-      additionalAuthors: idxAddAuthors >= 0 ? r[idxAddAuthors]?.trim() || undefined : undefined,
+      bookId: collapseWhitespace(idxId >= 0 ? r[idxId] ?? "" : "") || `${i}`,
+      title: rawTitle,
+      cleanTitle: cleanBookTitle(rawTitle),
+      author: authorRaw || "Unknown Author",
+      additionalAuthors: additionalRaw || undefined,
       isbn: cleanIsbnValue(idxIsbn >= 0 ? r[idxIsbn] : undefined),
       isbn13: cleanIsbnValue(idxIsbn13 >= 0 ? r[idxIsbn13] : undefined),
       myRating,
       tier: mapGoodreadsRatingToTier(myRating),
-      publisher: idxPublisher >= 0 ? r[idxPublisher]?.trim() || undefined : undefined,
-      binding: idxBinding >= 0 ? r[idxBinding]?.trim() || undefined : undefined,
+      publisher: idxPublisher >= 0 ? collapseWhitespace(r[idxPublisher] ?? "") || undefined : undefined,
+      binding: idxBinding >= 0 ? collapseWhitespace(r[idxBinding] ?? "") || undefined : undefined,
       pageCount: parseIntOpt(idxPages),
       yearPublished: parseIntOpt(idxYear),
       originalPublicationYear: parseIntOpt(idxOrigYear),
-      dateRead: idxDateRead >= 0 ? r[idxDateRead]?.trim().replace(/\//g, "-") || undefined : undefined,
-      dateAdded: idxDateAdded >= 0 ? r[idxDateAdded]?.trim().replace(/\//g, "-") || undefined : undefined,
+      dateRead: idxDateRead >= 0 ? normalizeGoodreadsDate(r[idxDateRead]) : undefined,
+      dateAdded: idxDateAdded >= 0 ? normalizeGoodreadsDate(r[idxDateAdded]) : undefined,
       exclusiveShelf: shelf,
       status,
-      bookshelves:
-        idxShelves >= 0 && r[idxShelves]
-          ? r[idxShelves].split(",").map((s) => s.trim()).filter(Boolean)
-          : [],
-      review: idxReview >= 0 ? r[idxReview]?.trim() || undefined : undefined,
+      plannedPriority,
+      bookshelves,
+      review: idxReview >= 0 ? (r[idxReview] ?? "").trim() || undefined : undefined,
     });
   }
 

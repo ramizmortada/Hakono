@@ -73,7 +73,7 @@ export interface AiChatResponse {
 export interface WatchedFolder {
   id: number;
   path: string;
-  media_hint: "auto" | "movie" | "tv";
+  media_hint: "auto" | "movie" | "tv" | "book";
   created_at: string;
 }
 

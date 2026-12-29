@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpen,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -38,7 +39,7 @@ interface OnboardingDialogProps {
   activeProfile: ProfileInfo | null;
   settings: AppSettings | null;
   folders: WatchedFolder[];
-  onStartScan: (mediaType?: "movie" | "tv") => Promise<ScanResult | null>;
+  onStartScan: (mediaType?: "movie" | "tv" | "book") => Promise<ScanResult | null>;
   onMarkCompleted: (profileId: string) => void;
 }
 
@@ -111,14 +112,20 @@ export function OnboardingDialog({
 
   const movieFolders = folders.filter((f) => f.media_hint === "movie");
   const tvFolders = folders.filter((f) => f.media_hint === "tv");
+  const bookFolders = folders.filter((f) => f.media_hint === "book");
 
-  async function handleAddFolder(hint: "movie" | "tv") {
+  async function handleAddFolder(hint: "movie" | "tv" | "book") {
     setError(null);
     try {
       const selected = await openDialog({
         directory: true,
         multiple: false,
-        title: hint === "movie" ? "Select Movies Folder" : "Select TV Shows Folder",
+        title:
+          hint === "movie"
+            ? "Select Movies Folder"
+            : hint === "tv"
+              ? "Select TV Shows Folder"
+              : "Select Books Folder",
       });
       if (!selected || typeof selected !== "string") return;
       setFolderBusy(true);
@@ -294,7 +301,7 @@ export function OnboardingDialog({
           {step === 1 && (
             <div className="space-y-4">
               <p className="text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
-                Select your Movies and TV Shows folders. Watchflow indexes your existing files and saves new movie or show downloads into the matching folder.
+                Select your Movies, TV Shows, and Books folders. Watchflow indexes your existing files (including ebooks and audiobooks) and saves new movie or show downloads into the matching folder.
               </p>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -369,6 +376,52 @@ export function OnboardingDialog({
                   ) : (
                     <div className="space-y-1.5">
                       {tvFolders.map((f) => (
+                        <div
+                          key={f.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-2.5 py-1.5 text-[11px]"
+                        >
+                          <Tooltip content={f.path} side="top" className="min-w-0" multiline>
+                            <span className="block truncate">{f.path}</span>
+                          </Tooltip>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFolder(f.id)}
+                            className="shrink-0 text-[hsl(var(--muted-foreground))] hover:text-red-400 cursor-pointer"
+                            aria-label="Remove folder"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))]/50 p-3.5 space-y-2.5 sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <span className="flex items-center gap-1.5 text-xs font-semibold">
+                      <BookOpen className="h-3.5 w-3.5 text-emerald-400" />
+                      Books Folders (Optional)
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={folderBusy}
+                      onClick={() => handleAddFolder("book")}
+                      className="h-7 text-xs"
+                    >
+                      <FolderPlus className="h-3 w-3" />
+                      Add
+                    </Button>
+                  </div>
+                  {bookFolders.length === 0 ? (
+                    <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                      No book folders added yet. Ebooks (PDF, EPUB, MOBI...) and audiobooks (M4B, MP3...) are scanned as Books.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {bookFolders.map((f) => (
                         <div
                           key={f.id}
                           className="flex items-center justify-between gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-2.5 py-1.5 text-[11px]"
