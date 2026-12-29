@@ -2,21 +2,16 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, localImageUrl } from "@/lib/api";
 import type { QuickPlayContext } from "@/lib/playback";
-import type { NextEpisodeCard, ShelfCard } from "@/types";
+import type { NextEpisodeCard } from "@/types";
 import { PlayableCard } from "@/components/PlayableCard";
 import { showAppToast } from "@/components/ui/toast";
-import { episodeTag, timeLeftLabel } from "@/lib/utils";
+import { episodeTag } from "@/lib/utils";
 
 interface HomeShelfProps {
   onQuickPlay: (filePath: string, context?: QuickPlayContext) => void;
   onOpenDetail: (mediaItemId: number) => void;
   /** Match the compact library grid while the AI panel is open. */
   compact?: boolean;
-}
-
-function progressPercent(positionMs: number, durationMs: number | null): number {
-  if (!durationMs || durationMs <= 0) return 0;
-  return Math.max(0, Math.min(100, (positionMs / durationMs) * 100));
 }
 
 function stillUrlFor(card: {
@@ -60,7 +55,6 @@ export function HomeShelf({
   compact = false,
 }: HomeShelfProps) {
   const queryClient = useQueryClient();
-  const [dismissing, setDismissing] = useState<string | null>(null);
   const [marking, setMarking] = useState<string | null>(null);
 
   const { data: shelf } = useQuery({
@@ -71,46 +65,22 @@ export function HomeShelf({
   });
 
   if (!shelf) return null;
-  const { next_episode, continue_rewatching } = shelf;
-  if (next_episode.length === 0 && continue_rewatching.length === 0) {
+  const { next_episode } = shelf;
+  if (next_episode.length === 0) {
     return null;
   }
 
-  async function handleDismiss(card: ShelfCard) {
-    const key = `${card.media_item_id}:${card.season_number}:${card.episode_number}`;
-    setDismissing(key);
-    try {
-      await api.dismissBookmark({
-        mediaItemId: card.media_item_id,
-        seasonNumber: card.season_number,
-        episodeNumber: card.episode_number,
-      });
-      await queryClient.invalidateQueries({ queryKey: ["media-list"] });
-      await queryClient.invalidateQueries({ queryKey: ["media-detail"] });
-    } catch (err) {
-      showAppToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDismissing(null);
-    }
-  }
-
-  async function handleMarkWatched(card: ShelfCard | NextEpisodeCard) {
+  async function handleMarkWatched(card: NextEpisodeCard) {
     const key = `${card.media_item_id}:${card.season_number}:${card.episode_number}`;
     setMarking(key);
     try {
       if (card.media_type === "tv") {
-        const runtime =
-          "runtime" in card && card.runtime != null
-            ? card.runtime
-            : "duration_ms" in card && card.duration_ms
-              ? Math.round(card.duration_ms / 60000)
-              : null;
         await api.markEpisodeWatched({
           mediaItemId: card.media_item_id,
           seasonNumber: card.season_number,
           episodeNumber: card.episode_number,
           episodeTitle: card.episode_title,
-          runtime,
+          runtime: card.runtime ?? null,
         });
       } else {
         await api.completePlayable({
@@ -118,7 +88,7 @@ export function HomeShelf({
           seasonNumber: 0,
           episodeNumber: 0,
           fileId: card.file_id,
-          durationMs: "duration_ms" in card ? card.duration_ms : null,
+          durationMs: null,
         });
       }
       await queryClient.invalidateQueries({ queryKey: ["media-list"] });
@@ -152,40 +122,6 @@ export function HomeShelf({
     }
   }
 
-  function renderPaused(card: ShelfCard) {
-    const key = `${card.media_item_id}:${card.season_number}:${card.episode_number}`;
-    const tag = episodeTag(
-      card.media_type,
-      card.season_number,
-      card.episode_number,
-    );
-    const left = timeLeftLabel(card.position_ms, card.duration_ms);
-    const metaLabel = left ? `${tag} · ${left}` : tag;
-    return (
-      <PlayableCard
-        key={key}
-        variant="shelf"
-        compact={compact}
-        mediaType={card.media_type}
-        title={card.title}
-        seasonNumber={card.season_number}
-        episodeNumber={card.episode_number}
-        episodeTitle={card.episode_title}
-        stillUrl={stillUrlFor(card)}
-        onDisk={Boolean(card.file_path)}
-        progressPct={progressPercent(card.position_ms, card.duration_ms)}
-        metaLabel={metaLabel}
-        playLabel="Resume"
-        onPlay={() => playOrOpen(card.file_path, card.media_item_id, card.media_type)}
-        onMarkWatched={() => void handleMarkWatched(card)}
-        marking={marking === key}
-        onOpenTitle={() => onOpenDetail(card.media_item_id)}
-        onDismiss={() => handleDismiss(card)}
-        dismissing={dismissing === key}
-      />
-    );
-  }
-
   return (
     <div className="space-y-6">
       {next_episode.length > 0 && (
@@ -217,11 +153,6 @@ export function HomeShelf({
               />
             );
           })}
-        </ShelfSection>
-      )}
-      {continue_rewatching.length > 0 && (
-        <ShelfSection title="Continue Rewatching">
-          {continue_rewatching.map(renderPaused)}
         </ShelfSection>
       )}
     </div>

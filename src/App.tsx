@@ -82,6 +82,10 @@ const DiaryView = lazy(() =>
 const EntriesView = lazy(() =>
   import("@/components/EntriesView").then((m) => ({ default: m.EntriesView })),
 );
+const ShareStudioPage = lazy(() =>
+  import("@/components/ShareStudioPage").then((m) => ({ default: m.ShareStudioPage })),
+);
+import type { ShareCardData } from "@/lib/shareImage";
 import type { EntryComposerTarget } from "@/components/EntryComposerDialog";
 import { cn } from "@/lib/utils";
 import PlayerWindow from "@/components/player/PlayerWindow";
@@ -174,6 +178,7 @@ export function App() {
   const [discoverDetailTarget, setDiscoverDetailTarget] =
     useState<DiscoverDetailTarget | null>(initialPage.discoverDetailTarget);
   const [directorTarget, setDirectorTarget] = useState<string | null>(initialPage.directorTarget);
+  const [shareCardTarget, setShareCardTarget] = useState<ShareCardData | null>(null);
   const [navHistory, setNavHistory] = useState<NavEntry[]>(() => {
     if (
       initialPage.selectedId !== null ||
@@ -1054,7 +1059,9 @@ export function App() {
   function pushNav(next: NavEntry) {
     const currentScroll = mainRef.current?.scrollTop ?? 0;
     const nextListId = next.selectedListId ?? null;
+    const nextShare = next.shareCardTarget ?? null;
     setCreateCustomRequest(null);
+    setShareCardTarget(nextShare);
     setSelectedId(next.selectedId);
     setDiscoverDetailTarget(next.discoverDetailTarget);
     setDirectorTarget(next.directorTarget);
@@ -1077,6 +1084,7 @@ export function App() {
         (cur.year ?? year) === (next.year ?? year) &&
         (cur.discoverYear ?? undefined) === (next.discoverYear ?? undefined) &&
         (cur.page ?? 1) === (next.page ?? 1) &&
+        (cur.shareCardTarget ?? null) === nextShare &&
         JSON.stringify(cur.genres ?? genres) === JSON.stringify(next.genres ?? genres)
       ) {
         return prev;
@@ -1098,6 +1106,7 @@ export function App() {
     setDiscoverDetailTarget(entry.discoverDetailTarget);
     setDirectorTarget(entry.directorTarget);
     setSelectedListId(entry.selectedListId ?? null);
+    setShareCardTarget(entry.shareCardTarget ?? null);
     if (entry.libraryType !== undefined) setLibraryType(entry.libraryType);
     if (entry.watchStatus !== undefined) setWatchStatus(entry.watchStatus);
     if (entry.mood !== undefined) setMood(entry.mood);
@@ -1148,12 +1157,14 @@ export function App() {
       selectedId !== null ||
       discoverDetailTarget !== null ||
       directorTarget !== null ||
-      selectedListId !== null
+      selectedListId !== null ||
+      shareCardTarget !== null
     ) {
       setSelectedId(null);
       setDiscoverDetailTarget(null);
       setDirectorTarget(null);
       setSelectedListId(null);
+      setShareCardTarget(null);
     }
   }
 
@@ -1188,6 +1199,25 @@ export function App() {
     });
     requestAnimationFrame(() => {
       if (mainRef.current) mainRef.current.scrollTop = 0;
+    });
+  }
+
+  function openShareStudio(card: ShareCardData) {
+    const cur = navHistory[navIndex];
+    pushNav({
+      tab: cur?.tab ?? tab,
+      selectedId: cur?.selectedId ?? selectedId,
+      discoverDetailTarget: cur?.discoverDetailTarget ?? discoverDetailTarget,
+      directorTarget: cur?.directorTarget ?? directorTarget,
+      selectedListId: cur?.selectedListId ?? selectedListId,
+      libraryType: cur?.libraryType ?? libraryType,
+      watchStatus: cur?.watchStatus ?? watchStatus,
+      mood: cur?.mood ?? mood,
+      year: cur?.year ?? year,
+      genres: cur?.genres ?? genres,
+      discoverYear: cur?.discoverYear,
+      page: cur?.page ?? page,
+      shareCardTarget: card,
     });
   }
 
@@ -1581,7 +1611,12 @@ export function App() {
   const appWindow = getCurrentWindow();
 
   const headerSearch = (() => {
-    if (createCustomRequest !== null || selectedId !== null || discoverDetailTarget !== null) {
+    if (
+      createCustomRequest !== null ||
+      shareCardTarget !== null ||
+      selectedId !== null ||
+      discoverDetailTarget !== null
+    ) {
       return null;
     }
     if (directorTarget !== null) {
@@ -1759,6 +1794,7 @@ export function App() {
         setAiOpen={setAiOpen}
         switchTab={switchTab}
         customTitleDraftOpen={createCustomRequest !== null}
+        shareCardTarget={shareCardTarget}
         headerSearch={headerSearch}
       />
 
@@ -1767,7 +1803,9 @@ export function App() {
           ref={mainRef}
           className={cn(
             "relative z-20 flex-1",
-            createCustomRequest !== null
+            shareCardTarget !== null
+              ? "flex flex-col overflow-hidden"
+              : createCustomRequest !== null
               ? "overflow-y-auto scroll-gutter-stable"
               : directorTarget === null && selectedId === null && tab === "library" && viewMode === "table"
               ? "flex flex-col overflow-hidden p-6"
@@ -1812,6 +1850,8 @@ export function App() {
               onCreated={(id) => finishCustomTitleDraft(id, true)}
               onOpenExisting={(id) => finishCustomTitleDraft(id, true)}
             />
+          ) : shareCardTarget !== null ? (
+            <ShareStudioPage card={shareCardTarget} />
           ) : selectedId !== null || discoverDetailTarget !== null ? (
             <MediaDetailView
               mediaId={selectedId}
@@ -1826,6 +1866,7 @@ export function App() {
               onFilterByDirector={openDirectorPage}
               onFilterByGenre={openGenreFilter}
               onOpenYearInDiscover={openDiscoverYear}
+              onShareImage={openShareStudio}
               onOpenSettings={() => {
                 setSettingsSection("yts");
                 switchTab("settings");
@@ -1881,6 +1922,7 @@ export function App() {
               page={page}
               onPageChange={navigateToPage}
               onOpenDetail={(id, entryId) => openDetail(id, entryId)}
+              onShareImage={openShareStudio}
               onNotify={notifyMessage}
             />
           ) : tab === "entries" ? (
@@ -1891,6 +1933,7 @@ export function App() {
               page={page}
               onPageChange={navigateToPage}
               onOpenDetail={(id, entryId) => openDetail(id, entryId)}
+              onShareImage={openShareStudio}
               onNotify={notifyMessage}
             />
           ) : tab === "lists" ? (
@@ -2003,6 +2046,7 @@ export function App() {
           ) : null}
           </Suspense>
           {createCustomRequest === null &&
+          shareCardTarget === null &&
           selectedId === null &&
           discoverDetailTarget === null &&
           directorTarget === null &&
@@ -2043,6 +2087,7 @@ export function App() {
         toggleSelectId={toggleSelectId}
       />
           ) : createCustomRequest === null &&
+            shareCardTarget === null &&
             selectedId === null &&
             discoverDetailTarget === null &&
             directorTarget === null &&

@@ -18,6 +18,7 @@ import {
   FolderPlus,
   Gamepad2,
   Home as HomeIcon,
+  Image as ImageIcon,
   Layers,
   LayoutList,
   Library,
@@ -45,6 +46,7 @@ import { NotificationRow } from "./NotificationRow";
 import { TIERS, TIER_CONFIG } from "@/lib/tiers";
 import { wishlistItemKey } from "@/lib/wishlistIdentity";
 import { cn } from "@/lib/utils";
+import type { ShareCardData } from "@/lib/shareImage";
 import type {
   CustomListSummary,
   DiscoverDetailTarget,
@@ -97,6 +99,8 @@ interface AppTopBarProps {
   switchTab: (nextTab: NavTab, nextStatus?: string, nextMood?: string) => void;
   /** True while the full-page "New Custom Title" draft is open. */
   customTitleDraftOpen?: boolean;
+  /** Active Share Studio card when the Share Studio page is open. */
+  shareCardTarget?: ShareCardData | null;
   /** Unified filter/search input rendered in the main header for the active view. */
   headerSearch?: {
     value: string;
@@ -144,6 +148,7 @@ export function AppTopBar({
   setAiOpen,
   switchTab,
   customTitleDraftOpen = false,
+  shareCardTarget = null,
   headerSearch = null,
 }: AppTopBarProps) {
   return (
@@ -155,7 +160,7 @@ export function AppTopBar({
               type="button"
               variant="outline"
               size="icon"
-              disabled={navIndex <= 0 && !customTitleDraftOpen}
+              disabled={navIndex <= 0 && !customTitleDraftOpen && !shareCardTarget}
               onClick={goBack}
               aria-label="Back"
             >
@@ -193,12 +198,19 @@ export function AppTopBar({
             </Button>
           </Tooltip>
         </div>
-        {/* The draft is its own page: name it instead of the page underneath. */}
+        {/* The draft or Share Studio is its own page: name it instead of the page underneath. */}
         {customTitleDraftOpen ? (
           <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))]/70 px-3 py-1.5">
             <PenSquare className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]" strokeWidth={1.5} />
             <span className="truncate text-sm font-medium text-[hsl(var(--foreground))]">
               New Custom Movie
+            </span>
+          </div>
+        ) : shareCardTarget ? (
+          <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))]/70 px-3 py-1.5">
+            <ImageIcon className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]" strokeWidth={1.5} />
+            <span className="truncate text-sm font-medium text-[hsl(var(--foreground))]">
+              Share Studio · {shareCardTarget.title}
             </span>
           </div>
         ) : (

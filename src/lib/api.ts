@@ -244,6 +244,8 @@ export const api = {
     }),
   saveTextFile: (path: string, content: string) =>
     invoke<void>("save_text_file", { path, content }),
+  saveBinaryFile: (path: string, bytes: number[]) =>
+    invoke<void>("save_binary_file", { path, bytes }),
   readLetterboxdExport: (path: string) =>
     invoke<LetterboxdExportFiles>("read_letterboxd_export", { path }),
   fetchLetterboxdList: (url: string) =>
@@ -503,6 +505,8 @@ export const api = {
     }),
   getTmdbPosters: (tmdbId: number, mediaType: string) =>
     invoke<TmdbPosterOption[]>("get_tmdb_posters", { tmdbId, mediaType }),
+  getTmdbBackdrops: (tmdbId: number, mediaType: string) =>
+    invoke<TmdbPosterOption[]>("get_tmdb_backdrops", { tmdbId, mediaType }),
   setCustomPoster: (
     itemId: number,
     tmdbId: number,

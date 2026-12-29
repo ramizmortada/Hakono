@@ -40,7 +40,10 @@ static POSTER_HTTP_CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 
 #[derive(Deserialize)]
 struct ImagesResponse {
+    #[serde(default)]
     posters: Vec<ImageItem>,
+    #[serde(default)]
+    backdrops: Vec<ImageItem>,
 }
 
 #[derive(Deserialize)]
@@ -94,6 +97,35 @@ pub async fn get_tmdb_posters(
             preview_url: format!("https://image.tmdb.org/t/p/w342{}", p.file_path),
             file_path: p.file_path,
             language: p.iso_639_1,
+        })
+        .collect())
+}
+
+pub async fn get_tmdb_backdrops(
+    api_key: &str,
+    tmdb_id: i64,
+    media_type: &str,
+) -> Result<Vec<TmdbPosterOption>, String> {
+    let endpoint = if media_type == "tv" { "tv" } else { "movie" };
+    let client = http_client()?;
+    let resp = tmdb_get(&client, api_key, &format!("{}/{}/images", endpoint, tmdb_id))
+        .send()
+        .await
+        .map_err(|e| format!("TMDB images request failed: {}", e))?;
+
+    if !resp.status().is_success() {
+        return Err(tmdb_status_error(&resp));
+    }
+
+    let parsed: ImagesResponse = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(parsed
+        .backdrops
+        .into_iter()
+        .take(24)
+        .map(|b| TmdbPosterOption {
+            preview_url: format!("https://image.tmdb.org/t/p/w780{}", b.file_path),
+            file_path: b.file_path,
+            language: b.iso_639_1,
         })
         .collect())
 }

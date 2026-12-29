@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Edit3,
@@ -12,8 +12,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { EntryCard } from "@/components/EntryCard";
 import { EntryComposerDialog } from "@/components/EntryComposerDialog";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
-import { ShareImageDialog } from "@/components/ShareImageDialog";
-import { shareCardFromEntry } from "@/lib/shareImage";
+import { shareCardFromEntry, type ShareCardData } from "@/lib/shareImage";
 
 interface MediaLogsSectionProps {
   mediaItemId: number;
@@ -21,9 +20,11 @@ interface MediaLogsSectionProps {
   title: string;
   year: number | null;
   posterLocalPath: string | null;
+  backdropLocalPath?: string | null;
   currentStatus?: TrackStatus;
   currentTier?: Tier | null;
   targetLogId?: number | null;
+  onShareImage?: (card: ShareCardData) => void;
   onChanged?: () => void;
 }
 
@@ -33,9 +34,11 @@ export function MediaLogsSection({
   title,
   year,
   posterLocalPath,
+  backdropLocalPath = null,
   currentStatus,
   currentTier,
   targetLogId,
+  onShareImage,
   onChanged,
 }: MediaLogsSectionProps) {
   const queryClient = useQueryClient();
@@ -43,20 +46,6 @@ export function MediaLogsSection({
   const [composerOpen, setComposerOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Entry | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [shareTarget, setShareTarget] = useState<Entry | null>(null);
-
-  const shareCard = useMemo(
-    () =>
-      shareTarget
-        ? shareCardFromEntry(shareTarget, {
-            title,
-            year,
-            mediaType,
-            posterLocalPath,
-          })
-        : null,
-    [shareTarget, title, year, mediaType, posterLocalPath],
-  );
 
   const { data: entries = [] } = useQuery({
     queryKey: ["media-entries", mediaItemId],
@@ -146,7 +135,18 @@ export function MediaLogsSection({
                       size="icon"
                       className="h-7 w-7"
                       aria-label={`Share image for ${title}`}
-                      onClick={() => setShareTarget(entry)}
+                      onClick={() =>
+                        onShareImage?.(
+                          shareCardFromEntry(entry, {
+                            mediaItemId,
+                            title,
+                            year,
+                            mediaType,
+                            posterLocalPath,
+                            backdropLocalPath,
+                          }),
+                        )
+                      }
                     >
                       <Share2 className="h-3.5 w-3.5" />
                     </Button>
@@ -200,14 +200,6 @@ export function MediaLogsSection({
         }}
         initialEntry={editing}
         onSaved={onChanged}
-      />
-
-      <ShareImageDialog
-        open={shareTarget !== null}
-        onOpenChange={(o) => {
-          if (!o) setShareTarget(null);
-        }}
-        card={shareCard}
       />
 
       <DeleteConfirmDialog

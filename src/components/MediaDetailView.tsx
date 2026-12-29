@@ -21,6 +21,7 @@ import {
   withStreamTimeout,
 } from "@/lib/useStreamSession";
 import type { StorageAvailability } from "@/components/ui/storage-state-badge";
+import type { ShareCardData } from "@/lib/shareImage";
 import type {
   CustomListSummary,
   DiscoverDetailTarget,
@@ -114,6 +115,7 @@ interface MediaDetailViewProps {
   onFilterByDirector: (director: string) => void;
   onFilterByGenre: (genre: string) => void;
   onOpenYearInDiscover?: (year: number) => void;
+  onShareImage?: (card: ShareCardData) => void;
   /** Opens Settings → Search Providers (yts) from the download options toolbar. */
   onOpenSettings: () => void;
   /** Opens a custom list from the Lists tab. */
@@ -133,6 +135,7 @@ export function MediaDetailView({
   onFilterByDirector,
   onFilterByGenre,
   onOpenYearInDiscover,
+  onShareImage,
   onOpenSettings,
   onOpenList,
 }: MediaDetailViewProps) {
@@ -1744,9 +1747,11 @@ export function MediaDetailView({
             title={item.title}
             year={item.year}
             posterLocalPath={item.poster_local_path}
+            backdropLocalPath={item.backdrop_local_path}
             currentStatus={item.track_status}
             currentTier={item.tier}
             targetLogId={targetLogId}
+            onShareImage={onShareImage}
             onChanged={() => refresh()}
           />
         ) : (

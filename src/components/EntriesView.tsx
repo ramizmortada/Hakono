@@ -44,8 +44,7 @@ import { TierFilterSelect } from "@/components/ui/tier-badge";
 import { Tooltip } from "@/components/ui/tooltip";
 import { EntryFeedSkeleton } from "@/components/ui/skeleton";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
-import { ShareImageDialog } from "@/components/ShareImageDialog";
-import { shareCardFromDiaryEntry } from "@/lib/shareImage";
+import { shareCardFromDiaryEntry, type ShareCardData } from "@/lib/shareImage";
 
 interface EntriesViewProps {
   mediaType: "all" | "movie" | "tv";
@@ -54,6 +53,7 @@ interface EntriesViewProps {
   page?: number;
   onPageChange?: (page: number) => void;
   onOpenDetail: (mediaItemId: number, entryId?: number) => void;
+  onShareImage?: (card: ShareCardData) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -84,6 +84,7 @@ export function EntriesView({
   page: controlledPage,
   onPageChange,
   onOpenDetail,
+  onShareImage,
   onNotify,
 }: EntriesViewProps) {
   const queryClient = useQueryClient();
@@ -99,7 +100,6 @@ export function EntriesView({
   const [editingItem, setEditingItem] = useState<DiaryEntryItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DiaryEntryItem | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [shareTarget, setShareTarget] = useState<DiaryEntryItem | null>(null);
   const [manageTagsOpen, setManageTagsOpen] = useState(false);
   const {
     selectionMode,
@@ -121,20 +121,13 @@ export function EntriesView({
   useSelectionDismiss({
     active: selectionMode,
     onExit: exitSelection,
-    overlayOpen: bulkDeleteOpen || shareTarget !== null,
+    overlayOpen: bulkDeleteOpen,
   });
 
   useEffect(() => {
     if (!selectionMode) setBulkTagsOpen(false);
   }, [selectionMode]);
 
-  const shareCard = useMemo(
-    () => (shareTarget ? shareCardFromDiaryEntry(shareTarget) : null),
-    [shareTarget],
-  );
-
-  // Search runs client-side over the fetched entries (title + body, fuzzy), so
-  // typing never re-queries the backend.
   const { data: entries = [], isLoading } = useQuery({
     queryKey: ["entries", mediaType, entryType, statusFilter, tierFilter, sortBy],
     queryFn: () =>
@@ -440,7 +433,7 @@ export function EntriesView({
                         aria-label={`Share image for ${item.title}`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          setShareTarget(item);
+                          onShareImage?.(shareCardFromDiaryEntry(item));
                         }}
                       >
                         <Share2 className="h-3.5 w-3.5" />
@@ -554,14 +547,6 @@ export function EntriesView({
           if (!o && !bulkDeleting) setBulkDeleteOpen(false);
         }}
         onDeleteFiles={handleConfirmBulkDelete}
-      />
-
-      <ShareImageDialog
-        open={shareTarget !== null}
-        onOpenChange={(o) => {
-          if (!o) setShareTarget(null);
-        }}
-        card={shareCard}
       />
 
       <ManageTagsDialog

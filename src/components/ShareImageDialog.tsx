@@ -11,6 +11,7 @@ import {
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import {
+  DEFAULT_SHARE_STUDIO_OPTIONS,
   SHARE_CARD_SIZES,
   SHARE_FORMATS,
   drawShareCard,
@@ -118,7 +119,10 @@ export function ShareImageDialog({
     canvas.height = size.height;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    drawShareCard(ctx, card, { format, poster: posterRef.current });
+    drawShareCard(ctx, card, {
+      options: { ...DEFAULT_SHARE_STUDIO_OPTIONS, format },
+      poster: posterRef.current,
+    });
   }, [open, card, format, posterVersion]);
 
   async function handleDownload() {

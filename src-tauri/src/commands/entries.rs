@@ -167,3 +167,8 @@ pub(crate) fn import_watched_episodes(
 pub(crate) fn save_text_file(path: String, content: String) -> Result<(), String> {
     std::fs::write(&path, content.as_bytes()).map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub(crate) fn save_binary_file(path: String, bytes: Vec<u8>) -> Result<(), String> {
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())
+}

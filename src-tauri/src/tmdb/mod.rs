@@ -28,7 +28,8 @@ pub use people::{
 };
 #[allow(unused_imports)]
 pub use posters::{
-    get_tmdb_posters, set_custom_poster, set_media_poster_from_file, set_media_poster_from_url,
+    get_tmdb_backdrops, get_tmdb_posters, set_custom_poster, set_media_poster_from_file,
+    set_media_poster_from_url,
 };
 #[allow(unused_imports)]
 pub use search::{

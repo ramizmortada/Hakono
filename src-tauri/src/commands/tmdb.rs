@@ -75,6 +75,16 @@ pub(crate) async fn get_tmdb_posters(
 }
 
 #[tauri::command]
+pub(crate) async fn get_tmdb_backdrops(
+    state: State<'_, AppState>,
+    tmdb_id: i64,
+    media_type: String,
+) -> Result<Vec<TmdbPosterOption>, String> {
+    let settings = state.db.get_settings()?;
+    tmdb::get_tmdb_backdrops(settings.effective_tmdb_api_key(), tmdb_id, &media_type).await
+}
+
+#[tauri::command]
 pub(crate) async fn set_custom_poster(
     state: State<'_, AppState>,
     item_id: i64,

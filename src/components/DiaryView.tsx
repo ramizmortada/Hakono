@@ -8,6 +8,7 @@ import {
   Film,
   Plus,
   RotateCcw,
+  Share2,
   Trash2,
   Tv,
 } from "lucide-react";
@@ -43,6 +44,7 @@ import { EntryTypeFilterSelect } from "@/components/ui/entry-filter-selects";
 import { TierBadge, TierFilterSelect } from "@/components/ui/tier-badge";
 import { Tooltip } from "@/components/ui/tooltip";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
+import { shareCardFromDiaryEntry, type ShareCardData } from "@/lib/shareImage";
 
 interface DiaryViewProps {
   mediaType: "all" | "movie" | "tv";
@@ -51,6 +53,7 @@ interface DiaryViewProps {
   page?: number;
   onPageChange?: (page: number) => void;
   onOpenDetail: (mediaItemId: number, entryId?: number) => void;
+  onShareImage?: (card: ShareCardData) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -142,6 +145,7 @@ export function DiaryView({
   page: controlledPage,
   onPageChange,
   onOpenDetail,
+  onShareImage,
   onNotify,
 }: DiaryViewProps) {
   const queryClient = useQueryClient();
@@ -712,6 +716,19 @@ export function DiaryView({
                             {!selectionMode && (
                             <td className="px-4 py-2.5 text-right">
                               <div className="inline-flex items-center gap-1">
+                                <Tooltip content="Share Image" side="top">
+                                  <button
+                                    type="button"
+                                    aria-label={`Share image for ${item.title}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onShareImage?.(shareCardFromDiaryEntry(item));
+                                    }}
+                                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--muted-foreground))] transition-colors hover:border-white/20 hover:text-[hsl(var(--foreground))] cursor-pointer"
+                                  >
+                                    <Share2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </Tooltip>
                                 <Tooltip content="Edit Entry" side="top">
                                   <button
                                     type="button"
