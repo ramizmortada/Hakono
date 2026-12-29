@@ -48,7 +48,7 @@ jobs:
           cat > .github/badges/installer-downloads.json <<EOF
           {
             "schemaVersion": 1,
-            "label": "installer downloads",
+            "label": "downloads",
             "message": "${{ steps.stats.outputs.installers }}",
             "color": "06c86f"
           }
