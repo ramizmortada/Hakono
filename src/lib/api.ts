@@ -9,7 +9,6 @@ import type {
   CreditInput,
   CustomListDetail,
   CustomListSummary,
-  DeleteMediaFilesResult,
   DetectedPlayer,
   IgnoredPathItem,
   DiaryActivityRow,
@@ -102,8 +101,6 @@ export const api = {
     invoke<ScanResult>("rematch_items", { mediaIds }),
   removeMediaItems: (mediaIds: number[], ignoreFiles = true, deleteEntries = false) =>
     invoke<void>("remove_media_items", { mediaIds, ignoreFiles, deleteEntries }),
-  deleteMediaFromDisk: (mediaIds: number[]) =>
-    invoke<DeleteMediaFilesResult>("delete_media_from_disk", { mediaIds }),
   listIgnoredPaths: () =>
     invoke<IgnoredPathItem[]>("list_ignored_paths"),
   unignorePath: (filePath: string) =>

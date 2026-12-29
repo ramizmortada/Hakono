@@ -23,9 +23,6 @@ import {
   createTitleLifecycle,
   customTitleDeleteKeys,
   discoverTrackKeys,
-  diskDeleteGoneKeys,
-  diskDeleteKeys,
-  diskDeleteToast,
   ensureTrackedKeys,
   errorText,
   fixMatchAppliedKeys,
@@ -104,21 +101,6 @@ eq(
   "refresh keys without id",
 );
 eq(clearTrackingGoneKeys(), [["media-list"], ["filter-options"]], "clear tracking gone keys");
-eq(
-  diskDeleteKeys(7),
-  [
-    ["media-list"],
-    ["filter-options"],
-    ["qbt-torrents"],
-    ["media-detail", 7],
-    ["diary"],
-    ["entries"],
-    ["unified-diary"],
-    ["all-entries"],
-  ],
-  "disk delete keys",
-);
-eq(diskDeleteGoneKeys(), [["media-list"]], "disk delete gone keys");
 eq(
   removeFromLibraryKeys(7),
   [
@@ -271,30 +253,6 @@ eq(
   "Added to Notifying — you will be notified when available",
   "notify on movie",
 );
-eq(
-  diskDeleteToast({ deleted_files: 1, failed: [] }),
-  "Deleted 1 file from disk",
-  "disk toast one file",
-);
-eq(
-  diskDeleteToast({ deleted_files: 3, failed: [] }),
-  "Deleted 3 files from disk",
-  "disk toast many files",
-);
-eq(
-  diskDeleteToast({ deleted_files: 0, failed: [] }),
-  "Deleted 0 files from disk",
-  "disk toast zero files",
-);
-eq(
-  diskDeleteToast({ deleted_files: 2, failed: ["a.mkv", "b.srt"] }),
-  {
-    message: "Deleted files from disk, but 2 file(s) could not be deleted: a.mkv",
-    variant: "error",
-    durationMs: 8000,
-  },
-  "disk toast failure",
-);
 
 // ----- pure policies -------------------------------------------------------
 eq(shouldUpdateMood("light", "heavy"), true, "mood changes");
@@ -425,10 +383,6 @@ function makeHarness(overrides = {}) {
     qbtDeleteTorrents: async (hashes, deleteFiles) => {
       calls.push(["qbtDeleteTorrents", hashes, deleteFiles]);
       return {};
-    },
-    deleteMediaFromDisk: async (ids) => {
-      calls.push(["deleteMediaFromDisk", ids]);
-      return { deleted_files: 2, failed: [] };
     },
     deleteCustomTitle: async (id) => {
       calls.push(["deleteCustomTitle", id]);
@@ -1075,121 +1029,6 @@ const TORRENT = {
     "remove torrent error toast without close/clear",
   );
   eq(h.state.clearStreamCount, 0, "remove torrent error no stream clear");
-}
-
-// ----- deleteFromDisk ------------------------------------------------------
-{
-  const h = makeHarness();
-  const torrents = [
-    { ...TORRENT, hash: "h1" },
-    { ...TORRENT, hash: "h2" },
-  ];
-  await h.lifecycle.deleteFromDisk(9, torrents, () => {
-    h.calls.push(["close"]);
-  });
-  eq(h.calls[0], ["qbtDeleteTorrents", ["h1", "h2"], true], "disk delete removes matching torrents first");
-  eq(h.calls[1], ["deleteMediaFromDisk", [9]], "disk delete deletes media files");
-  eq(
-    h.calls.slice(2),
-    [
-      ["invalidate", "media-list"],
-      ["invalidate", "filter-options"],
-      ["invalidate", "qbt-torrents"],
-      ["invalidate", "media-detail", 9],
-      ["invalidate", "diary"],
-      ["invalidate", "entries"],
-      ["invalidate", "unified-diary"],
-      ["invalidate", "all-entries"],
-      ["close"],
-      ["appToast", "Deleted 2 files from disk"],
-      ["getMediaDetail", 9],
-      ["invalidate", "media-detail", 42],
-      ["invalidate", "watched-episodes", 42],
-      ["invalidate", "media-list"],
-      ["invalidate", "filter-options"],
-    ],
-    "disk delete invalidations then refresh when title stays",
-  );
-  eq(h.appToasts, ["Deleted 2 files from disk"], "disk delete app toast");
-  eq(h.localToasts, [], "disk delete success no local toast");
-  eq(h.state.backCount, 0, "disk delete existing no back");
-}
-{
-  const h = makeHarness();
-  h.calls.push(["before"]);
-  await h.lifecycle.deleteFromDisk(9, [], () => {
-    h.calls.push(["close"]);
-  });
-  eq(
-    h.calls.filter((c) => c[0] === "qbtDeleteTorrents").length,
-    0,
-    "disk delete skips qbt when no matching torrents",
-  );
-  eq(h.calls[1], ["deleteMediaFromDisk", [9]], "disk delete media without torrents");
-  eqIncludes(h.calls.map((c) => c[0]), "close", "disk delete closes dialog");
-}
-{
-  const h = makeHarness({
-    api: {
-      getMediaDetail: async () => {
-        throw new Error("gone");
-      },
-      deleteMediaFromDisk: async () => ({ deleted_files: 1, failed: [] }),
-    },
-  });
-  await h.lifecycle.deleteFromDisk(9, [], () => {
-    h.calls.push(["close"]);
-  });
-  eq(h.appToasts, ["Deleted 1 file from disk"], "disk delete singular toast");
-  eq(h.state.backCount, 1, "disk delete gone backs");
-  eq(h.calls.some((c) => c[0] === "close"), true, "disk delete gone closes dialog");
-  eq(
-    h.calls.slice(-2),
-    [["invalidate", "media-list"], ["onBack"]],
-    "disk delete gone invalidates media list then backs",
-  );
-}
-{
-  const h = makeHarness({
-    api: {
-      deleteMediaFromDisk: async () => ({
-        deleted_files: 1,
-        failed: ["locked.mkv"],
-      }),
-    },
-  });
-  await h.lifecycle.deleteFromDisk(9, [], () => {});
-  eq(
-    h.appToasts,
-    [
-      {
-        message:
-          "Deleted files from disk, but 1 file(s) could not be deleted: locked.mkv",
-        variant: "error",
-        durationMs: 8000,
-      },
-    ],
-    "disk delete failure app toast",
-  );
-  eq(h.state.backCount, 0, "disk delete failure still existing no back");
-}
-{
-  const h = makeHarness({
-    api: {
-      deleteMediaFromDisk: async () => {
-        throw new Error("disk failed");
-      },
-    },
-  });
-  await h.lifecycle.deleteFromDisk(9, [], () => {
-    h.calls.push(["close"]);
-  });
-  eq(
-    h.calls,
-    [["localToast", "disk failed"]],
-    "disk delete error toast without close/invalidation",
-  );
-  eq(h.appToasts, [], "disk delete error no app toast");
 }
 
 // ----- deleteCustomTitle ---------------------------------------------------

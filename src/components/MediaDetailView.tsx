@@ -1412,11 +1412,6 @@ export function MediaDetailView({
     .sort((a, b) => (a.episode ?? 9999) - (b.episode ?? 9999));
 
 
-  const diskDeleteNames = [
-    ...files.map((f) => f.file_name),
-    ...matchingTorrents.map((t) => `${t.name} (torrent)`),
-  ];
-
   return (
     <div className="pb-12">
       {/* Hero with backdrop */}
@@ -1712,14 +1707,12 @@ export function MediaDetailView({
         deleteTorrentTarget={deleteTorrentTarget}
         deletingLibrary={deletingLibrary}
         deletingTorrent={deletingTorrent}
-        diskDeleteNames={diskDeleteNames}
         fixMatchOpen={fixMatchOpen}
         folders={folders}
         item={item}
         lifecycle={titleLifecycle}
         onOpenMedia={onOpenMedia}
         onStartEditing={() => setEditingDetails(true)}
-        matchingTorrents={matchingTorrents}
         setChangePosterOpen={setChangePosterOpen}
         setDeleteLibraryOpen={setDeleteLibraryOpen}
         setDeleteTorrentTarget={setDeleteTorrentTarget}

@@ -448,7 +448,6 @@ pub fn run() {
             commands::folders::rematch_unmatched,
             commands::folders::rematch_items,
             commands::folders::remove_media_items,
-            commands::folders::delete_media_from_disk,
             commands::folders::list_ignored_paths,
             commands::folders::unignore_path,
             commands::folders::unignore_all_paths,

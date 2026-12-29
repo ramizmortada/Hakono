@@ -172,54 +172,6 @@ fn removing_title_can_also_delete_its_entries() {
 }
 
 #[test]
-fn delete_files_keeps_tracked_title_and_prunes_untracked_orphans() {
-    // Tracked title: files removed, title and tracking stay.
-    let (db, path) = test_movie_db("delete_files_tracked");
-    db.conn
-        .lock()
-        .unwrap()
-        .execute(
-            "UPDATE media_items
-             SET track_status = 'completed', watch_status = 'completed',
-                 tier = 'liked', is_favorite = 1
-             WHERE id = 1",
-            [],
-        )
-        .unwrap();
-    let paths = db.list_media_file_paths(&[1]).unwrap();
-    db.finish_delete_media_files(&[1], &paths).unwrap();
-
-    let detail = db.get_media_detail(1).unwrap();
-    assert!(detail.files.is_empty());
-    assert_eq!(detail.item.track_status, "completed");
-    assert_eq!(detail.item.tier.as_deref(), Some("liked"));
-    assert!(detail.item.is_favorite);
-
-    // Clearing tracking afterwards prunes the fileless untracked title.
-    db.clear_media_tracking(1).unwrap();
-    assert!(db.get_media_detail(1).is_err());
-
-    drop(db);
-    remove_db_files(&path);
-
-    // Untracked title: row pruned, diary entry survives detached.
-    let (db, path) = test_movie_db("delete_files_untracked");
-    db.save_entry(&entry_input(None, None, Some("Log")), &[])
-        .unwrap();
-    let paths = db.list_media_file_paths(&[1]).unwrap();
-    db.finish_delete_media_files(&[1], &paths).unwrap();
-
-    assert!(db.get_media_detail(1).is_err());
-    let entries = db.list_all_entries(&empty_entries_query()).unwrap();
-    assert_eq!(entries.len(), 1);
-    assert!(!entries[0].media_exists);
-    assert_eq!(entries[0].title, "Test Movie");
-
-    drop(db);
-    remove_db_files(&path);
-}
-
-#[test]
 fn untrack_clears_playback_progress_and_tracking_but_keeps_title_and_entries() {
     let (db, path) = test_show_db("untrack_reset");
     db.save_entry(&entry_input(Some("completed"), Some("A"), Some("Loved")), &[])

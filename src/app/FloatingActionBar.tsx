@@ -16,7 +16,6 @@ import {
   Sparkles,
   Square,
   Star,
-  Trash,
   Trash2,
   X,
   XCircle,
@@ -72,9 +71,6 @@ interface FloatingActionBarProps {
   openRemoveFromLibraryConfirm: (
     targets: { id: number; title: string }[],
   ) => void;
-  openDiskDeleteConfirm: (
-    targets: { id: number; title: string }[],
-  ) => Promise<void>;
   /** Opens the "delete custom title(s)" confirm dialog for a bulk selection. */
   openCustomTitleDeleteConfirm: (
     targets: { id: number; title: string }[],
@@ -106,7 +102,6 @@ export function FloatingActionBar({
   setAddToListTarget,
   handleBulkClearTracking,
   openRemoveFromLibraryConfirm,
-  openDiskDeleteConfirm,
   openCustomTitleDeleteConfirm,
   raised = false,
   clearSelection,
@@ -128,9 +123,6 @@ export function FloatingActionBar({
           selectAllSource.every((item) => selectedIds.has(item.id));
         const selectedLibraryItems = allItems.filter((item) =>
           selectedIds.has(item.id),
-        );
-        const hasSelectedFiles = selectedLibraryItems.some(
-          (item) => item.file_count > 0,
         );
         return (
           <div
@@ -394,28 +386,6 @@ export function FloatingActionBar({
                   }
                 >
                   <EyeOff className="h-3.5 w-3.5" />
-                </Button>
-              </Tooltip>
-            )}
-            {hasSelectedFiles && (
-              <Tooltip content="Delete from Disk" side="top">
-                <Button
-                  size="icon"
-                  variant="destructive"
-                  className="h-8 w-8"
-                  aria-label="Delete from Disk"
-                  disabled={bulkBusy || selectedIds.size === 0}
-                  onClick={() => {
-                    const targets = allItems
-                      .filter(
-                        (item) =>
-                          selectedIds.has(item.id) && item.file_count > 0,
-                      )
-                      .map((item) => ({ id: item.id, title: item.title }));
-                    void openDiskDeleteConfirm(targets);
-                  }}
-                >
-                  <Trash className="h-3.5 w-3.5" />
                 </Button>
               </Tooltip>
             )}

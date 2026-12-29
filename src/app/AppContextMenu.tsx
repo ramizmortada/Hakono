@@ -53,9 +53,6 @@ interface AppContextMenuProps {
   openRemoveFromLibraryConfirm: (
     targets: { id: number; title: string }[],
   ) => void;
-  openDiskDeleteConfirm: (
-    targets: { id: number; title: string }[],
-  ) => Promise<void>;
   onDeleteCustomTitle: (targets: { id: number; title: string }[]) => void;
   wishlistKeySet: Set<string>;
   setContextMenu: Dispatch<SetStateAction<ContextMenuRequest | null>>;
@@ -82,7 +79,6 @@ export function AppContextMenu({
   showNotice,
   toggleSelectId,
   openRemoveFromLibraryConfirm,
-  openDiskDeleteConfirm,
   onDeleteCustomTitle,
   wishlistKeySet,
   setContextMenu,
@@ -285,9 +281,6 @@ export function AppContextMenu({
           onToggleSelect={toggleSelectId}
           onRemoveFromLibrary={(it) =>
             openRemoveFromLibraryConfirm([{ id: it.id, title: it.title }])
-          }
-          onDeleteFromDisk={(it) =>
-            void openDiskDeleteConfirm([{ id: it.id, title: it.title }])
           }
           onDeleteCustomTitle={(it) =>
             onDeleteCustomTitle([{ id: it.id, title: it.title }])

@@ -124,7 +124,6 @@ interface DeleteDiskDialogProps {
   diskDeleteTarget: DiskDeleteTarget | null;
   clearDiskDeleteTarget: () => void;
   bulkBusy: boolean;
-  handleDeleteFromDisk: (ids: number[]) => Promise<void>;
   handleDeleteCustomTitle: (ids: number[]) => Promise<void>;
   handleRemoveFromLibrary: (
     ids: number[],
@@ -460,7 +459,6 @@ export function DeleteDiskDialog({
   diskDeleteTarget,
   clearDiskDeleteTarget,
   bulkBusy,
-  handleDeleteFromDisk,
   handleDeleteCustomTitle,
   handleRemoveFromLibrary,
 }: DeleteDiskDialogProps) {
@@ -509,32 +507,24 @@ export function DeleteDiskDialog({
           : undefined
       }
       deleteFilesLabel={
-        !removeLibrary
-          ? customTitle
-            ? (diskDeleteTarget?.ids.length ?? 0) > 1
-              ? "Delete Custom Movies"
-              : "Delete Custom Movie"
-            : "Delete from Disk"
+        customTitle
+          ? (diskDeleteTarget?.ids.length ?? 0) > 1
+            ? "Delete Custom Movies"
+            : "Delete Custom Movie"
           : undefined
       }
-      deleteFilesDetail={
-        !removeLibrary && !customTitle
-          ? diskDeleteTarget?.fileNames
-          : undefined
-      }
+      deleteFilesDetail={undefined}
       onOpenChange={(open) => {
         if (!open && !bulkBusy) clearDiskDeleteTarget();
       }}
       onDeleteFiles={
-        removeLibrary
-          ? undefined
-          : () => {
+        customTitle
+          ? () => {
               if (diskDeleteTarget) {
-                void (customTitle
-                  ? handleDeleteCustomTitle(diskDeleteTarget.ids)
-                  : handleDeleteFromDisk(diskDeleteTarget.ids));
+                void handleDeleteCustomTitle(diskDeleteTarget.ids);
               }
             }
+          : undefined
       }
     />
   );

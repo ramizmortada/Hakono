@@ -22,7 +22,7 @@ export interface DiskDeleteTarget {
   title: string;
   description: string;
   fileNames: string[];
-  kind?: "disk" | "custom-title" | "remove-library";
+  kind?: "custom-title" | "remove-library";
 }
 
 export interface LibrarySelectionParams {
@@ -230,34 +230,6 @@ export function useLibrarySelection(params: LibrarySelectionParams) {
     }
   }
 
-  async function openDiskDeleteConfirm(
-    targets: { id: number; title: string }[],
-  ) {
-    if (targets.length === 0) return;
-    const names: string[] = [];
-    for (const t of targets) {
-      try {
-        const detail = await api.getMediaDetail(t.id);
-        names.push(...detail.files.map((f) => f.file_name));
-      } catch {
-        // Title may already be gone; the dialog still cleans up the row.
-      }
-    }
-    const title =
-      targets.length === 1
-        ? `Delete "${targets[0].title}" from disk?`
-        : `Delete files for ${targets.length} titles from disk?`;
-    setDiskDeleteTarget({
-      ids: targets.map((t) => t.id),
-      title,
-      description: `Permanently delete the ${names.length} ${
-        names.length === 1 ? "file" : "files"
-      } below. Tracking is not changed.`,
-      fileNames: names,
-      kind: "disk",
-    });
-  }
-
   function openCustomTitleDeleteConfirm(
     targets: { id: number; title: string }[],
   ) {
@@ -302,41 +274,6 @@ export function useLibrarySelection(params: LibrarySelectionParams) {
       showAppToast(
         `Deleted ${ids.length} custom movie${ids.length === 1 ? "" : "s"}`,
       );
-    } catch (err) {
-      showBulkFeedback(String(err), ids.length, true);
-    } finally {
-      setBulkBusy(false);
-    }
-  }
-
-  async function handleDeleteFromDisk(ids: number[]) {
-    if (bulkBusy || ids.length === 0) return;
-    setBulkBusy(true);
-    try {
-      const result = await api.deleteMediaFromDisk(ids);
-      pruneSelected(ids);
-      setDiskDeleteTarget(null);
-      await refreshAllLists();
-      await queryClient.invalidateQueries({ queryKey: ["qbt-torrents"] });
-      await queryClient.invalidateQueries({ queryKey: ["media-detail"] });
-      await queryClient.invalidateQueries({ queryKey: ["diary"] });
-      await queryClient.invalidateQueries({ queryKey: ["entries"] });
-      await queryClient.invalidateQueries({ queryKey: ["unified-diary"] });
-      await queryClient.invalidateQueries({ queryKey: ["all-entries"] });
-      await queryClient.invalidateQueries({ queryKey: ["ignored-paths"] });
-      if (result.failed.length > 0) {
-        showAppToast({
-          message: `Deleted files from disk, but ${result.failed.length} file(s) could not be deleted: ${result.failed[0]}`,
-          variant: "error",
-          durationMs: 8000,
-        });
-      } else {
-        showAppToast(
-          `Deleted ${result.deleted_files} file${
-            result.deleted_files === 1 ? "" : "s"
-          } from disk`,
-        );
-      }
     } catch (err) {
       showBulkFeedback(String(err), ids.length, true);
     } finally {
@@ -473,8 +410,6 @@ export function useLibrarySelection(params: LibrarySelectionParams) {
     handleRematchItems,
     handleRemoveFromLibrary,
     openRemoveFromLibraryConfirm,
-    openDiskDeleteConfirm,
-    handleDeleteFromDisk,
     openCustomTitleDeleteConfirm,
     handleDeleteCustomTitle,
     handleBulkClearTracking,

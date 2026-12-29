@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ToastContent, ToastOptions } from "@/components/ui/toast";
+import type { ToastContent } from "@/components/ui/toast";
 import type {
   PlannedPriority,
   Tier,
@@ -59,25 +59,6 @@ export function titleRefreshKeys(mediaId: number | null): TitleQueryKey[] {
 /** Invalidation when clearing tracking removed the title entirely. */
 export function clearTrackingGoneKeys(): TitleQueryKey[] {
   return [MEDIA_LIST_KEY, FILTER_OPTIONS_KEY];
-}
-
-/** Awaitable invalidations after disk delete, in their original order. */
-export function diskDeleteKeys(mediaId: number): TitleQueryKey[] {
-  return [
-    MEDIA_LIST_KEY,
-    FILTER_OPTIONS_KEY,
-    QBT_TORRENTS_KEY,
-    mediaDetailKey(mediaId),
-    DIARY_KEY,
-    ENTRIES_KEY,
-    UNIFIED_DIARY_KEY,
-    ALL_ENTRIES_KEY,
-  ];
-}
-
-/** Invalidation when disk delete removed the title entirely. */
-export function diskDeleteGoneKeys(): TitleQueryKey[] {
-  return [MEDIA_LIST_KEY];
 }
 
 /** Awaitable invalidations after deleting a custom title. */
@@ -236,25 +217,6 @@ export function notifyToggleMessage(
     : "Added to Notifying — you will be notified when available";
 }
 
-export interface DiskDeleteResult {
-  deleted_files: number;
-  failed: string[];
-}
-
-export function diskDeleteToast(result: DiskDeleteResult): ToastContent {
-  if (result.failed.length > 0) {
-    const toast: ToastOptions = {
-      message: `Deleted files from disk, but ${result.failed.length} file(s) could not be deleted: ${result.failed[0]}`,
-      variant: "error",
-      durationMs: 8000,
-    };
-    return toast;
-  }
-  return `Deleted ${result.deleted_files} file${
-    result.deleted_files === 1 ? "" : "s"
-  } from disk`;
-}
-
 // ----- pure policies -------------------------------------------------------
 
 export function shouldUpdateMood(
@@ -350,7 +312,6 @@ export interface TitleLifecycleApi {
   setMood(mediaId: number, mood: string): Promise<unknown>;
   trackDiscoverTitle(params: TrackDiscoverParams): Promise<number>;
   qbtDeleteTorrents(hashes: string[], deleteFiles: boolean): Promise<unknown>;
-  deleteMediaFromDisk(mediaIds: number[]): Promise<DiskDeleteResult>;
   deleteCustomTitle(mediaId: number): Promise<unknown>;
   removeMediaItems(
     mediaIds: number[],
@@ -429,11 +390,6 @@ export interface DetailDialogsLifecycle {
   removeTorrent(
     target: TorrentItem,
     deleteFiles: boolean,
-    closeDialog: () => void,
-  ): Promise<void>;
-  deleteFromDisk(
-    mediaId: number,
-    matchingTorrents: TorrentItem[],
     closeDialog: () => void,
   ): Promise<void>;
   deleteCustomTitle(mediaId: number, closeDialog: () => void): Promise<void>;
@@ -712,36 +668,6 @@ export function createTitleLifecycle(
     }
   }
 
-  async function deleteFromDisk(
-    mediaId: number,
-    matchingTorrents: TorrentItem[],
-    closeDialog: () => void,
-  ): Promise<void> {
-    try {
-      if (matchingTorrents.length > 0) {
-        await api.qbtDeleteTorrents(
-          matchingTorrents.map((t) => t.hash),
-          true,
-        );
-      }
-      const result = await api.deleteMediaFromDisk([mediaId]);
-      await invalidateKeys(queryClient, diskDeleteKeys(mediaId));
-      closeDialog();
-      showAppToast(diskDeleteToast(result));
-      // Delete from Disk is files-only: the title and its tracking stay
-      // unless it had nothing else on it.
-      const stillExists = await mediaStillExists(mediaId);
-      if (!stillExists) {
-        await invalidateKeys(queryClient, diskDeleteGoneKeys());
-        onBack();
-      } else {
-        await refresh();
-      }
-    } catch (err) {
-      showToast(errorText(err));
-    }
-  }
-
   async function deleteCustomTitle(
     mediaId: number,
     closeDialog: () => void,
@@ -770,7 +696,6 @@ export function createTitleLifecycle(
     trackDiscoverPlanned,
     trackDiscoverTier,
     removeTorrent,
-    deleteFromDisk,
     deleteCustomTitle,
   };
 }

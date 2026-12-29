@@ -1162,12 +1162,6 @@ pub struct IgnoredPathItem {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DeleteMediaFilesResult {
-    pub deleted_files: usize,
-    pub failed: Vec<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiaryEntryItem {
     pub id: i64,
     pub media_item_id: i64,

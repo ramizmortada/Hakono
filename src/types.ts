@@ -415,11 +415,6 @@ export interface IgnoredPathItem {
   created_at: string;
 }
 
-export interface DeleteMediaFilesResult {
-  deleted_files: number;
-  failed: string[];
-}
-
 export interface DiaryEntryItem {
   id: number;
   media_item_id: number;

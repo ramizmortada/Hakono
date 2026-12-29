@@ -999,8 +999,6 @@ export function App() {
     handleRematchItems,
     handleRemoveFromLibrary,
     openRemoveFromLibraryConfirm,
-    openDiskDeleteConfirm,
-    handleDeleteFromDisk,
     openCustomTitleDeleteConfirm,
     handleDeleteCustomTitle,
     handleBulkClearTracking,
@@ -2225,7 +2223,6 @@ export function App() {
         showNotice={showNotice}
         toggleSelectId={toggleSelectId}
         openRemoveFromLibraryConfirm={openRemoveFromLibraryConfirm}
-        openDiskDeleteConfirm={openDiskDeleteConfirm}
         onDeleteCustomTitle={openCustomTitleDeleteConfirm}
         wishlistKeySet={wishlistKeySet}
         setContextMenu={setContextMenu}
@@ -2290,7 +2287,6 @@ export function App() {
         setAddToListTarget={setAddToListTarget}
         handleBulkClearTracking={handleBulkClearTracking}
         openRemoveFromLibraryConfirm={openRemoveFromLibraryConfirm}
-        openDiskDeleteConfirm={openDiskDeleteConfirm}
         openCustomTitleDeleteConfirm={openCustomTitleDeleteConfirm}
         raised={paginationFooter.footerActive}
         clearSelection={clearSelection}
@@ -2323,7 +2319,6 @@ export function App() {
         diskDeleteTarget={diskDeleteTarget}
         clearDiskDeleteTarget={clearDiskDeleteTarget}
         bulkBusy={bulkBusy}
-        handleDeleteFromDisk={handleDeleteFromDisk}
         handleDeleteCustomTitle={handleDeleteCustomTitle}
         handleRemoveFromLibrary={handleRemoveFromLibrary}
       />

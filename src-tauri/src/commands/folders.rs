@@ -110,40 +110,6 @@ pub(crate) fn remove_media_items(
 }
 
 #[tauri::command]
-pub(crate) fn delete_media_from_disk(
-    state: State<AppState>,
-    media_ids: Vec<i64>,
-) -> Result<models::DeleteMediaFilesResult, String> {
-    let paths = state.db.list_media_file_paths(&media_ids)?;
-    let mut deleted_files = 0usize;
-    let mut failed = Vec::new();
-    let mut gone_paths = Vec::new();
-    for p in paths {
-        let path = std::path::Path::new(&p);
-        if !path.exists() {
-            gone_paths.push(p);
-            continue;
-        }
-        match std::fs::remove_file(path) {
-            Ok(()) => {
-                deleted_files += 1;
-                gone_paths.push(p);
-            }
-            Err(e) => failed.push(format!("{}: {}", p, e)),
-        }
-    }
-    // Files-only delete: the title and its tracking stay in the library; only
-    // titles left with no files and no tracking are pruned.
-    state
-        .db
-        .finish_delete_media_files(&media_ids, &gone_paths)?;
-    Ok(models::DeleteMediaFilesResult {
-        deleted_files,
-        failed,
-    })
-}
-
-#[tauri::command]
 pub(crate) fn list_ignored_paths(state: State<AppState>) -> Result<Vec<models::IgnoredPathItem>, String> {
     state.db.list_ignored_paths()
 }

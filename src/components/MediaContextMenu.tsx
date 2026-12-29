@@ -64,7 +64,6 @@ interface MediaContextMenuProps {
   onResetFolderPoster: (item: MediaItem) => void;
   onToggleSelect: (id: number) => void;
   onRemoveFromLibrary: (item: MediaItem) => void;
-  onDeleteFromDisk?: (item: MediaItem) => void;
   onDeleteCustomTitle?: (item: MediaItem) => void;
   onOpenDetail?: (target: MediaMenuModel) => void;
   onOpenDirector?: (director: string) => void;
@@ -97,7 +96,6 @@ export function MediaContextMenu({
   onResetFolderPoster,
   onToggleSelect,
   onRemoveFromLibrary,
-  onDeleteFromDisk,
   onDeleteCustomTitle,
   onOpenDetail,
   onOpenDirector,
@@ -157,10 +155,6 @@ export function MediaContextMenu({
       Boolean(target.tier) ||
       Boolean(target.isFavorite) ||
       Boolean(target.plannedPriority));
-  const canDeleteFromDisk =
-    isLibraryItem &&
-    Boolean(onDeleteFromDisk) &&
-    (Boolean(playTarget) || target.fileCount > 0);
   const canDeleteCustomTitle =
     isLibraryItem &&
     Boolean(onDeleteCustomTitle) &&
@@ -578,7 +572,6 @@ export function MediaContextMenu({
       {/* Danger Zone: Separated Tracking vs. Local File Actions */}
       {(hasTrackingState && onClearTracking) ||
       Boolean(libraryItem) ||
-      canDeleteFromDisk ||
       canDeleteCustomTitle ? (
         <>
           <div className="my-1.5 border-t border-white/10" />
@@ -607,19 +600,6 @@ export function MediaContextMenu({
               >
                 <EyeOff className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Remove from Library</span>
-              </button>
-            )}
-            {libraryItem && canDeleteFromDisk && onDeleteFromDisk && (
-              <button
-                type="button"
-                onClick={() => {
-                  onDeleteFromDisk(libraryItem);
-                  onClose();
-                }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-red-400 hover:bg-red-500/15 cursor-pointer"
-              >
-                <Trash className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Delete from Disk</span>
               </button>
             )}
             {libraryItem && canDeleteCustomTitle && onDeleteCustomTitle && (

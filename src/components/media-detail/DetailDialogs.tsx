@@ -27,7 +27,6 @@ export interface DetailDialogsProps {
   deleteTorrentTarget: TorrentItem | null;
   deletingLibrary: boolean;
   deletingTorrent: boolean;
-  diskDeleteNames: string[];
   fixMatchOpen: boolean;
   folders: WatchedFolder[];
   handleAddTorrent: (paused: boolean) => void;
@@ -38,7 +37,6 @@ export interface DetailDialogsProps {
   onOpenMedia: (mediaId: number) => void;
   /** Enters inline Edit Details on the open title (after converting to custom). */
   onStartEditing: () => void;
-  matchingTorrents: TorrentItem[];
   optionPreview: TorrentMetadataPreview | null;
   optionPreviewLoading: boolean;
   savePath: string;
@@ -64,7 +62,6 @@ export function DetailDialogs({
   deleteTorrentTarget,
   deletingLibrary,
   deletingTorrent,
-  diskDeleteNames,
   fixMatchOpen,
   folders,
   handleAddTorrent,
@@ -73,7 +70,6 @@ export function DetailDialogs({
   lifecycle,
   onOpenMedia,
   onStartEditing,
-  matchingTorrents,
   optionPreview,
   optionPreviewLoading,
   savePath,
@@ -94,7 +90,6 @@ export function DetailDialogs({
   const queryClient = useQueryClient();
   // Backend only deletes rows with no media_files as custom titles.
   const customTitle = isCustomTitle(item) && (item?.file_count ?? 0) === 0;
-  const canDeleteFiles = customTitle || diskDeleteNames.length > 0;
   const [deleteEntries, setDeleteEntries] = useState(false);
 
   // Fresh dialog each time it opens / switches title: default to keeping entries.
@@ -197,23 +192,13 @@ export function DetailDialogs({
         toggleDescription="Permanently delete every diary entry logged for this title. Off keeps them as standalone entries."
         toggleChecked={deleteEntries}
         onToggleChange={setDeleteEntries}
-        deleteFilesLabel={
-          canDeleteFiles
-            ? customTitle
-              ? "Delete Custom Movie"
-              : "Delete from Disk"
-            : undefined
-        }
+        deleteFilesLabel={customTitle ? "Delete Custom Movie" : undefined}
         deleteFilesDescription={
-          canDeleteFiles
-            ? customTitle
-              ? "Permanently delete this custom movie, its credits and tracking data."
-              : `Permanently delete the ${diskDeleteNames.length} ${
-                  diskDeleteNames.length === 1 ? "item" : "items"
-                } below. Tracking is not changed.`
+          customTitle
+            ? "Permanently delete this custom movie, its credits and tracking data."
             : undefined
         }
-        deleteFilesDetail={customTitle ? undefined : diskDeleteNames}
+        deleteFilesDetail={undefined}
         onOpenChange={setDeleteLibraryOpen}
         onRemoveLibrary={async () => {
           if (!item) return;
@@ -229,22 +214,14 @@ export function DetailDialogs({
           }
         }}
         onDeleteFiles={
-          canDeleteFiles
+          customTitle
             ? async () => {
                 if (!item) return;
                 setDeletingLibrary(true);
                 try {
-                  if (customTitle) {
-                    await lifecycle.deleteCustomTitle(item.id, () =>
-                      setDeleteLibraryOpen(false),
-                    );
-                  } else {
-                    await lifecycle.deleteFromDisk(
-                      item.id,
-                      matchingTorrents,
-                      () => setDeleteLibraryOpen(false),
-                    );
-                  }
+                  await lifecycle.deleteCustomTitle(item.id, () =>
+                    setDeleteLibraryOpen(false),
+                  );
                 } finally {
                   setDeletingLibrary(false);
                 }
