@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import {
+  BookOpen,
+  Check,
   ExternalLink,
   Loader2,
   PenSquare,
@@ -8,9 +10,11 @@ import {
   Unlink,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { getBookDetails, searchBooks, type BookItem } from "@/lib/books/client";
 import { buildImportedCustomTitle } from "@/lib/titleMetadata";
 import { showAppToast } from "@/components/ui/toast";
 import type { MetaCandidate, TmdbSearchCandidate } from "@/types";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,6 +34,8 @@ interface FixMatchDialogProps {
   initialTitle: string;
   initialType: "movie" | "tv" | "book";
   initialYear: number | null;
+  currentWorkId?: string | null;
+  currentTmdbId?: number | null;
   /** True when the title has custom/manually edited details that a match replaces. */
   isManual?: boolean;
   /** True when the title is already a local custom title (hides "Convert to custom title"). */
@@ -76,6 +82,8 @@ export function FixMatchDialog({
   initialTitle,
   initialType,
   initialYear,
+  currentWorkId = null,
+  currentTmdbId = null,
   isManual = false,
   isCustomTitle = false,
   letterboxdUrl = null,
@@ -90,6 +98,7 @@ export function FixMatchDialog({
   const [mediaType, setMediaType] = useState<"movie" | "tv" | "book">(initialType);
   const [year, setYear] = useState(initialYear ? String(initialYear) : "");
   const [results, setResults] = useState<MetaCandidate[]>([]);
+  const [bookResults, setBookResults] = useState<BookItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
   const [converting, setConverting] = useState(false);
@@ -100,6 +109,15 @@ export function FixMatchDialog({
   const [confirmConvert, setConfirmConvert] = useState<
     "plain" | "letterboxd" | null
   >(null);
+
+  useEffect(() => {
+    setQuery(initialTitle);
+    setMediaType(initialType);
+    setYear(initialYear ? String(initialYear) : "");
+    setResults([]);
+    setBookResults([]);
+    setError(null);
+  }, [open, initialTitle, initialType, initialYear]);
 
   // Pending confirmations never carry across a new search or a closed dialog.
   useEffect(() => {
@@ -115,6 +133,15 @@ export function FixMatchDialog({
     setError(null);
     const parsedYear = year.trim() ? Number(year.trim()) : null;
     try {
+      if (mediaType === "book") {
+        const res = await searchBooks(query, 1, 12, {
+          language: "any",
+          year: parsedYear ? String(parsedYear) : undefined,
+        });
+        setBookResults(res.items);
+        setResults([]);
+        return;
+      }
       // TMDB first: exact title/year results are the usual fix for a wrong
       // match. Cinemeta fills in only when TMDB is unavailable or has no
       // results for the query.
@@ -135,10 +162,42 @@ export function FixMatchDialog({
         }
       }
       setResults(list);
+      setBookResults([]);
     } catch (err) {
       setError(String(err));
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleApplyBook(book: BookItem) {
+    if (mediaId == null) return;
+    setApplyingKey(book.id);
+    setError(null);
+    try {
+      const details = await getBookDetails(book.id).catch(() => null);
+      const authorIds = details?.authorDetails?.map((a) => a.id).filter(Boolean) ?? book.authorIds ?? null;
+      const finalMediaId = await api.applyBookMetadataMatch(mediaId, {
+        work_id: book.id,
+        title: details?.title || book.title,
+        authors: details?.authors?.length ? details.authors : book.authors,
+        author_ids: authorIds && authorIds.length > 0 ? authorIds : null,
+        year: details?.firstPublishYear ?? book.firstPublishYear ?? null,
+        overview: details?.overview || book.overview || null,
+        genres: details?.genres?.length ? details.genres : book.genres,
+        themes: details?.themes ?? book.themes,
+        rating: details && details.rating > 0 ? details.rating : book.rating > 0 ? book.rating : null,
+        cover_url: details?.coverImage || book.coverImage || null,
+        page_count: details?.pageCount ?? book.pageCount ?? null,
+        publishers: details?.publishers ?? [],
+        publish_date: details?.publishDate ?? null,
+      });
+      onMatched(typeof finalMediaId === "number" ? finalMediaId : mediaId);
+      onOpenChange(false);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setApplyingKey(null);
     }
   }
 
@@ -263,24 +322,53 @@ export function FixMatchDialog({
         <DialogHeader>
           <DialogTitle>Fix Metadata Match</DialogTitle>
           <DialogDescription>
-            Search TMDB for the right title. Cinemeta is used when TMDB has no
-            results for the query.
+            {mediaType === "book"
+              ? "Search Open Library for the right book work. Your tracking, reading progress, diary entries, lists, and local files stay untouched."
+              : "Search TMDB for the right title. Cinemeta is used when TMDB has no results for the query."}
           </DialogDescription>
         </DialogHeader>
+
+        {mediaType === "book" && currentWorkId && (
+          <div className="mb-3 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Currently matched to Open Library{" "}
+              <span className="font-mono">{currentWorkId}</span>
+            </span>
+          </div>
+        )}
+        {mediaType !== "book" && currentTmdbId != null && currentTmdbId > 0 && (
+          <div className="mb-3 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              Currently matched to TMDB{" "}
+              <span className="font-mono">#{currentTmdbId}</span>
+            </span>
+          </div>
+        )}
 
         <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Title, TMDB ID, or TMDB URL..."
+            placeholder={
+              mediaType === "book"
+                ? "Book title or author..."
+                : "Title, TMDB ID, or TMDB URL..."
+            }
             className="flex-1 min-w-44"
           />
           <Select
             value={mediaType}
-            onChange={(e) => setMediaType(e.target.value as "movie" | "tv")}
+            onChange={(e) => {
+              setMediaType(e.target.value as "movie" | "tv" | "book");
+              setResults([]);
+              setBookResults([]);
+            }}
           >
             <option value="movie">Movie</option>
             <option value="tv">TV Show</option>
+            <option value="book">Book</option>
           </Select>
           <Input
             value={year}
@@ -433,7 +521,69 @@ export function FixMatchDialog({
         )}
 
         <div className="mt-4 max-h-80 space-y-2 overflow-y-auto pr-1">
-          {results.map((c) => {
+          {mediaType === "book" &&
+            bookResults.map((b) => {
+              const isCurrent = Boolean(currentWorkId && b.id === currentWorkId);
+              return (
+              <div
+                key={b.id}
+                className={`flex items-center justify-between gap-3 rounded-lg border p-2.5 ${
+                  isCurrent
+                    ? "border-emerald-500/50 bg-emerald-500/10"
+                    : "border-[hsl(var(--border))] bg-[hsl(var(--background))]"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  {b.coverImage ? (
+                    <img
+                      src={b.coverImage}
+                      alt={b.title}
+                      className="h-14 w-10 rounded object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded bg-zinc-800 text-[hsl(var(--muted-foreground))]">
+                      <BookOpen className="h-4 w-4 opacity-60" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 font-medium text-sm truncate">
+                      <span className="truncate">{b.title}</span>
+                      {b.firstPublishYear && (
+                        <span className="shrink-0 text-[hsl(var(--muted-foreground))]">
+                          ({b.firstPublishYear})
+                        </span>
+                      )}
+                      {isCurrent && (
+                        <Badge variant="secondary" className="shrink-0 text-[10px]">
+                          Current
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-[hsl(var(--muted-foreground))] truncate">
+                      {b.authors.join(", ") || "Unknown Author"}
+                      {b.pageCount ? ` · ${b.pageCount} pages` : ""}
+                      {` · ${b.id}`}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy || isCurrent}
+                  onClick={() => void handleApplyBook(b)}
+                >
+                  {applyingKey === b.id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : isCurrent ? (
+                    "Linked"
+                  ) : (
+                    "Select"
+                  )}
+                </Button>
+              </div>
+              );
+            })}
+          {mediaType !== "book" && results.map((c) => {
             const key = `${c.media_type}-${c.imdb_id ?? c.tmdb_id ?? c.title}`;
             const applyKey = c.imdb_id ?? String(c.tmdb_id ?? c.title);
             return (

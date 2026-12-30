@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Check, Loader2, Search, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Loader2, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { getBookEditions, type BookEditionItem } from "@/lib/books/client";
 import { api } from "@/lib/api";
 import type { MediaItem } from "@/types";
@@ -68,6 +69,15 @@ export function EditionPickerModal({
     });
   }, [editions, formatFilter, languageFilter, search]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleSelect = async (ed: BookEditionItem) => {
@@ -93,27 +103,49 @@ export function EditionPickerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[hsl(var(--background))] shadow-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
-              Switch Edition
-            </h2>
-            <p className="text-xs text-[hsl(var(--muted-foreground))]">
-              Choose a different cover, format, language, or page count for {item.title}
-            </p>
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]"
+      onClick={onClose}
+    >
+      <div
+        className="flex h-full w-full max-w-xl flex-col border-l border-[hsl(var(--border))] bg-[hsl(var(--sidebar))] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-[hsl(var(--border))] px-5 py-4">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {customOpen && (
+              <button
+                type="button"
+                onClick={() => setCustomOpen(false)}
+                aria-label="Back to editions"
+                className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-white/10 hover:text-[hsl(var(--foreground))] cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h2 className="truncate text-base font-semibold text-[hsl(var(--foreground))]">
+                {customOpen ? "Custom Edition" : "Switch Edition"}
+              </h2>
+              <p className="truncate text-xs text-[hsl(var(--muted-foreground))]">
+                {customOpen
+                  ? `Create a custom edition for ${item.title}`
+                  : `Choose a different cover, format, language, or page count for ${item.title}`}
+              </p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label="Close"
             className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-white/10 hover:text-[hsl(var(--foreground))] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="space-y-3 border-b border-white/[0.06] px-5 py-3">
+        {!customOpen && (
+        <div className="space-y-3 border-b border-[hsl(var(--border))]/70 px-5 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[200px] flex-1">
               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
@@ -125,17 +157,18 @@ export function EditionPickerModal({
               />
             </div>
 
-            <select
+            <Select
+              size="sm"
               value={languageFilter}
               onChange={(e) => setLanguageFilter(e.target.value)}
-              className="h-8 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-2.5 text-xs text-[hsl(var(--foreground))]"
+              className="w-40"
             >
               {languages.map((lang) => (
                 <option key={lang} value={lang}>
                   {lang === "All" ? "All Languages" : lang}
                 </option>
               ))}
-            </select>
+            </Select>
 
             {(item.current_page ?? 0) > 0 && (
               <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 p-0.5 text-[11px]">
@@ -187,17 +220,14 @@ export function EditionPickerModal({
             </div>
             <button
               type="button"
-              onClick={() => setCustomOpen((o) => !o)}
-              className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors cursor-pointer ${
-                customOpen
-                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-white/10 bg-white/5 text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
-              }`}
+              onClick={() => setCustomOpen(true)}
+              className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5 text-xs text-[hsl(var(--muted-foreground))] transition-colors hover:text-[hsl(var(--foreground))] cursor-pointer"
             >
               + Custom Edition
             </button>
           </div>
         </div>
+        )}
 
         <div className="flex-1 overflow-y-auto p-4">
           {customOpen ? (
@@ -220,16 +250,17 @@ export function EditionPickerModal({
                   <label className="text-xs text-[hsl(var(--muted-foreground))]">
                     Format
                   </label>
-                  <select
+                  <Select
+                    size="sm"
                     value={customFormat}
                     onChange={(e) => setCustomFormat(e.target.value)}
-                    className="h-8 w-full rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-2 text-xs text-[hsl(var(--foreground))]"
+                    className="w-full"
                   >
                     <option value="Paperback">Paperback</option>
                     <option value="Hardcover">Hardcover</option>
                     <option value="E-Book">E-Book</option>
                     <option value="Audiobook">Audiobook</option>
-                  </select>
+                  </Select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs text-[hsl(var(--muted-foreground))]">
@@ -363,12 +394,6 @@ export function EditionPickerModal({
               })}
             </div>
           )}
-        </div>
-
-        <div className="flex justify-end border-t border-white/[0.08] px-5 py-3">
-          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
-            Close
-          </Button>
         </div>
       </div>
     </div>

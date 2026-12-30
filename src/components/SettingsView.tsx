@@ -692,8 +692,8 @@ export function SettingsView({
       {/* Folders & Scan */}
       <div id="settings-folders" className="scroll-mt-10 space-y-8">
       <section className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1">
             <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
               <Film className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
               <span>Movie Folders</span>
@@ -702,7 +702,7 @@ export function SettingsView({
               All videos inside these folders are scanned strictly as Movies.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
@@ -752,8 +752,8 @@ export function SettingsView({
 
       {/* TV Show Folders */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1">
             <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
               <Tv className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
               <span>TV Show Folders</span>
@@ -762,7 +762,7 @@ export function SettingsView({
               Episodes inside subfolders are grouped by show name and matched as TV Series.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
@@ -812,8 +812,8 @@ export function SettingsView({
 
       {/* Book Folders */}
       <section className="space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-1">
             <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
               <BookOpen className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
               <span>Book Folders</span>
@@ -822,7 +822,7 @@ export function SettingsView({
               Ebooks (PDF, EPUB, MOBI...) and audiobooks (M4B, MP3...) inside these folders are scanned and matched as Books.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button
               variant="secondary"
               size="sm"

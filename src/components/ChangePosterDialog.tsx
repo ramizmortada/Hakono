@@ -52,8 +52,9 @@ export function ChangePosterDialog({
         <DialogHeader>
           <DialogTitle>Choose Poster — {item.title}</DialogTitle>
           <DialogDescription>
-            Pick an alternate poster from TMDB, paste an image URL, or upload a
-            poster image.
+            {item.media_type === "book"
+              ? "Paste an image URL or upload a cover image."
+              : "Pick an alternate poster from TMDB, paste an image URL, or upload a poster image."}
           </DialogDescription>
         </DialogHeader>
 
@@ -62,6 +63,7 @@ export function ChangePosterDialog({
           tmdbId={item.tmdb_id ?? null}
           mediaType={item.media_type}
           active={open}
+          hideTmdbTab={item.media_type === "book"}
           onApplyTmdb={async (filePath) => {
             if (item.tmdb_id == null) {
               throw new Error("This title isn't matched to TMDB yet.");

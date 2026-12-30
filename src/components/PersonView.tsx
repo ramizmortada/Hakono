@@ -149,8 +149,8 @@ export function PersonView({
   });
 
   const { data: libraryBooks = [] } = useQuery({
-    queryKey: ["media-list", "book"],
-    queryFn: () => api.listMedia({ media_type: "book" }),
+    queryKey: ["media-list", "book", "include-untracked"],
+    queryFn: () => api.listMedia({ media_type: "book", include_untracked: true }),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -224,11 +224,16 @@ export function PersonView({
 
   const bookItems = useMemo<DiscoverItem[]>(() => {
     const lowerPerson = personName.trim().toLowerCase();
+    const authorNameSet = new Set<string>([lowerPerson]);
+    if (olAuthor?.name) authorNameSet.add(olAuthor.name.trim().toLowerCase());
+    for (const alt of olAuthor?.alternateNames ?? []) {
+      if (alt.trim()) authorNameSet.add(alt.trim().toLowerCase());
+    }
     const authorLibBooks = libraryBooks.filter((lib) => {
       const authors = (lib.director ?? "")
         .split(",")
         .map((s) => s.trim().toLowerCase());
-      return authors.includes(lowerPerson);
+      return authors.some((a) => authorNameSet.has(a));
     });
 
     const STOP_TOKENS = new Set([
@@ -385,8 +390,10 @@ export function PersonView({
         work_id: w.id,
         title: w.title,
         year: w.firstPublishYear,
-        director: w.authors.join(", ") || olAuthor?.name || personName,
-        authors: w.authors.length > 0 ? w.authors : [olAuthor?.name || personName],
+        // Use the profile's display name (e.g. "Osho") instead of Open Library's
+        // alternate/former name (e.g. "Bhagwan Rajneesh") so all cards match.
+        director: personName.trim() || w.authors.join(", ") || olAuthor?.name || personName,
+        authors: [personName.trim() || olAuthor?.name || w.authors[0] || personName],
         genres: w.genres,
         runtime: w.pageCount,
         page_count: w.pageCount,

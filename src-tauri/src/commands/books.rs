@@ -597,6 +597,31 @@ pub(crate) async fn track_book(
 }
 
 #[tauri::command]
+pub(crate) async fn apply_book_metadata_match(
+    state: State<'_, AppState>,
+    media_id: i64,
+    input: TrackBookInput,
+) -> Result<i64, String> {
+    let cached_poster = if let Some(ref url) = input.cover_url {
+        let work_tag = sanitize_cache_key(&input.work_id);
+        let dest = state
+            .cache_dir
+            .join("posters")
+            .join(format!("book_{}_default.jpg", work_tag));
+        download_and_cache_image(crate::shared_http_client(), url, &dest).await
+    } else {
+        None
+    };
+
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || {
+        db.apply_book_metadata_match(media_id, &input, cached_poster.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub(crate) async fn update_book_reading_progress(
     state: State<'_, AppState>,
     input: UpdateBookProgressInput,

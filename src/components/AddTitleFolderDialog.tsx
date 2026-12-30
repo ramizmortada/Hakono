@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { BookOpen, Check, FolderOpen, Loader2, Plus, Search, Wand2 } from "lucide-react";
+import {
+  BookOpen,
+  Check,
+  Film,
+  FolderOpen,
+  Loader2,
+  PanelRightClose,
+  Plus,
+  Search,
+  Tv,
+  Wand2,
+} from "lucide-react";
 import { api } from "@/lib/api";
 import { searchBooks, type BookItem } from "@/lib/books/client";
 import type { TrackBookInput } from "@/types";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select } from "@/components/ui/select";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
+import { Tooltip } from "@/components/ui/tooltip";
 
 type ImportMediaType = "movie" | "tv" | "book";
 type BookSourceKind = "file" | "folder";
@@ -605,6 +610,15 @@ export function AddTitleFolderDialog({
     }
   }
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onOpenChange(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onOpenChange]);
+
   const isBook = mediaType === "book";
   const bookSubmitDisabled =
     loading ||
@@ -612,22 +626,54 @@ export function AddTitleFolderDialog({
     (!selectedBook && !customPicked) ||
     (!selectedBook && customPicked && !bookTitle.trim());
 
+  if (!open) return null;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        onClose={() => onOpenChange(false)}
-        className={isBook ? "max-w-2xl max-h-[88vh] overflow-y-auto" : "max-w-lg"}
-      >
-        <DialogHeader>
-          <DialogTitle>
+    <aside
+      role="dialog"
+      aria-label={isBook ? "Import Book / Audiobook" : "Import Title Folder"}
+      className="relative z-10 flex w-96 shrink-0 flex-col border-l border-[hsl(var(--border))] bg-[hsl(var(--sidebar))]"
+    >
+      {/* Header matching AI Sidebar */}
+      <div className="flex h-16 shrink-0 items-center gap-2 border-b border-[hsl(var(--border))] px-3">
+        <Tooltip content="Close Import Sidebar" side="bottom">
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            className="shrink-0 rounded-md p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
+          >
+            <PanelRightClose className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+        </Tooltip>
+
+        <SegmentedTabs
+          fullWidth
+          ariaLabel="Import media type"
+          value={mediaType}
+          onChange={(next) => {
+            setMediaType(next);
+            setError(null);
+          }}
+          className="flex-1 min-w-0"
+          items={[
+            { id: "movie", label: "Movie", Icon: Film },
+            { id: "tv", label: "TV Show", Icon: Tv },
+            { id: "book", label: "Book", Icon: BookOpen },
+          ]}
+        />
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="mb-4 space-y-1">
+          <h2 className="text-sm font-medium text-[hsl(var(--foreground))]">
             {isBook ? "Import Book / Audiobook" : "Import Title Folder"}
-          </DialogTitle>
-          <DialogDescription>
+          </h2>
+          <p className="text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
             {isBook
               ? "Add a single ebook or audiobook (or a folder of audio parts) to your library, matched with Open Library or imported as a custom book."
               : "Scan a single folder as one Movie (including multi-part videos) or one TV Show without adding it as a source folder."}
-          </DialogDescription>
-        </DialogHeader>
+          </p>
+        </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
@@ -695,36 +741,15 @@ export function AddTitleFolderDialog({
             )}
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[hsl(var(--muted-foreground))]">
-                Media Type
-              </label>
-              <Select
-                value={mediaType}
-                onChange={(e) => {
-                  const next = e.target.value as ImportMediaType;
-                  setMediaType(next);
-                  setError(null);
-                }}
-                className="w-full"
-              >
-                <option value="movie">Movie</option>
-                <option value="tv">TV Show</option>
-                <option value="book">Book / Audiobook</option>
-              </Select>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-[hsl(var(--muted-foreground))]">
-                Release Year (optional)
-              </label>
-              <Input
-                value={isBook ? bookYear : year}
-                onChange={(e) => (isBook ? setBookYear(e.target.value) : setYear(e.target.value))}
-                placeholder="e.g. 2020"
-              />
-            </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-[hsl(var(--muted-foreground))]">
+              Release Year (optional)
+            </label>
+            <Input
+              value={isBook ? bookYear : year}
+              onChange={(e) => (isBook ? setBookYear(e.target.value) : setYear(e.target.value))}
+              placeholder="e.g. 2020"
+            />
           </div>
 
           {isBook ? (
@@ -922,7 +947,7 @@ export function AddTitleFolderDialog({
             </Button>
           </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </div>
+    </aside>
   );
 }

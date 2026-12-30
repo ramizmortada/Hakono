@@ -13,7 +13,6 @@ import { Download, ExternalLink, Loader2 } from "lucide-react";
 import { githubReleaseTagUrl } from "@/lib/github";
 import { AddExternalTorrentDialog } from "@/components/AddExternalTorrentDialog";
 import { AddProfileDialog } from "@/components/AddProfileDialog";
-import { AddTitleFolderDialog } from "@/components/AddTitleFolderDialog";
 import { AddToListDialog } from "@/components/AddToListDialog";
 import { ChangePosterDialog } from "@/components/ChangePosterDialog";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
@@ -135,12 +134,12 @@ export function AppDialogs({
   fixMatchItem,
   setFixMatchItem,
   refreshAllLists,
-  addFolderOpen,
-  setAddFolderOpen,
-  tab,
-  libraryMediaTypeFilter,
-  mediaTypeFilter,
-  openDetail,
+  addFolderOpen: _addFolderOpen,
+  setAddFolderOpen: _setAddFolderOpen,
+  tab: _tab,
+  libraryMediaTypeFilter: _libraryMediaTypeFilter,
+  mediaTypeFilter: _mediaTypeFilter,
+  openDetail: _openDetail,
   onEditDetails,
   externalTorrentSource,
   onExternalTorrentClose,
@@ -215,22 +214,6 @@ export function AppDialogs({
           }}
         />
       )}
-
-      {/* Import Specific Folder as Movie / Show */}
-      <AddTitleFolderDialog
-        open={addFolderOpen}
-        onOpenChange={setAddFolderOpen}
-        defaultType={(() => {
-          const activeType = tab === "library" ? libraryMediaTypeFilter : mediaTypeFilter;
-          if (activeType === "tv") return "tv";
-          if (activeType === "book") return "book";
-          return "movie";
-        })()}
-        onImported={async (newId) => {
-          await refreshAllLists();
-          openDetail(newId);
-        }}
-      />
 
       {/* Add External Magnet Link or .torrent File */}
       <AddExternalTorrentDialog

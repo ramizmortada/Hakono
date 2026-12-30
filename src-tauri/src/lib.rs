@@ -458,6 +458,7 @@ pub fn run() {
             commands::books::find_book_by_work_id,
             commands::books::fetch_goodreads_book_metadata,
             commands::books::track_book,
+            commands::books::apply_book_metadata_match,
             commands::books::update_book_reading_progress,
             commands::books::switch_book_edition,
             commands::books::attach_book_file,

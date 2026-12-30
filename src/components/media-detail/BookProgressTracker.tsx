@@ -151,10 +151,11 @@ export function BookProgressTracker({
 
         <Button
           type="button"
+          variant="default"
           size="sm"
           disabled={saving || currentPage >= totalPages}
           onClick={() => void saveProgress(totalPages)}
-          className="ml-auto h-8 gap-1.5 bg-emerald-600 text-xs text-white hover:bg-emerald-500"
+          className="ml-auto h-8 gap-1.5 text-xs"
         >
           <Check className="h-3.5 w-3.5" />
           Mark Read

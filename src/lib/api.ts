@@ -130,6 +130,8 @@ export const api = {
     }),
   trackBook: (input: TrackBookInput) =>
     invoke<number>("track_book", { input }),
+  applyBookMetadataMatch: (mediaId: number, input: TrackBookInput) =>
+    invoke<number>("apply_book_metadata_match", { mediaId, input }),
   updateBookReadingProgress: (input: UpdateBookProgressInput) =>
     invoke<MediaItem>("update_book_reading_progress", { input }),
   switchBookEdition: (input: SwitchBookEditionInput) =>

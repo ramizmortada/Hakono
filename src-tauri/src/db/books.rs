@@ -191,14 +191,28 @@ impl Database {
                         .to_string()
                 })
                 .filter(|id| !id.is_empty());
-            let existing_person: Option<i64> = conn
-                .query_row(
-                    "SELECT id FROM people WHERE name = ?1 COLLATE NOCASE LIMIT 1",
-                    params![author_name],
+            let existing_by_ol: Option<i64> = if let Some(ref aid) = ol_author_id {
+                conn.query_row(
+                    "SELECT id FROM people WHERE open_library_author_id = ?1 LIMIT 1",
+                    params![aid],
                     |r| r.get(0),
                 )
                 .optional()
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| e.to_string())?
+            } else {
+                None
+            };
+            let existing_person: Option<i64> = match existing_by_ol {
+                Some(pid) => Some(pid),
+                None => conn
+                    .query_row(
+                        "SELECT id FROM people WHERE name = ?1 COLLATE NOCASE LIMIT 1",
+                        params![author_name],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())?,
+            };
             let person_id = if let Some(pid) = existing_person {
                 if let Some(ref aid) = ol_author_id {
                     let _ = conn.execute(
@@ -250,6 +264,183 @@ impl Database {
         }
 
         Ok(media_id)
+    }
+
+    pub fn apply_book_metadata_match(
+        &self,
+        media_id: i64,
+        input: &TrackBookInput,
+        cached_poster_path: Option<&str>,
+    ) -> Result<i64, String> {
+        let work_id = input.work_id.trim();
+        if work_id.is_empty() {
+            return Err("work_id is required".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now = Utc::now().to_rfc3339();
+        // If another book row already owns this work_id (e.g. a scanned local
+        // PDF matching an already-tracked Goodreads book), merge files, entries,
+        // lists, and tracking state into the existing row instead of duplicating.
+        let existing_id: Option<i64> = conn
+            .query_row(
+                "SELECT id FROM media_items WHERE work_id = ?1 AND media_type = 'book' AND id != ?2 LIMIT 1",
+                params![work_id, media_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let target_id = if let Some(eid) = existing_id {
+            super::media::merge_media_item_conn(&conn, media_id, eid, &now)?;
+            eid
+        } else {
+            media_id
+        };
+
+        let authors_str = input
+            .authors
+            .iter()
+            .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|a| !a.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let director = if authors_str.is_empty() {
+            None
+        } else {
+            Some(authors_str)
+        };
+        let genres_json =
+            serde_json::to_string(&input.genres).unwrap_or_else(|_| "[]".to_string());
+        let keywords_json =
+            serde_json::to_string(&input.themes).unwrap_or_else(|_| "[]".to_string());
+        let publishers_json =
+            serde_json::to_string(&input.publishers).unwrap_or_else(|_| "[]".to_string());
+        let poster_val = cached_poster_path.or(input.cover_url.as_deref());
+
+        conn.execute(
+            "UPDATE media_items SET
+                external_id = ?1,
+                work_id = ?1,
+                media_type = 'book',
+                title = ?2,
+                director = COALESCE(?3, director),
+                year = COALESCE(?4, year),
+                overview = COALESCE(?5, overview),
+                genres_json = CASE WHEN ?6 != '[]' THEN ?6 ELSE genres_json END,
+                keywords_json = CASE WHEN ?7 != '[]' THEN ?7 ELSE keywords_json END,
+                rating = COALESCE(?8, rating),
+                poster_local_path = COALESCE(?9, poster_local_path),
+                page_count = COALESCE(?10, page_count),
+                publishers_json = CASE WHEN ?11 != '[]' THEN ?11 ELSE publishers_json END,
+                publish_date = COALESCE(?12, publish_date),
+                metadata_source = 'auto',
+                updated_at = ?13,
+                sync_dirty = 1
+             WHERE id = ?14",
+            params![
+                work_id,
+                input.title,
+                director,
+                input.year,
+                input.overview,
+                genres_json,
+                keywords_json,
+                input.rating,
+                poster_val,
+                input.page_count,
+                publishers_json,
+                input.publish_date,
+                now,
+                target_id,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        // Replace author credits cleanly while preserving people.id and existing links.
+        // Collect the canonical local person names (e.g. "Osho" instead of OL's
+        // "Bhagwan Rajneesh") so media_items.director stays consistent.
+        let _ = conn.execute(
+            "DELETE FROM credits WHERE media_id = ?1 AND department = 'Writing' AND job = 'Author'",
+            params![target_id],
+        );
+        let mut canonical_authors: Vec<String> = Vec::new();
+        for (pos, raw_author) in input.authors.iter().enumerate() {
+            let author_name = raw_author
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if author_name.is_empty() {
+                continue;
+            }
+            let ol_author_id: Option<String> = input
+                .author_ids
+                .as_ref()
+                .and_then(|ids| ids.get(pos))
+                .map(|id| {
+                    id.trim()
+                        .trim_start_matches("/authors/")
+                        .trim_start_matches("authors/")
+                        .to_string()
+                })
+                .filter(|id| !id.is_empty());
+            let existing_by_ol: Option<i64> = if let Some(ref aid) = ol_author_id {
+                conn.query_row(
+                    "SELECT id FROM people WHERE open_library_author_id = ?1 LIMIT 1",
+                    params![aid],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+            } else {
+                None
+            };
+            let existing_person: Option<i64> = match existing_by_ol {
+                Some(pid) => Some(pid),
+                None => conn
+                    .query_row(
+                        "SELECT id FROM people WHERE name = ?1 COLLATE NOCASE LIMIT 1",
+                        params![author_name],
+                        |r| r.get(0),
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())?,
+            };
+            let (person_id, resolved_name) = if let Some(pid) = existing_person {
+                if let Some(ref aid) = ol_author_id {
+                    let _ = conn.execute(
+                        "UPDATE people SET open_library_author_id = ?1, updated_at = ?2
+                         WHERE id = ?3 AND (open_library_author_id IS NULL OR open_library_author_id = '')",
+                        params![aid, now, pid],
+                    );
+                }
+                let local_name: String = conn
+                    .query_row("SELECT name FROM people WHERE id = ?1", params![pid], |r| r.get(0))
+                    .unwrap_or_else(|_| author_name.clone());
+                (pid, local_name)
+            } else {
+                conn.execute(
+                    "INSERT INTO people (name, open_library_author_id, origin, created_at, updated_at)
+                     VALUES (?1, ?2, 'local', ?3, ?3)",
+                    params![author_name, ol_author_id, now],
+                )
+                .map_err(|e| e.to_string())?;
+                (conn.last_insert_rowid(), author_name.clone())
+            };
+            canonical_authors.push(resolved_name);
+            let _ = conn.execute(
+                "INSERT OR IGNORE INTO credits (media_id, person_id, credit_type, department, job, position)
+                 VALUES (?1, ?2, 'crew', 'Writing', 'Author', ?3)",
+                params![target_id, person_id, pos as i32],
+            );
+        }
+        if !canonical_authors.is_empty() {
+            let canonical_dir = canonical_authors.join(", ");
+            let _ = conn.execute(
+                "UPDATE media_items SET director = ?1, updated_at = ?2 WHERE id = ?3",
+                params![canonical_dir, now, target_id],
+            );
+        }
+
+        Ok(target_id)
     }
 
     pub fn update_book_reading_progress(

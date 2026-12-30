@@ -146,6 +146,8 @@ export function DetailDialogs({
             initialTitle={item.title}
             initialType={item.media_type}
             initialYear={item.year}
+            currentWorkId={item.work_id ?? null}
+            currentTmdbId={item.tmdb_id ?? null}
             isManual={item.metadata_source === "manual"}
             isCustomTitle={isCustomTitle(item)}
             letterboxdUrl={item.letterboxd_url ?? null}

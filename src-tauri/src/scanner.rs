@@ -507,27 +507,30 @@ async fn fetch_open_library_by_search(
     }
     let author = author.map(str::trim).filter(|a| !a.is_empty());
 
-    // 1. Title (+ author) query.
+    // 1. Title (+ author) query, sorted by editions so canonical works win.
     let mut url = format!(
-        "https://openlibrary.org/search.json?title={}&limit=5",
+        "https://openlibrary.org/search.json?title={}&sort=editions&limit=8",
         url_encode_query(title)
     );
     if let Some(author) = author {
         url.push_str(&format!("&author={}", url_encode_query(author)));
     }
     if let Some(docs) = fetch_open_library_docs(client, &url).await {
-        if author.is_some() {
-            if let Some(first) = docs.first() {
-                if let Some(enr) = enrichment_from_search_doc(first) {
-                    return Some(enr);
-                }
-            }
-        } else if let Some(doc) = docs
+        if let Some(doc) = docs
             .iter()
-            .find(|doc| search_doc_matches_title(doc, title, None))
+            .find(|doc| search_doc_matches_title(doc, title, author))
         {
             if let Some(enr) = enrichment_from_search_doc(doc) {
                 return Some(enr);
+            }
+        }
+        // Only fall back to the first result with author when its title
+        // overlaps cleanly with the parsed query (never blindly accept junk).
+        if author.is_some() {
+            if let Some(doc) = docs.iter().find(|doc| search_doc_matches_title(doc, title, None)) {
+                if let Some(enr) = enrichment_from_search_doc(doc) {
+                    return Some(enr);
+                }
             }
         }
     }
@@ -535,7 +538,7 @@ async fn fetch_open_library_by_search(
     // 2. Title-only query (author may be a pen name or missing from OL).
     if author.is_some() {
         let url = format!(
-            "https://openlibrary.org/search.json?title={}&limit=5",
+            "https://openlibrary.org/search.json?title={}&sort=editions&limit=8",
             url_encode_query(title)
         );
         if let Some(docs) = fetch_open_library_docs(client, &url).await {

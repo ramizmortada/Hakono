@@ -58,6 +58,7 @@ import { StatsView } from "@/components/StatsView";
 const EntryComposerDialog = lazy(() =>
   import("@/components/EntryComposerDialog").then((m) => ({ default: m.EntryComposerDialog })),
 );
+import { AddTitleFolderDialog } from "@/components/AddTitleFolderDialog";
 const AiAdvisorSidebar = lazy(() =>
   import("@/components/AiAdvisorSidebar").then((m) => ({ default: m.AiAdvisorSidebar })),
 );
@@ -2212,6 +2213,21 @@ export function App() {
           />
         )}
       </div>
+
+      <AddTitleFolderDialog
+        open={addFolderOpen}
+        onOpenChange={setAddFolderOpen}
+        defaultType={(() => {
+          const activeType = tab === "library" ? libraryMediaTypeFilter : mediaTypeFilter;
+          if (activeType === "tv") return "tv";
+          if (activeType === "book") return "book";
+          return "movie";
+        })()}
+        onImported={async (newId) => {
+          await refreshAllLists();
+          openDetail(newId);
+        }}
+      />
 
       <Suspense fallback={null}>
         <AiAdvisorSidebar
