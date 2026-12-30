@@ -1221,7 +1221,23 @@ impl Database {
             )
             .map_err(|e| e.to_string())?;
         }
-
+        // Idempotent: optional AI cleanup per page. ai_text is display-only and
+        // can be cleared (Restore) without touching the original OCR text.
+        if !ocr_cols.iter().any(|c| c == "ai_text") {
+            conn.execute("ALTER TABLE page_ocr_cache ADD COLUMN ai_text TEXT", [])
+                .map_err(|e| e.to_string())?;
+        }
+        if !ocr_cols.iter().any(|c| c == "ai_model") {
+            conn.execute("ALTER TABLE page_ocr_cache ADD COLUMN ai_model TEXT", [])
+                .map_err(|e| e.to_string())?;
+        }
+        if !ocr_cols.iter().any(|c| c == "ai_updated_at") {
+            conn.execute(
+                "ALTER TABLE page_ocr_cache ADD COLUMN ai_updated_at TEXT",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        }
         Ok(conn)
     }
 

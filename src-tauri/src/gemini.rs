@@ -19,14 +19,14 @@ fn build_models_to_try(configured: &str) -> Vec<String> {
     models_to_try
 }
 
-async fn call_gemini_json(
+async fn call_gemini_json_with_model(
     app: Option<&tauri::AppHandle>,
     client: &reqwest::Client,
     api_key: &str,
     models_to_try: &[String],
     body: &Value,
     progress_base: Option<(usize, usize)>,
-) -> Result<String, String> {
+) -> Result<(String, String), String> {
     let url_for_model = |m: &str| {
         format!(
             "https://generativelanguage.googleapis.com/v1beta/models/{}:generateContent",
@@ -36,6 +36,7 @@ async fn call_gemini_json(
 
     let mut last_err = String::new();
     let mut raw_json_opt: Option<Value> = None;
+    let mut matched_model: Option<String> = None;
 
     'outer: for m in models_to_try {
         for attempt in 0..2 {
@@ -79,6 +80,7 @@ async fn call_gemini_json(
                         .await
                         .map_err(|e| format!("Failed to parse Gemini response: {}", e))?;
                     raw_json_opt = Some(parsed);
+                    matched_model = Some(m.clone());
                     break 'outer;
                 }
                 Ok(r) => {
@@ -120,8 +122,274 @@ async fn call_gemini_json(
         .and_then(|p| p.get("text"))
         .and_then(|t| t.as_str())
         .ok_or_else(|| "Gemini returned an empty response.".to_string())?;
+    let model = matched_model.ok_or_else(|| "Gemini returned no model.".to_string())?;
 
-    Ok(text.to_string())
+    Ok((text.to_string(), model))
+}
+
+async fn call_gemini_json(
+    app: Option<&tauri::AppHandle>,
+    client: &reqwest::Client,
+    api_key: &str,
+    models_to_try: &[String],
+    body: &Value,
+    progress_base: Option<(usize, usize)>,
+) -> Result<String, String> {
+    call_gemini_json_with_model(app, client, api_key, models_to_try, body, progress_base)
+        .await
+        .map(|(text, _model)| text)
+}
+
+pub struct CleanedOcrPage {
+    pub text: String,
+    pub model: String,
+}
+
+/// Strip a surrounding markdown code fence if the model wrapped its answer.
+fn strip_code_fence(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if !trimmed.starts_with("```") {
+        return trimmed.to_string();
+    }
+    let without_open = match trimmed.find('\n') {
+        Some(idx) => &trimmed[idx + 1..],
+        None => return trimmed.to_string(),
+    };
+    let body = without_open.trim_end();
+    let body = body.strip_suffix("```").unwrap_or(body);
+    body.trim().to_string()
+}
+
+/// ASCII alphabetic words of at least 6 letters, lowercased. Used to check that
+/// a cleanup did not drop or replace names, titles, or citations.
+fn ascii_words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_ascii_alphabetic())
+        .filter(|w| w.len() >= 6)
+        .map(|w| w.to_ascii_lowercase())
+        .collect()
+}
+
+/// Standalone ASCII numbers (at least 2 digits) not glued to letters. Numbers
+/// inside mixed OCR tokens like "wittgenste1n" are ignored so a fixed
+/// letter/digit confusion does not trip the check.
+fn standalone_ascii_numbers(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let is_standalone_start =
+            chars[i].is_ascii_digit() && (i == 0 || !chars[i - 1].is_ascii_alphanumeric());
+        if is_standalone_start {
+            let start = i;
+            while i < chars.len() && chars[i].is_ascii_digit() {
+                i += 1;
+            }
+            let standalone_end = i == chars.len() || !chars[i].is_ascii_alphabetic();
+            if standalone_end && i - start >= 2 {
+                out.push(chars[start..i].iter().collect());
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0usize; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            cur[j + 1] = (prev[j + 1] + 1)
+                .min(cur[j] + 1)
+                .min(prev[j] + cost);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+fn word_covered(source_word: &str, output_words: &[String]) -> bool {
+    let len = source_word.chars().count();
+    // Tolerate corrected OCR letters in a word, scaled by word length.
+    let allowed = (len / 4).max(1);
+    output_words.iter().any(|candidate| {
+        if candidate == source_word {
+            return true;
+        }
+        let clen = candidate.chars().count();
+        if clen.abs_diff(len) > allowed {
+            return false;
+        }
+        edit_distance(source_word, candidate) <= allowed
+    })
+}
+
+/// Guardrail for AI cleanup output: reject responses that drop or replace
+/// long Latin words (names, titles, citations) or standalone numbers that
+/// were present in the source OCR text. Prevents the model from "correcting"
+/// references from memory or silently losing page content.
+pub fn validate_cleanup_output(source: &str, cleaned: &str) -> Result<(), String> {
+    let output_words = ascii_words(cleaned);
+    for word in ascii_words(source) {
+        if !word_covered(&word, &output_words) {
+            return Err(format!(
+                "AI cleanup changed or dropped original text (e.g. \"{}\"). The original OCR text was kept.",
+                word
+            ));
+        }
+    }
+    // Protect numbers on lines that contain Latin letters (citations,
+    // references, dates in Latin-script footnotes). Numbers inside other
+    // scripts are left to the model, since OCR often misreads them (e.g. a
+    // spurious "1176" in Arabic body text).
+    let output_numbers = standalone_ascii_numbers(cleaned);
+    for line in source.lines() {
+        if !line.chars().any(|c| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        for num in standalone_ascii_numbers(line) {
+            if !output_numbers.iter().any(|n| n == &num) {
+                return Err(format!(
+                    "AI cleanup changed or dropped original text (e.g. \"{}\"). The original OCR text was kept.",
+                    num
+                ));
+            }
+        }
+    }
+    let source_len = source.chars().filter(|c| !c.is_whitespace()).count();
+    let cleaned_len = cleaned.chars().filter(|c| !c.is_whitespace()).count();
+    if source_len >= 80 && cleaned_len * 2 < source_len {
+        return Err(
+            "AI cleanup returned far less text than the page. The original OCR text was kept."
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
+pub const MAX_PAGE_IMAGE_BASE64_BYTES: usize = 12 * 1024 * 1024;
+
+/// Transcribe one scanned page with Gemini from a rendered page image, using
+/// the cached OCR text only as a hint. The original OCR text in the cache is
+/// never modified; callers store the result separately so it can be restored.
+pub async fn cleanup_ocr_text(
+    db: &Database,
+    text: &str,
+    image_base64: Option<&str>,
+) -> Result<CleanedOcrPage, String> {
+    let settings = db.get_settings()?;
+    let api_key = settings.gemini_api_key.trim().to_string();
+    if api_key.is_empty() {
+        return Err("Gemini API key is not configured. Add it in Settings first.".to_string());
+    }
+    let source = text.trim();
+    if source.is_empty() {
+        return Err("There is no OCR text on this page to clean.".to_string());
+    }
+    let image = image_base64.map(str::trim).filter(|i| !i.is_empty());
+    if let Some(img) = image {
+        if img.len() > MAX_PAGE_IMAGE_BASE64_BYTES {
+            return Err("The page image is too large for AI cleanup.".to_string());
+        }
+    }
+    let models_to_try = build_models_to_try(&settings.gemini_model);
+    let system_prompt = "You transcribe one scanned book page from the attached page image. \
+The image is the only source of truth. Transcribe every visible element exactly as printed: \
+body paragraphs, short centered lines and headings, quotations, and footnotes. Preserve the \
+page's original language(s) and script, paragraph breaks, the separation between headings, \
+quotations and footnotes, and reading order. Never translate, summarize, explain, or add \
+content that is not visible on the page. Do not complete, expand, or 'correct' names, titles, \
+citations, numbers, dates, or footnote references: copy them exactly as printed, even if they \
+look wrong. Keep punctuation and quotation marks as printed; do not normalize them. \
+A raw OCR transcription is included only as a hint for spelling hard words; trust the image \
+over the OCR hint, and include text the OCR missed. Return only the transcribed page text, \
+with no commentary or code fences.";
+    let user_parts = match image {
+        Some(img) => json!([
+            { "inlineData": { "mimeType": "image/jpeg", "data": img } },
+            { "text": format!("OCR HINT (may contain errors and omissions):\n{}", source) }
+        ]),
+        None => json!([
+            { "text": format!("OCR TEXT (no image was provided):\n{}", source) }
+        ]),
+    };
+    let body = json!({
+        "systemInstruction": { "parts": [{ "text": system_prompt }] },
+        "contents": [{ "role": "user", "parts": user_parts }],
+        "generationConfig": { "temperature": 0.1, "responseMimeType": "text/plain" }
+    });
+    let client = crate::shared_http_client();
+    let (raw, model) = call_gemini_json_with_model(
+        None,
+        &client,
+        &api_key,
+        &models_to_try,
+        &body,
+        None,
+    )
+    .await?;
+    let cleaned = strip_code_fence(&raw);
+    if cleaned.trim().is_empty() {
+        return Err("Gemini returned an empty cleanup.".to_string());
+    }
+    validate_cleanup_output(source, &cleaned)?;
+    Ok(CleanedOcrPage {
+        text: cleaned,
+        model,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cleanup_guardrail_allows_typo_fixes_and_arabic() {
+        let source = "حياة له، ويكافح لحماية ذلك البعد العميق. Footnote: (1) Wittgensteln, Philosophical Investigations. p.123.";
+        let cleaned = "حياة له؛ ويكافح لحماية ذلك البعد العميق. Footnote: (1) Wittgenstein, Philosophical Investigations. p.123.";
+        assert!(validate_cleanup_output(source, cleaned).is_ok());
+    }
+
+    #[test]
+    fn cleanup_guardrail_rejects_replaced_citation() {
+        let source = "قالها لزوجة طبيبه. Footnote (1) Wittgenstein, Philosophical Investigations. p.123.";
+        let cleaned = "قالها لزوجة طبيبه. (1) G. H. von Wright, \"Ludwig Wittgenstein, a biographical sketch,\" The Philosophical Review 64, no. 4 (1955): 527.";
+        let err = validate_cleanup_output(source, cleaned).unwrap_err();
+        assert!(err.contains("original OCR text was kept"), "unexpected: {err}");
+    }
+
+    #[test]
+    fn cleanup_guardrail_allows_fixing_numbers_outside_latin_lines() {
+        let source = "حياة له، ويكافح لحماية ذلك البعد العميق في عام 1176. ومن المهم أن ننظر إلى هذا الجانب المهمل من الفيلسوف.";
+        let cleaned = "حياة له؛ ويكافح لحماية ذلك البعد العميق في عام ١٩٧٦. ومن المهم أن ننظر إلى هذا الجانب المهمل من الفيلسوف.";
+        assert!(validate_cleanup_output(source, cleaned).is_ok());
+    }
+
+    #[test]
+    fn cleanup_guardrail_rejects_missing_number() {
+        let source = "Some page body text that is long enough to matter here. (1) Wittgenstein 1955 p.123.";
+        let cleaned = "Some page body text that is long enough to matter here. (1) Wittgenstein 1955 p.12.";
+        assert!(validate_cleanup_output(source, cleaned).is_err());
+    }
+
+    #[test]
+    fn cleanup_guardrail_rejects_massively_truncated_output() {
+        let source = "هذا نص عربي طويل نسبيًا لاختبار عدم ضياع محتوى الصفحة عند التنظيف بالذكاء الاصطناعي. وهذا الجزء الثاني من النص لضمان الطول الكافي.";
+        assert!(validate_cleanup_output(source, "نص قصير").is_err());
+    }
+
+    #[test]
+    fn strip_code_fence_removes_wrapper() {
+        assert_eq!(strip_code_fence("```
+hello
+```"), "hello");
+        assert_eq!(strip_code_fence("plain text"), "plain text");
+    }
 }
 
 pub async fn chat_with_library(

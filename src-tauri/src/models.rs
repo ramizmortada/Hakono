@@ -1832,6 +1832,9 @@ pub struct OcrPageRecord {
     pub lang: String,
     pub raw_text: String,
     pub cleaned_text: Option<String>,
+    pub ai_text: Option<String>,
+    pub ai_model: Option<String>,
+    pub ai_updated_at: Option<String>,
     pub updated_at: String,
     pub cache_version: i64,
 }

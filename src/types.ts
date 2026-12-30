@@ -790,6 +790,9 @@ export interface OcrPageRecord {
   lang: string;
   raw_text: string;
   cleaned_text?: string | null;
+  ai_text?: string | null;
+  ai_model?: string | null;
+  ai_updated_at?: string | null;
   updated_at: string;
   cache_version?: number;
 }

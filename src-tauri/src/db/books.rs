@@ -9,7 +9,7 @@ use rusqlite::{params, OptionalExtension};
 /// Bump when the OCR pipeline changes in a way that invalidates cached text
 /// (language handling, cleanup/normalization). Rows with older versions are
 /// ignored on read and regenerated on the next OCR pass.
-pub(crate) const OCR_CACHE_VERSION: i64 = 2;
+pub(crate) const OCR_CACHE_VERSION: i64 = 4;
 
 impl Database {
     pub fn find_book_by_work_id(&self, work_id: &str) -> Result<Option<i64>, String> {
@@ -846,7 +846,7 @@ impl Database {
         // rows (cache_version 1) stay in the DB but are ignored until re-OCR'd.
         let mut stmt = conn
             .prepare(
-                "SELECT file_path, page_number, lang, raw_text, cleaned_text, updated_at, cache_version
+                "SELECT file_path, page_number, lang, raw_text, cleaned_text, ai_text, ai_model, ai_updated_at, updated_at, cache_version
                  FROM page_ocr_cache
                  WHERE file_path = ?1 AND lang = ?2 AND cache_version = ?3
                  ORDER BY page_number ASC",
@@ -862,8 +862,49 @@ impl Database {
                         lang: r.get(2)?,
                         raw_text: r.get(3)?,
                         cleaned_text: r.get(4)?,
-                        updated_at: r.get(5)?,
-                        cache_version: r.get(6)?,
+                        ai_text: r.get(5)?,
+                        ai_model: r.get(6)?,
+                        ai_updated_at: r.get(7)?,
+                        updated_at: r.get(8)?,
+                        cache_version: r.get(9)?,
+                    })
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    /// All valid cached OCR rows for a file across every resolved language.
+    /// Used by Auto mode, where each page may have been OCR'd in a different
+    /// language. Newest row wins when a page exists under several languages.
+    pub fn get_all_ocr_pages(
+        &self,
+        file_path: &str,
+    ) -> Result<Vec<crate::models::OcrPageRecord>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT file_path, page_number, lang, raw_text, cleaned_text, ai_text, ai_model, ai_updated_at, updated_at, cache_version
+                 FROM page_ocr_cache
+                 WHERE file_path = ?1 AND cache_version = ?2
+                 ORDER BY page_number ASC, updated_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(
+                params![file_path.trim(), OCR_CACHE_VERSION],
+                |r| {
+                    Ok(crate::models::OcrPageRecord {
+                        file_path: r.get(0)?,
+                        page_number: r.get(1)?,
+                        lang: r.get(2)?,
+                        raw_text: r.get(3)?,
+                        cleaned_text: r.get(4)?,
+                        ai_text: r.get(5)?,
+                        ai_model: r.get(6)?,
+                        ai_updated_at: r.get(7)?,
+                        updated_at: r.get(8)?,
+                        cache_version: r.get(9)?,
                     })
                 },
             )
@@ -885,6 +926,9 @@ impl Database {
              ON CONFLICT(file_path, page_number, lang) DO UPDATE SET
                  raw_text = excluded.raw_text,
                  cleaned_text = COALESCE(excluded.cleaned_text, page_ocr_cache.cleaned_text),
+                 ai_text = NULL,
+                 ai_model = NULL,
+                 ai_updated_at = NULL,
                  updated_at = excluded.updated_at,
                  cache_version = excluded.cache_version",
             params![
@@ -904,9 +948,99 @@ impl Database {
             lang: lang.to_string(),
             raw_text: input.raw_text.clone(),
             cleaned_text: input.cleaned_text.clone(),
+            ai_text: None,
+            ai_model: None,
+            ai_updated_at: None,
             updated_at: now,
             cache_version: OCR_CACHE_VERSION,
         })
+    }
+
+    /// Fetch one cached OCR row for a specific language.
+    pub fn get_ocr_page(
+        &self,
+        file_path: &str,
+        page_number: i32,
+        lang: &str,
+    ) -> Result<Option<crate::models::OcrPageRecord>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT file_path, page_number, lang, raw_text, cleaned_text, ai_text, ai_model, ai_updated_at, updated_at, cache_version
+                 FROM page_ocr_cache
+                 WHERE file_path = ?1 AND page_number = ?2 AND lang = ?3 AND cache_version = ?4
+                 LIMIT 1",
+            )
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt
+            .query_map(
+                params![file_path.trim(), page_number, lang.trim(), OCR_CACHE_VERSION],
+                |r| {
+                    Ok(crate::models::OcrPageRecord {
+                        file_path: r.get(0)?,
+                        page_number: r.get(1)?,
+                        lang: r.get(2)?,
+                        raw_text: r.get(3)?,
+                        cleaned_text: r.get(4)?,
+                        ai_text: r.get(5)?,
+                        ai_model: r.get(6)?,
+                        ai_updated_at: r.get(7)?,
+                        updated_at: r.get(8)?,
+                        cache_version: r.get(9)?,
+                    })
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        match rows.next() {
+            Some(row) => row.map(Some).map_err(|e| e.to_string()),
+            None => Ok(None),
+        }
+    }
+
+    /// Store the AI-cleaned text for one OCR row without touching the raw OCR
+    /// text, so the cleanup can be restored later.
+    pub fn save_ocr_ai_cleanup(
+        &self,
+        file_path: &str,
+        page_number: i32,
+        lang: &str,
+        ai_text: &str,
+        ai_model: &str,
+    ) -> Result<crate::models::OcrPageRecord, String> {
+        let fp = file_path.trim();
+        let l = lang.trim();
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            let now = Utc::now().to_rfc3339();
+            let updated = conn
+                .execute(
+                    "UPDATE page_ocr_cache SET ai_text = ?1, ai_model = ?2, ai_updated_at = ?3
+                     WHERE file_path = ?4 AND page_number = ?5 AND lang = ?6 AND cache_version = ?7",
+                    params![ai_text, ai_model, now, fp, page_number, l, OCR_CACHE_VERSION],
+                )
+                .map_err(|e| e.to_string())?;
+            if updated == 0 {
+                return Err("Cached OCR page not found for AI cleanup.".to_string());
+            }
+        }
+        self.get_ocr_page(fp, page_number, l)?
+            .ok_or_else(|| "Cached OCR page not found after AI cleanup.".to_string())
+    }
+
+    /// Remove the AI cleanup for a page across all languages (Restore).
+    pub fn clear_ocr_ai_cleanup(
+        &self,
+        file_path: &str,
+        page_number: i32,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE page_ocr_cache SET ai_text = NULL, ai_model = NULL, ai_updated_at = NULL
+             WHERE file_path = ?1 AND page_number = ?2",
+            params![file_path.trim(), page_number],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     /// Clear cached OCR text for one language of a file, or every language when
@@ -955,6 +1089,22 @@ impl Database {
             stmt.execute(params![fp, l, page])
                 .map_err(|e| e.to_string())?;
         }
+        Ok(())
+    }
+
+    /// Delete one cached page across every resolved language. Used before a
+    /// forced per-page Re-OCR so no stale row survives under another language.
+    pub fn delete_ocr_page_any_lang(
+        &self,
+        file_path: &str,
+        page_number: i32,
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM page_ocr_cache WHERE file_path = ?1 AND page_number = ?2",
+            params![file_path.trim(), page_number],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(())
     }
 }

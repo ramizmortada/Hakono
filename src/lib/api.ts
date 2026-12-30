@@ -146,10 +146,29 @@ export const api = {
     invoke<MediaItem>("set_primary_book_file", { mediaId, filePath }),
   getOcrPages: (filePath: string, lang: string) =>
     invoke<OcrPageRecord[]>("get_ocr_pages", { filePath, lang }),
+  getAllOcrPages: (filePath: string) =>
+    invoke<OcrPageRecord[]>("get_all_ocr_pages", { filePath }),
   saveOcrPage: (input: SaveOcrPageInput) =>
     invoke<OcrPageRecord>("save_ocr_page", { input }),
   deleteOcrPages: (filePath: string, lang: string, pages: number[]) =>
     invoke<void>("delete_ocr_pages", { filePath, lang, pages }),
+  deleteOcrPage: (filePath: string, pageNumber: number) =>
+    invoke<void>("delete_ocr_page", { filePath, pageNumber }),
+  cleanupOcrPage: (
+    filePath: string,
+    pageNumber: number,
+    lang: string,
+    imageBase64: string,
+  ) =>
+    invoke<OcrPageRecord>("cleanup_ocr_page", {
+      filePath,
+      pageNumber,
+      lang,
+      imageBase64,
+    }),
+  cancelAiCleanup: () => invoke<void>("cancel_ai_cleanup"),
+  clearOcrAiCleanup: (filePath: string, pageNumber: number) =>
+    invoke<void>("clear_ocr_ai_cleanup", { filePath, pageNumber }),
   clearOcrCache: (filePath: string, lang?: string) =>
     invoke<void>("clear_ocr_cache", { filePath, lang: lang ?? null }),
   readLocalBookBytes: (path: string) =>

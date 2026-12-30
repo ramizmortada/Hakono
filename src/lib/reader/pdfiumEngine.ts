@@ -1,4 +1,5 @@
 import { init, type WrappedPdfiumModule } from "@embedpdf/pdfium";
+import type { PdfPageTextLayout, PdfTextLine } from "./pageStructure";
 
 // PDFium render flags (from fpdfview.h)
 const FPDF_ANNOT = 0x01;
@@ -287,6 +288,240 @@ export class PdfiumDocument {
           mod.pdfium.wasmExports.free(bufPtr);
         }
       } finally {
+        mod.FPDFText_ClosePage(textPagePtr);
+        mod.FPDF_ClosePage(pagePtr);
+      }
+    });
+  }
+
+  /**
+   * Extract geometric text lines for a 0-indexed page: each line's text plus
+   * font size, bold flag, and bounding box (points, top/bottom measured from
+   * the top edge). Used to detect headings, lists, quotes and footnotes in the
+   * reader view. Coordinates use PDFium's bottom-left origin internally and are
+   * converted here.
+   */
+  extractPageLines(pageIndex: number): Promise<PdfPageTextLayout> {
+    return enqueue(() => {
+      const empty = (width = 612, height = 792): PdfPageTextLayout => ({
+        lines: [],
+        pageWidth: width,
+        pageHeight: height,
+      });
+      if (this.closed || pageIndex < 0 || pageIndex >= this.pageCount) return empty();
+      const mod = this.mod;
+      const pagePtr = mod.FPDF_LoadPage(this.docPtr, pageIndex);
+      if (!pagePtr) return empty();
+      const pageW = mod.FPDF_GetPageWidthF(pagePtr) || 612;
+      const pageH = mod.FPDF_GetPageHeightF(pagePtr) || 792;
+      const textPagePtr = mod.FPDFText_LoadPage(pagePtr);
+      if (!textPagePtr) {
+        mod.FPDF_ClosePage(pagePtr);
+        return empty(pageW, pageH);
+      }
+      const { wasmExports } = mod.pdfium;
+      const boxPtr = wasmExports.malloc(32);
+      const loosePtr = wasmExports.malloc(16);
+      try {
+        const charCount = mod.FPDFText_CountChars(textPagePtr);
+        if (charCount <= 0 || !boxPtr) return empty(pageW, pageH);
+
+        interface RawChar {
+          ch: string;
+          left: number;
+          right: number;
+          top: number;
+          bottom: number;
+          size: number;
+          bold: boolean;
+        }
+
+        const rawLines: RawChar[][] = [];
+        let cur: RawChar[] = [];
+        // Loose (font-height) vertical band of the open line. Tight glyph
+        // boxes differ wildly between letters and punctuation, which used to
+        // split a single visual row whenever the font changed mid-line.
+        let curLooseTop = 0;
+        let curLooseBottom = 0;
+        let curRight = 0;
+        const flushLine = () => {
+          if (cur.length > 0) rawLines.push(cur);
+          cur = [];
+          curRight = 0;
+        };
+
+        for (let i = 0; i < charCount; i++) {
+          const unicode = mod.FPDFText_GetUnicode(textPagePtr, i);
+          if (!unicode) continue;
+          // PDFium inserts synthetic line breaks between separate text runs
+          // even when they continue on the same visual line, so rows are
+          // separated purely by geometry below.
+          if (unicode === 10 || unicode === 13) continue;
+          if (
+            !mod.FPDFText_GetCharBox(
+              textPagePtr,
+              i,
+              boxPtr,
+              boxPtr + 8,
+              boxPtr + 16,
+              boxPtr + 24,
+            )
+          ) {
+            continue;
+          }
+          const view = new DataView(getHeapU8(mod).buffer);
+          const left = view.getFloat64(boxPtr, true);
+          const right = view.getFloat64(boxPtr + 8, true);
+          const bottomRaw = view.getFloat64(boxPtr + 16, true);
+          const topRaw = view.getFloat64(boxPtr + 24, true);
+          if (!(right > left) || !(topRaw > bottomRaw)) continue;
+          // PDF user space has its origin bottom-left; flip so top is the
+          // distance from the top edge of the page.
+          const top = pageH - topRaw;
+          const bottom = pageH - bottomRaw;
+          const size = mod.FPDFText_GetFontSize(textPagePtr, i) || 0;
+          const weight = mod.FPDFText_GetFontWeight(textPagePtr, i) || 0;
+          const ch = String.fromCodePoint(unicode);
+          if (!ch.trim()) {
+            // Keep whitespace only inside an open line so words stay apart.
+            if (cur.length > 0) {
+              cur.push({ ch, left, right, top, bottom, size, bold: false });
+            }
+            continue;
+          }
+          let looseTop = top;
+          let looseBottom = bottom;
+          if (loosePtr && mod.FPDFText_GetLooseCharBox) {
+            if (mod.FPDFText_GetLooseCharBox(textPagePtr, i, loosePtr)) {
+              const lview = new DataView(getHeapU8(mod).buffer);
+              const lTopRaw = lview.getFloat32(loosePtr + 4, true);
+              const lBottomRaw = lview.getFloat32(loosePtr + 12, true);
+              if (lTopRaw > lBottomRaw) {
+                looseTop = pageH - lTopRaw;
+                looseBottom = pageH - lBottomRaw;
+              }
+            }
+          }
+          if (cur.length > 0) {
+            const overlap =
+              Math.min(looseBottom, curLooseBottom) - Math.max(looseTop, curLooseTop);
+            const minHeight = Math.max(
+              0.5,
+              Math.min(looseBottom - looseTop, curLooseBottom - curLooseTop),
+            );
+            const tooFarRight = left - curRight > Math.max(size, 12) * 3;
+            if (overlap / minHeight < 0.5 || tooFarRight) flushLine();
+          }
+          if (cur.length === 0) {
+            curLooseTop = looseTop;
+            curLooseBottom = looseBottom;
+          } else {
+            curLooseTop = Math.min(curLooseTop, looseTop);
+            curLooseBottom = Math.max(curLooseBottom, looseBottom);
+          }
+          curRight = Math.max(curRight, right);
+          cur.push({ ch, left, right, top, bottom, size, bold: weight >= 600 });
+        }
+        flushLine();
+
+        const lines: PdfTextLine[] = [];
+        for (const chars of rawLines) {
+          const text = chars
+            .map((c) => c.ch)
+            .join("")
+            .replace(/\s+/g, " ")
+            .trim();
+          if (!text) continue;
+          const visible = chars.filter((c) => c.ch.trim());
+          if (visible.length === 0) continue;
+          const sizeWeight = visible.reduce((sum, c) => sum + c.ch.length, 0) || visible.length;
+          const fontSize =
+            visible.reduce((sum, c) => sum + c.size * c.ch.length, 0) / sizeWeight;
+          const boldCount = visible.filter((c) => c.bold).length;
+          lines.push({
+            text,
+            fontSize: Math.round(fontSize * 100) / 100,
+            bold: boldCount / visible.length >= 0.5,
+            x: Math.min(...visible.map((c) => c.left)),
+            right: Math.max(...visible.map((c) => c.right)),
+            top: Math.min(...visible.map((c) => c.top)),
+            bottom: Math.max(...visible.map((c) => c.bottom)),
+          });
+        }
+        // Bullet dots are often vector shapes, not characters, so they never
+        // appear in the text layer. Find small square-ish filled paths and
+        // attach a bullet marker to the text line they sit beside.
+        const bulletRects: { left: number; right: number; top: number; bottom: number }[] = [];
+        try {
+          const objCount = mod.FPDFPage_CountObjects(pagePtr);
+          const boundsPtr = wasmExports.malloc(32);
+          if (boundsPtr) {
+            try {
+              const dv = new DataView(getHeapU8(mod).buffer);
+              for (let i = 0; i < objCount; i++) {
+                const obj = mod.FPDFPage_GetObject(pagePtr, i);
+                if (!obj || mod.FPDFPageObj_GetType(obj) !== 2) continue;
+                if (
+                  !mod.FPDFPageObj_GetBounds(
+                    obj,
+                    boundsPtr,
+                    boundsPtr + 8,
+                    boundsPtr + 16,
+                    boundsPtr + 24,
+                  )
+                ) {
+                  continue;
+                }
+                const left = dv.getFloat32(boundsPtr, true);
+                const bottomRaw = dv.getFloat32(boundsPtr + 8, true);
+                const right = dv.getFloat32(boundsPtr + 16, true);
+                const topRaw = dv.getFloat32(boundsPtr + 24, true);
+                const w = right - left;
+                const h = topRaw - bottomRaw;
+                if (w < 1.5 || h < 1.5 || w > 16 || h > 16) continue;
+                const ratio = w / h;
+                if (ratio < 0.5 || ratio > 2) continue;
+                bulletRects.push({
+                  left,
+                  right,
+                  top: pageH - topRaw,
+                  bottom: pageH - bottomRaw,
+                });
+              }
+            } finally {
+              wasmExports.free(boundsPtr);
+            }
+          }
+        } catch {
+          // Page-object enumeration is optional; skip graphic bullet detection.
+        }
+
+        let listColumnX: number | undefined;
+        if (bulletRects.length > 0) {
+          const used = new Set<number>();
+          for (const line of lines) {
+            for (let b = 0; b < bulletRects.length; b++) {
+              if (used.has(b)) continue;
+              const rect = bulletRects[b];
+              const centerY = (rect.top + rect.bottom) / 2;
+              if (centerY < line.top - 4 || centerY > line.bottom + 4) continue;
+              if (rect.right > line.x + 4) continue;
+              if (line.x - rect.right > Math.max(line.fontSize * 3.5, 36)) continue;
+              used.add(b);
+              line.text = `• ${line.text}`;
+              listColumnX =
+                listColumnX === undefined ? line.x : Math.min(listColumnX, line.x);
+              break;
+            }
+          }
+        }
+
+        const layout: PdfPageTextLayout = { lines, pageWidth: pageW, pageHeight: pageH };
+        if (listColumnX !== undefined) layout.listColumnX = listColumnX;
+        return layout;
+      } finally {
+        if (boxPtr) wasmExports.free(boxPtr);
+        if (loosePtr) wasmExports.free(loosePtr);
         mod.FPDFText_ClosePage(textPagePtr);
         mod.FPDF_ClosePage(pagePtr);
       }

@@ -3,12 +3,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { PdfiumDocument } from "@/lib/reader/pdfiumEngine";
-import {
-  hasUsableEmbeddedText,
-  isOcrTextPlausibleForLang,
-  OcrWorkerManager,
-  type OcrLang,
-} from "@/lib/reader/ocrEngine";
+import { hasUsableEmbeddedText } from "@/lib/reader/ocrEngine";
+import { detectScannedPdf } from "@/lib/reader/pageStructure";
 import {
   ReaderControlBar,
   ReaderHeader,
@@ -36,7 +32,6 @@ interface BookReaderViewProps {
 }
 
 const PREFS_KEY = "watchflow_reader_prefs_v1";
-
 interface ReaderPrefs {
   theme: ReaderTheme;
   fontSize: number;
@@ -45,7 +40,6 @@ interface ReaderPrefs {
   lineHeight: ReaderLineHeight;
   columnWidth: ReaderColumnWidth;
   viewMode: PdfViewMode;
-  ocrLang: OcrLang;
 }
 
 function loadPrefs(): ReaderPrefs {
@@ -83,10 +77,6 @@ function loadPrefs(): ReaderPrefs {
             ? parsed.columnWidth
             : "normal",
         viewMode: parsed.viewMode === "reader" ? "reader" : "pdf",
-        ocrLang:
-          parsed.ocrLang === "ara" || parsed.ocrLang === "eng+ara"
-            ? parsed.ocrLang
-            : "eng",
       };
     }
   } catch {
@@ -100,7 +90,6 @@ function loadPrefs(): ReaderPrefs {
     lineHeight: "regular",
     columnWidth: "normal",
     viewMode: "pdf",
-    ocrLang: "eng",
   };
 }
 
@@ -161,30 +150,9 @@ export function BookReaderView({
     };
   }, []);
   const [viewMode, setViewMode] = useState<PdfViewMode>(initialPrefs.viewMode);
-  const [ocrLang, setOcrLang] = useState<OcrLang>(initialPrefs.ocrLang);
-  const [ocrCache, setOcrCache] = useState<Map<number, string>>(() => new Map());
-  const [ocrRunning, setOcrRunning] = useState(false);
-  const [ocrActivePage, setOcrActivePage] = useState<number | null>(null);
-  const [ocrErrors, setOcrErrors] = useState<Map<number, string>>(() => new Map());
-  const ocrEmptyPagesRef = useRef<Set<number>>(new Set());
-  const ocrAutoStartedRef = useRef(false);
-  const ocrUserPausedRef = useRef(false);
-  const ocrWorkerRef = useRef<OcrWorkerManager | null>(null);
-  const ocrQueueRef = useRef<number[]>([]);
-  const ocrRunningRef = useRef(false);
-  const ocrLangRef = useRef<OcrLang>(ocrLang);
-  const ocrCacheRef = useRef<Map<number, string>>(ocrCache);
-  // Bumped whenever a run is cancelled (language switch, pause, clear, unmount)
-  // so stale async results and errors from the old run are discarded.
-  const ocrRunIdRef = useRef(0);
-  const ocrLoopPromiseRef = useRef<Promise<void> | null>(null);
-  const ocrPumpRequestedRef = useRef(false);
-  const ocrCacheRequestRef = useRef(0);
-  const pageRef = useRef(page);
-  pageRef.current = page;
-  ocrLangRef.current = ocrLang;
-  ocrCacheRef.current = ocrCache;
-
+  // Whether the PDF has selectable text. Reader mode is only offered for text
+  // PDFs; scanned image books stay in page (PDF) view.
+  const [pdfKind, setPdfKind] = useState<"text" | "scanned" | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<ReaderSearchHit[]>([]);
@@ -212,340 +180,12 @@ export function BookReaderView({
         lineHeight,
         columnWidth,
         viewMode,
-        ocrLang,
       };
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     } catch {
       // ignore storage errors
     }
-  }, [theme, fontSize, fontFamily, bold, lineHeight, columnWidth, viewMode, ocrLang]);
-
-  // Load cached OCR pages for the current PDF and language
-  useEffect(() => {
-    if (format !== "PDF") return;
-    let cancelled = false;
-    const requestId = ++ocrCacheRequestRef.current;
-    api
-      .getOcrPages(target.filePath, ocrLang)
-      .then((rows) => {
-        if (cancelled || ocrCacheRequestRef.current !== requestId) return;
-        const map = new Map<number, string>();
-        const implausiblePages: number[] = [];
-        for (const row of rows) {
-          const text = (row.cleaned_text || row.raw_text || "").trim();
-          if (!text) continue;
-          if (!isOcrTextPlausibleForLang(text, ocrLang)) {
-            // Saved under the wrong language: drop it and let OCR redo the page.
-            implausiblePages.push(row.page_number);
-            continue;
-          }
-          map.set(row.page_number, text);
-        }
-        ocrCacheRef.current = map;
-        setOcrCache(map);
-        if (implausiblePages.length > 0) {
-          void api
-            .deleteOcrPages(target.filePath, ocrLang, implausiblePages)
-            .catch(() => {});
-        }
-      })
-      .catch(() => {
-        if (!cancelled && ocrCacheRequestRef.current === requestId) {
-          ocrCacheRef.current = new Map();
-          setOcrCache(new Map());
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [format, target.filePath, ocrLang]);
-
-  // Clean up Tesseract worker on unmount
-  useEffect(() => {
-    return () => {
-      ocrRunIdRef.current++;
-      ocrRunningRef.current = false;
-      ocrQueueRef.current = [];
-      ocrPumpRequestedRef.current = false;
-      void ocrWorkerRef.current?.dispose();
-      ocrWorkerRef.current = null;
-    };
-  }, []);
-
-  const updateOcrRunning = useCallback((running: boolean) => {
-    ocrRunningRef.current = running;
-    setOcrRunning(running);
-  }, []);
-
-  // Keep the ref and state cache in sync inside the async OCR loop so page
-  // dedupe checks never read a stale Map.
-  const setOcrCacheEntry = useCallback((pageNumber: number, text: string) => {
-    const next = new Map(ocrCacheRef.current);
-    next.set(pageNumber, text);
-    ocrCacheRef.current = next;
-    setOcrCache(next);
-  }, []);
-
-  const replaceOcrCache = useCallback((map: Map<number, string>) => {
-    ocrCacheRef.current = map;
-    setOcrCache(map);
-  }, []);
-
-  const pumpOcrQueue = useCallback(async () => {
-    if (!pdfDoc) return;
-    if (ocrLoopPromiseRef.current) {
-      // A loop is already running: ask it to re-check the queue when it finishes
-      // the current pass instead of silently dropping this request.
-      ocrPumpRequestedRef.current = true;
-      await ocrLoopPromiseRef.current.catch(() => {});
-      return;
-    }
-
-    const loop = (async () => {
-      try {
-        do {
-          ocrPumpRequestedRef.current = false;
-          // Capture the run id and language once per pass. Every await is
-          // followed by a run-id check so a cancelled run never saves text,
-          // updates the cache, or reports errors under the wrong language.
-          const runId = ocrRunIdRef.current;
-          const lang = ocrLangRef.current;
-          while (ocrQueueRef.current.length > 0) {
-            if (ocrRunIdRef.current !== runId) break;
-            const nextPage = ocrQueueRef.current.shift()!;
-            if (ocrCacheRef.current.has(nextPage) || ocrEmptyPagesRef.current.has(nextPage)) {
-              continue;
-            }
-            setOcrActivePage(nextPage);
-            setOcrErrors((prev) => {
-              if (!prev.has(nextPage)) return prev;
-              const next = new Map(prev);
-              next.delete(nextPage);
-              return next;
-            });
-            try {
-              const existing = (await pdfDoc.extractPageText(nextPage - 1)).trim();
-              if (ocrRunIdRef.current !== runId) break;
-              // Skip OCR only when embedded text is genuinely usable. Garbled
-              // Arabic (presentation forms / reversed order) still gets OCR.
-              if (hasUsableEmbeddedText(existing, lang)) {
-                ocrEmptyPagesRef.current.add(nextPage);
-                continue;
-              }
-              const { imageData } = await pdfDoc.renderPageToCanvas(nextPage - 1, 2.2, 1);
-              if (ocrRunIdRef.current !== runId) break;
-              if (!ocrWorkerRef.current) {
-                ocrWorkerRef.current = new OcrWorkerManager();
-              }
-              const cleaned = await ocrWorkerRef.current.recognizeImageData(imageData, lang);
-              if (ocrRunIdRef.current !== runId) break;
-              if (cleaned) {
-                await api.saveOcrPage({
-                  file_path: target.filePath,
-                  page_number: nextPage,
-                  lang,
-                  raw_text: cleaned,
-                  cleaned_text: cleaned,
-                });
-                if (ocrRunIdRef.current !== runId) break;
-                setOcrCacheEntry(nextPage, cleaned);
-              } else {
-                // Blank/image-only page with no recognizable text: mark done silently
-                ocrEmptyPagesRef.current.add(nextPage);
-                setOcrCacheEntry(nextPage, "");
-              }
-            } catch (err) {
-              if (ocrRunIdRef.current !== runId) break;
-              const msg = err instanceof Error ? err.message : String(err);
-              console.error("OCR failed on page", nextPage, err);
-              setOcrErrors((prev) => {
-                const next = new Map(prev);
-                next.set(nextPage, msg);
-                return next;
-              });
-              if (msg.includes("Outdated Optimize Dep") || msg.includes("Failed to fetch")) {
-                updateOcrRunning(false);
-                ocrQueueRef.current = [];
-                break;
-              }
-            }
-            if (!ocrRunningRef.current && ocrQueueRef.current.length > 0) {
-              // One-shot page requests finish; background book scan stops when paused
-              break;
-            }
-          }
-        } while (
-          ocrPumpRequestedRef.current &&
-          ocrQueueRef.current.length > 0 &&
-          ocrRunningRef.current
-        );
-      } finally {
-        setOcrActivePage(null);
-      }
-    })();
-
-    ocrLoopPromiseRef.current = loop;
-    try {
-      await loop;
-    } finally {
-      if (ocrLoopPromiseRef.current === loop) {
-        ocrLoopPromiseRef.current = null;
-        if (ocrPumpRequestedRef.current) {
-          ocrPumpRequestedRef.current = false;
-          if (
-            ocrQueueRef.current.length > 0 &&
-            ocrRunningRef.current &&
-            pdfDoc.pageCount > 0
-          ) {
-            void pumpOcrQueue();
-          }
-        }
-        if (ocrQueueRef.current.length === 0 && ocrRunningRef.current) {
-          updateOcrRunning(false);
-        }
-      }
-    }
-  }, [pdfDoc, target.filePath, setOcrCacheEntry, updateOcrRunning]);
-
-  const requestOcrPage = useCallback(
-    (pageNumber: number) => {
-      if (!pdfDoc || pageNumber < 1 || pageNumber > pdfDoc.pageCount) return;
-      if (ocrCacheRef.current.has(pageNumber)) return;
-      const q = ocrQueueRef.current.filter((p) => p !== pageNumber);
-      q.unshift(pageNumber);
-      ocrQueueRef.current = q;
-      void pumpOcrQueue();
-    },
-    [pdfDoc, pumpOcrQueue],
-  );
-
-  const startOcrBook = useCallback(() => {
-    if (!pdfDoc) return;
-    const prioritized: number[] = [];
-    const total = pdfDoc.pageCount;
-    const current = pageRef.current;
-    for (let p = current; p <= Math.min(total, current + 2); p++) {
-      if (!ocrCacheRef.current.has(p) && !ocrEmptyPagesRef.current.has(p)) {
-        prioritized.push(p);
-      }
-    }
-    for (let p = 1; p <= total; p++) {
-      if (
-        !ocrCacheRef.current.has(p) &&
-        !ocrEmptyPagesRef.current.has(p) &&
-        !prioritized.includes(p)
-      ) {
-        prioritized.push(p);
-      }
-    }
-    if (prioritized.length === 0) return;
-    ocrQueueRef.current = prioritized;
-    ocrPumpRequestedRef.current = false;
-    updateOcrRunning(true);
-    void pumpOcrQueue();
-  }, [pdfDoc, pumpOcrQueue, updateOcrRunning]);
-
-  const toggleOcrBook = useCallback(() => {
-    if (!pdfDoc) return;
-    if (ocrRunningRef.current) {
-      ocrUserPausedRef.current = true;
-      // Invalidate the in-flight page so its result is discarded.
-      ocrRunIdRef.current++;
-      ocrQueueRef.current = [];
-      ocrPumpRequestedRef.current = false;
-      updateOcrRunning(false);
-      return;
-    }
-    ocrUserPausedRef.current = false;
-    startOcrBook();
-  }, [pdfDoc, startOcrBook, updateOcrRunning]);
-
-  const handleOcrLangChange = useCallback(
-    (lang: OcrLang) => {
-      if (lang === ocrLangRef.current) return;
-      // Restart in the new language if OCR was running, or if the reader-mode
-      // auto-OCR policy is active and the user has not explicitly paused it.
-      const shouldRestart =
-        ocrRunningRef.current ||
-        (viewMode === "reader" && !ocrUserPausedRef.current && !!pdfDoc);
-
-      // Cancel the current run; stale awaits bail at their next run-id check.
-      ocrRunIdRef.current++;
-      ocrQueueRef.current = [];
-      ocrPumpRequestedRef.current = false;
-      ocrEmptyPagesRef.current = new Set();
-      ocrAutoStartedRef.current = false;
-      updateOcrRunning(false);
-      setOcrActivePage(null);
-      setOcrErrors(new Map());
-
-      // Switch language and clear the visible cache; the cache-load effect
-      // repopulates it from the DB for the new language.
-      ocrLangRef.current = lang;
-      replaceOcrCache(new Map());
-      setOcrLang(lang);
-
-      // Drop the old-language worker immediately.
-      const oldWorker = ocrWorkerRef.current;
-      ocrWorkerRef.current = null;
-      if (oldWorker) void oldWorker.dispose();
-
-      if (!shouldRestart) return;
-      ocrUserPausedRef.current = false;
-      ocrAutoStartedRef.current = true;
-      const startForLang = async () => {
-        if (ocrLoopPromiseRef.current) {
-          await ocrLoopPromiseRef.current.catch(() => {});
-        }
-        if (ocrLangRef.current !== lang) return;
-        startOcrBook();
-      };
-      void startForLang();
-    },
-    [viewMode, pdfDoc, startOcrBook, replaceOcrCache, updateOcrRunning],
-  );
-
-  // Automatically start background OCR when entering Reader Mode (unless user paused).
-  // Callbacks are stable, so this fires only when the mode/book changes, not when
-  // the OCR language changes (handleOcrLangChange owns restarts).
-  useEffect(() => {
-    if (
-      format !== "PDF" ||
-      viewMode !== "reader" ||
-      !pdfDoc ||
-      ocrAutoStartedRef.current ||
-      ocrUserPausedRef.current
-    ) {
-      return;
-    }
-    ocrAutoStartedRef.current = true;
-    startOcrBook();
-  }, [format, viewMode, pdfDoc, startOcrBook]);
-
-  // While background OCR is running, keep current page + ahead pages at front of queue
-  useEffect(() => {
-    if (!ocrRunning || !pdfDoc) return;
-    const total = pdfDoc.pageCount;
-    const ahead: number[] = [];
-    for (let p = page; p <= Math.min(total, page + 2); p++) {
-      if (!ocrCacheRef.current.has(p)) ahead.push(p);
-    }
-    if (ahead.length > 0) {
-      const rest = ocrQueueRef.current.filter((p) => !ahead.includes(p));
-      ocrQueueRef.current = [...ahead, ...rest];
-    }
-  }, [page, ocrRunning, pdfDoc]);
-
-  const handleClearOcrCache = useCallback(async () => {
-    ocrRunIdRef.current++;
-    ocrEmptyPagesRef.current = new Set();
-    ocrQueueRef.current = [];
-    ocrPumpRequestedRef.current = false;
-    updateOcrRunning(false);
-    setOcrErrors(new Map());
-    await api.clearOcrCache(target.filePath, ocrLang).catch(() => {});
-    replaceOcrCache(new Map());
-  }, [target.filePath, ocrLang, replaceOcrCache, updateOcrRunning]);
+  }, [theme, fontSize, fontFamily, bold, lineHeight, columnWidth, viewMode]);
 
   // Keep maximize/fullscreen state synced with native window state
   useEffect(() => {
@@ -632,6 +272,7 @@ export function BookReaderView({
     setError(null);
     setPdfDoc(null);
     setBytes(null);
+    setPdfKind(null);
 
     (async () => {
       try {
@@ -657,7 +298,14 @@ export function BookReaderView({
           if (!cancelled && size.width > 0 && size.height > 0) {
             setPdfAspectRatio(size.height / size.width);
           }
+          // Reader mode is only offered for PDFs with selectable text; scanned
+          // image books stay in page (PDF) view.
+          const scanned = await detectScannedPdf(doc.pageCount, (idx) =>
+            doc.extractPageText(idx),
+          );
           if (!cancelled) {
+            setPdfKind(scanned ? "scanned" : "text");
+            if (scanned) setViewMode("pdf");
             setPdfDoc(doc);
             setTotalPages(doc.pageCount);
           }
@@ -754,7 +402,7 @@ export function BookReaderView({
     setPage(searchHits[next].page);
   };
 
-  // In-book search across embedded + OCR text (debounced, cancellable)
+  // In-book search across selectable (embedded) text (debounced, cancellable)
   useEffect(() => {
     if (!searchOpen || format !== "PDF" || !pdfDoc) return;
     const q = searchQuery.trim();
@@ -785,19 +433,16 @@ export function BookReaderView({
           for (let p = 1; p <= total; p++) {
             if (cancelled || searchIdRef.current !== requestId) return;
             setSearchProgress({ page: p, total });
+            // Reader/search use the PDF's selectable (embedded) text only.
             let text = "";
             try {
               const embedded = await pdfDoc.extractPageText(p - 1);
               const normalized = embedded.replace(/\s+/g, " ").trim();
-              if (normalized && hasUsableEmbeddedText(normalized, ocrLangRef.current)) {
+              if (normalized && hasUsableEmbeddedText(normalized)) {
                 text = normalized;
               }
             } catch {
-              // treat unreadable embedded text as absent and fall back to OCR
-            }
-            if (!text) {
-              const ocr = ocrCacheRef.current.get(p);
-              if (ocr) text = ocr.replace(/\s+/g, " ").trim();
+              // treat unreadable embedded text as absent
             }
             if (!text) continue;
             const lower = text.toLowerCase();
@@ -829,7 +474,7 @@ export function BookReaderView({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [searchOpen, searchQuery, pdfDoc, format, ocrLang, ocrCache]);
+  }, [searchOpen, searchQuery, pdfDoc, format]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -843,7 +488,11 @@ export function BookReaderView({
       const mod = e.ctrlKey || e.metaKey;
       const noMods = !mod && !e.altKey;
 
-      if (mod && !e.altKey && (e.key === "f" || e.key === "F")) {
+      // Match physical keys (e.code) as well as characters so shortcuts keep
+      // working on non-Latin keyboard layouts (e.g. Arabic layout maps the F
+      // key to "ب" in e.key).
+      const isFindKey = e.code === "KeyF" || e.key === "f" || e.key === "F";
+      if (mod && !e.altKey && isFindKey) {
         if (format === "PDF" && pdfDoc) {
           e.preventDefault();
           openSearch();
@@ -869,7 +518,8 @@ export function BookReaderView({
         return;
       }
 
-      if (noMods && (e.key === "v" || e.key === "V") && format === "PDF") {
+      const isViewKey = e.code === "KeyV" || e.key === "v" || e.key === "V";
+      if (noMods && isViewKey && format === "PDF" && pdfKind !== "scanned") {
         e.preventDefault();
         setViewMode((m) => (m === "pdf" ? "reader" : "pdf"));
         return;
@@ -883,17 +533,31 @@ export function BookReaderView({
         } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
           e.preventDefault();
           setPage((p) => Math.max(1, p - 1));
-        } else if (noMods && viewMode === "reader" && (e.key === "b" || e.key === "B")) {
+        } else if (
+          noMods &&
+          viewMode === "reader" &&
+          (e.code === "KeyB" || e.key === "b" || e.key === "B")
+        ) {
           e.preventDefault();
           setBold((b) => !b);
         }
       }
 
       if ((format !== "PDF" || viewMode === "reader") && noMods) {
-        if (e.key === "+" || e.key === "=") {
+        if (
+          e.key === "+" ||
+          e.key === "=" ||
+          e.code === "Equal" ||
+          e.code === "NumpadAdd"
+        ) {
           e.preventDefault();
           setFontSize((f) => Math.min(30, f + 2));
-        } else if (e.key === "-" || e.key === "_") {
+        } else if (
+          e.key === "-" ||
+          e.key === "_" ||
+          e.code === "Minus" ||
+          e.code === "NumpadSubtract"
+        ) {
           e.preventDefault();
           setFontSize((f) => Math.max(12, f - 2));
         }
@@ -911,6 +575,7 @@ export function BookReaderView({
     viewMode,
     totalPages,
     openSearch,
+    pdfKind,
   ]);
 
   const isReflowText = format !== "PDF" || viewMode === "reader";
@@ -960,12 +625,6 @@ export function BookReaderView({
             columnWidth={columnWidth}
             highlightQuery={searchOpen ? searchQuery : ""}
             theme={theme}
-            ocrLang={ocrLang}
-            ocrCache={ocrCache}
-            ocrActivePage={ocrActivePage}
-            ocrRunning={ocrRunning}
-            ocrErrors={ocrErrors}
-            onRequestOcrPage={requestOcrPage}
             onPageChange={setPage}
             onSwitchToPdf={(p) => {
               if (p != null) setPage(p);
@@ -1024,7 +683,15 @@ export function BookReaderView({
         visible={!isFullscreen || footerVisible}
         overlay={isFullscreen}
         viewMode={format === "PDF" ? viewMode : undefined}
-        onViewModeChange={format === "PDF" ? setViewMode : undefined}
+        onViewModeChange={
+          format === "PDF"
+            ? (mode) => {
+                if (mode === "reader" && pdfKind === "scanned") return;
+                setViewMode(mode);
+              }
+            : undefined
+        }
+        readerDisabled={format === "PDF" && pdfKind === "scanned"}
         currentPage={page}
         totalPages={totalPages}
         onPageChange={setPage}
@@ -1060,13 +727,8 @@ export function BookReaderView({
           format === "PDF" && viewMode === "pdf" ? setPdfOffset : undefined
         }
         onOpenExternal={() => void api.openBookExternally(target.filePath)}
-        ocrLang={format === "PDF" ? ocrLang : undefined}
-        onOcrLangChange={format === "PDF" ? handleOcrLangChange : undefined}
-        ocrCachedCount={format === "PDF" ? ocrCache.size : undefined}
-        ocrRunning={format === "PDF" ? ocrRunning : undefined}
-        onToggleOcrBook={format === "PDF" ? toggleOcrBook : undefined}
-        onClearOcrCache={format === "PDF" ? () => void handleClearOcrCache() : undefined}
       />
+
     </div>
   );
 }

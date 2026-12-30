@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { FileText, Loader2, ScanText } from "lucide-react";
+import { FileText, Loader2 } from "lucide-react";
 import type { PdfiumDocument } from "@/lib/reader/pdfiumEngine";
 import type {
   ReaderColumnWidth,
@@ -7,10 +7,12 @@ import type {
   ReaderTheme,
 } from "./ReaderToolbar";
 import {
-  hasUsableEmbeddedText,
-  normalizeEmbeddedText,
-  type OcrLang,
-} from "@/lib/reader/ocrEngine";
+  buildReaderBlocks,
+  isReadableEmbeddedText,
+  textToParagraphBlocks,
+  type PdfPageTextLayout,
+  type ReaderBlock,
+} from "@/lib/reader/pageStructure";
 import { Button } from "@/components/ui/button";
 import { cssFontFamily } from "@/components/ui/font-picker";
 
@@ -24,12 +26,6 @@ interface PdfReflowReaderProps {
   columnWidth: ReaderColumnWidth;
   highlightQuery?: string;
   theme: ReaderTheme;
-  ocrLang: OcrLang;
-  ocrCache: Map<number, string>;
-  ocrActivePage: number | null;
-  ocrRunning: boolean;
-  ocrErrors: Map<number, string>;
-  onRequestOcrPage: (pageNumber: number) => void;
   onPageChange: (page: number) => void;
   onSwitchToPdf: (pageNumber?: number) => void;
 }
@@ -58,43 +54,14 @@ function readerFontFamily(font: string): string {
   return cssFontFamily(font, READER_FONT_FALLBACK) ?? READER_FONT_FALLBACK;
 }
 
-
-
-/**
- * Turn raw PDFium extracted text (CRLF line breaks) into clean paragraphs,
- * joining soft line wraps and de-hyphenating broken words like ReadFlow does.
- */
-function textToParagraphs(raw: string): string[] {
-  // NFKC maps Arabic presentation forms to base letters so disconnected
-  // embedded glyphs render as proper joined words.
-  const normalized = normalizeEmbeddedText(raw).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
-  if (!normalized) return [];
-  const blocks = normalized.split(/\n{2,}/);
-  const paragraphs: string[] = [];
-  for (const block of blocks) {
-    const lines = block
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean);
-    if (lines.length === 0) continue;
-    let joined = "";
-    for (const line of lines) {
-      if (!joined) {
-        joined = line;
-      } else if (joined.endsWith("-") && !joined.endsWith(" -")) {
-        joined = joined.slice(0, -1) + line;
-      } else {
-        joined += " " + line;
-      }
-    }
-    if (joined.trim()) paragraphs.push(joined.trim());
-  }
-  return paragraphs;
-}
-
 function splitSentences(paragraph: string): string[] {
-  const matches = paragraph.match(/[^.!?؟]+[.!?؟]+(?:\s+|$)|[^.!?؟]+$/g);
-  return matches ? matches.map((s) => s.trim()).filter(Boolean) : [paragraph];
+  // Split only after sentence punctuation (plus any closing quote/bracket)
+  // and whitespace, so no text is dropped when a sentence ends with `.”` or
+  // when a period sits inside a word such as a web address.
+  return paragraph
+    .split(/(?<=[.!?؟]["'”’)\]]*)\s+/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
 }
 
 /** Wrap case-insensitive search matches in <mark> for in-book highlighting. */
@@ -125,6 +92,23 @@ function highlightText(text: string, query: string): ReactNode {
   return out;
 }
 
+/** Sentence spans keep the hover affordance and search highlighting. */
+function renderSentences(
+  text: string,
+  pageNumber: number,
+  highlightQuery: string,
+): ReactNode[] {
+  return splitSentences(text).map((sentence, sIdx) => (
+    <span
+      key={sIdx}
+      data-sentence-page={pageNumber}
+      className="cursor-pointer rounded px-0.5 transition-colors hover:bg-current/10"
+    >
+      {highlightText(sentence, highlightQuery)}{" "}
+    </span>
+  ));
+}
+
 function ReflowPageBlock({
   doc,
   pageNumber,
@@ -133,12 +117,6 @@ function ReflowPageBlock({
   lineHeight,
   columnWidth,
   highlightQuery,
-  ocrLang,
-  ocrText,
-  isOcrActive,
-  ocrRunning,
-  ocrError,
-  onRequestOcrPage,
   onSwitchToPdf,
 }: {
   doc: PdfiumDocument;
@@ -148,20 +126,16 @@ function ReflowPageBlock({
   lineHeight: ReaderLineHeight;
   columnWidth: ReaderColumnWidth;
   highlightQuery: string;
-  ocrLang: OcrLang;
-  ocrText: string | undefined;
-  isOcrActive: boolean;
-  ocrRunning: boolean;
-  ocrError: string | null;
-  onRequestOcrPage: (pageNumber: number) => void;
   onSwitchToPdf: (pageNumber: number) => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(
     Math.abs(pageNumber - initialPage) <= 3 || pageNumber <= 3,
   );
-  const [embeddedParas, setEmbeddedParas] = useState<string[] | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [pageText, setPageText] = useState<{
+    blocks: ReaderBlock[];
+    usable: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -177,133 +151,191 @@ function ReflowPageBlock({
   }, [scrollRoot]);
 
   useEffect(() => {
-    if (!visible || embeddedParas !== null) return;
+    if (!visible || pageText !== null) return;
     let cancelled = false;
-    setLoading(true);
     doc
-      .extractPageText(pageNumber - 1)
-      .then((raw) => {
-        if (!cancelled) {
-          setEmbeddedParas(textToParagraphs(raw));
-          setLoading(false);
+      .extractPageLines(pageNumber - 1)
+      .then((layout: PdfPageTextLayout) => {
+        if (cancelled) return;
+        const joined = layout.lines.map((l) => l.text).join("\n");
+        const readable = isReadableEmbeddedText(joined);
+        const blocks = readable ? buildReaderBlocks(layout) : [];
+        if (readable && blocks.length > 0) {
+          setPageText({ blocks, usable: true });
+          return null;
         }
+        // Fallback: plain embedded text when geometry extraction is empty.
+        return doc.extractPageText(pageNumber - 1).then((raw) => {
+          if (cancelled) return;
+          if (isReadableEmbeddedText(raw)) {
+            const fallbackBlocks = textToParagraphBlocks(raw);
+            setPageText({ blocks: fallbackBlocks, usable: fallbackBlocks.length > 0 });
+          } else {
+            setPageText({ blocks: [], usable: false });
+          }
+        });
       })
       .catch(() => {
-        if (!cancelled) {
-          setEmbeddedParas([]);
-          setLoading(false);
-        }
+        if (!cancelled) setPageText({ blocks: [], usable: false });
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, doc, pageNumber, embeddedParas]);
+  }, [visible, doc, pageNumber, pageText]);
 
-  const ocrProcessed = ocrText !== undefined;
-  const ocrParas = ocrText ? textToParagraphs(ocrText) : [];
-  const hasEmbedded = embeddedParas !== null && embeddedParas.length > 0;
-  // Garbled embedded Arabic (presentation forms / reversed order) must not
-  // shadow OCR text: only treat embedded text as authoritative when usable.
-  const embeddedUsable =
-    hasEmbedded && hasUsableEmbeddedText(embeddedParas.join("\n"), ocrLang);
-  const paragraphs = embeddedUsable ? embeddedParas : ocrParas;
-  const usedOcr = !embeddedUsable && ocrParas.length > 0;
+  const blocks = pageText?.blocks ?? [];
+  const usable = pageText?.usable ?? false;
+
+  const nodes: ReactNode[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    if (block.kind === "heading") {
+      nodes.push(
+        <h2
+          key={`h-${i}`}
+          dir="auto"
+          className={`mb-0 text-start font-semibold tracking-[-0.01em] text-[hsl(var(--foreground)/0.86)] first:mt-0 ${
+            block.level === 1
+              ? "mt-[1.5em] text-[1.5em] leading-[1.25]"
+              : "mt-[1.15em] text-[1.18em] leading-[1.35]"
+          }`}
+        >
+          {renderSentences(block.text, pageNumber, highlightQuery)}
+        </h2>,
+      );
+      continue;
+    }
+    if (block.kind === "quote") {
+      nodes.push(
+        <blockquote
+          key={`q-${i}`}
+          dir="auto"
+          className="mb-0 mt-[0.95em] border-s-2 border-[hsl(var(--primary)/0.28)] ps-[1em] text-start italic text-[hsl(var(--foreground)/0.7)] first:mt-0"
+        >
+          {renderSentences(block.text, pageNumber, highlightQuery)}
+          {block.attribution ? (
+            <p
+              dir="auto"
+              className="m-0 mt-[0.5em] text-[0.86em] not-italic leading-[1.6] text-[hsl(var(--foreground)/0.58)]"
+            >
+              {renderSentences(block.attribution, pageNumber, highlightQuery)}
+            </p>
+          ) : null}
+        </blockquote>,
+      );
+      continue;
+    }
+    if (block.kind === "list-item") {
+      const items: ReaderBlock[] = [];
+      let j = i;
+      while (j < blocks.length && blocks[j].kind === "list-item") {
+        items.push(blocks[j]);
+        j++;
+      }
+      i = j - 1;
+      nodes.push(
+        <ul
+          key={`ul-${i}`}
+          className="mb-0 mt-[0.75em] list-none space-y-[0.4em] p-0 text-[hsl(var(--foreground)/0.74)] first:mt-0"
+        >
+          {items.map((item, k) => (
+            <li key={k} dir="auto" className="flex items-baseline gap-[0.6em] text-start">
+              <span
+                className="min-w-[1.1em] shrink-0 select-none text-end text-[0.9em] leading-[inherit] text-[hsl(var(--foreground)/0.55)]"
+                aria-hidden="true"
+              >
+                {item.marker}
+              </span>
+              <p className="m-0 min-w-0 flex-1">
+                {renderSentences(item.text, pageNumber, highlightQuery)}
+              </p>
+            </li>
+          ))}
+        </ul>,
+      );
+      continue;
+    }
+    if (block.kind === "footnote") {
+      const notes: ReaderBlock[] = [];
+      let j = i;
+      while (j < blocks.length && blocks[j].kind === "footnote") {
+        notes.push(blocks[j]);
+        j++;
+      }
+      i = j - 1;
+      nodes.push(
+        <div
+          key={`fn-${i}`}
+          className="mb-0 mt-[1.6em] space-y-[0.35em] border-t border-[hsl(var(--border))] pt-[0.8em] text-[0.82em] leading-[1.65] text-[hsl(var(--foreground)/0.55)]"
+        >
+          {notes.map((note, k) => (
+            <p key={k} dir="auto" className="m-0 text-start">
+              {renderSentences(note.text, pageNumber, highlightQuery)}
+            </p>
+          ))}
+        </div>,
+      );
+      continue;
+    }
+    nodes.push(
+      <p
+        key={`p-${i}`}
+        dir="auto"
+        className={`m-0 mt-[0.85em] text-start text-[hsl(var(--foreground)/0.74)] first:mt-0${
+          block.continuation ? " ps-[1.7em]" : ""
+        }`}
+      >
+        {renderSentences(block.text, pageNumber, highlightQuery)}
+      </p>,
+    );
+  }
 
   return (
     <section
       ref={ref}
       data-reflow-page={pageNumber}
-      className={`mx-auto flex min-h-[75vh] w-full ${COLUMN_WIDTH_CLASSES[columnWidth]} flex-col border-b border-[hsl(var(--border))] pb-10 pt-2 text-[hsl(var(--muted-foreground))]`}
+      className={`group mx-auto flex min-h-[70vh] w-full ${COLUMN_WIDTH_CLASSES[columnWidth]} flex-col border-b border-[hsl(var(--border))] pb-16 pt-4`}
     >
-      <div className="mb-4 flex items-center justify-between gap-2 text-[11px] font-medium opacity-75">
-        <div className="flex items-center gap-2">
-          <span>Page {pageNumber}</span>
-          {usedOcr && (
-            <span className="rounded border border-current/20 px-1.5 py-0.5 text-[10px]">
-              OCR
-            </span>
-          )}
-        </div>
+      <div className="mb-8 flex items-center justify-between gap-2 text-[11px] font-medium text-[hsl(var(--muted-foreground))]">
+        <span className="tracking-[0.04em] tabular-nums opacity-80">Page {pageNumber}</span>
         <button
           type="button"
           onClick={() => onSwitchToPdf(pageNumber)}
           aria-label={`View page ${pageNumber} in PDF`}
-          className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] hover:bg-current/10"
+          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] opacity-0 transition-opacity duration-150 hover:bg-current/10 focus-visible:opacity-100 group-hover:opacity-80"
         >
           <FileText className="h-3 w-3" />
           View in PDF
         </button>
       </div>
 
-      {loading || (embeddedParas === null && !ocrProcessed) ? (
+      {pageText === null ? (
         <div className="flex flex-1 items-center justify-center gap-2 py-8 text-xs opacity-60">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           Extracting text…
         </div>
-      ) : paragraphs.length === 0 && ocrProcessed ? (
-        <div className="flex flex-1 items-center justify-center text-xs opacity-40">
-          Blank or image-only page
-        </div>
-      ) : paragraphs.length === 0 ? (
+      ) : !usable || blocks.length === 0 ? (
         <div className="flex flex-col items-start gap-2.5 rounded-lg border border-dashed border-current/20 p-4 text-xs opacity-80">
           <div className="flex items-center gap-2">
-            {isOcrActive ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <ScanText className="h-3.5 w-3.5" />
-            )}
-            <span>
-              {isOcrActive
-                ? "Running OCR on this page…"
-                : ocrRunning
-                  ? "Queued for background OCR…"
-                  : "No embedded text on this page (scanned image)."}
-            </span>
+            <FileText className="h-3.5 w-3.5" />
+            <span>No selectable text on this page (scanned image).</span>
           </div>
-          {ocrError && (
-            <p className="rounded bg-[hsl(var(--destructive)/0.1)] px-2.5 py-1.5 text-[11px] text-[hsl(var(--destructive))]">
-              OCR error: {ocrError}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            {!isOcrActive && (
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                className="h-7 gap-1.5 text-[11px]"
-                onClick={() => onRequestOcrPage(pageNumber)}
-              >
-                <ScanText className="h-3 w-3" />
-                OCR this page
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="h-7 text-[11px]"
-              onClick={() => onSwitchToPdf(pageNumber)}
-            >
-              View original PDF page
-            </Button>
-          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 text-[11px]"
+            onClick={() => onSwitchToPdf(pageNumber)}
+          >
+            View original PDF page
+          </Button>
         </div>
       ) : (
-        <div className="space-y-4" style={{ lineHeight: LINE_HEIGHT_VALUES[lineHeight] }}>
-          {paragraphs.map((para, pIdx) => (
-            <p key={pIdx} dir="auto" className="m-0 text-start">
-              {splitSentences(para).map((sentence, sIdx) => (
-                <span
-                  key={sIdx}
-                  data-sentence-page={pageNumber}
-                  className="cursor-pointer rounded px-0.5 transition-colors hover:bg-current/10"
-                >
-                  {highlightText(sentence, highlightQuery)}{" "}
-                </span>
-              ))}
-            </p>
-          ))}
+        <div
+          className="flex flex-col"
+          style={{ lineHeight: LINE_HEIGHT_VALUES[lineHeight] }}
+        >
+          {nodes}
         </div>
       )}
     </section>
@@ -320,12 +352,6 @@ export function PdfReflowReader({
   columnWidth,
   highlightQuery = "",
   theme,
-  ocrLang,
-  ocrCache,
-  ocrActivePage,
-  ocrRunning,
-  ocrErrors,
-  onRequestOcrPage,
   onPageChange,
   onSwitchToPdf,
 }: PdfReflowReaderProps) {
@@ -361,7 +387,7 @@ export function PdfReflowReader({
     }
   }, [doc, totalPages, page]);
 
-  const handleScroll = useCallback(() => {
+  const handleScroll = () => {
     const root = scrollRef.current;
     if (!root || totalPages === 0) return;
     const rootRect = root.getBoundingClientRect();
@@ -382,14 +408,14 @@ export function PdfReflowReader({
       userScrollingRef.current = true;
       onPageChange(bestPage);
     }
-  }, [totalPages, onPageChange]);
+  };
 
   return (
     <div
       ref={setContainerRef}
       onScroll={handleScroll}
       style={{ fontSize: `${fontSize}px`, fontFamily: readerFontFamily(fontFamily) }}
-      className={`flex-1 space-y-8 overflow-auto px-8 py-10 ${THEME_CLASSES[theme]} ${bold ? "font-bold" : "font-normal"}`}
+      className={`flex-1 space-y-4 overflow-auto px-6 py-12 sm:px-12 ${THEME_CLASSES[theme]} ${bold ? "font-bold" : "font-normal"}`}
     >
       {Array.from({ length: totalPages }, (_, idx) => {
         const pageNum = idx + 1;
@@ -403,12 +429,6 @@ export function PdfReflowReader({
             lineHeight={lineHeight}
             columnWidth={columnWidth}
             highlightQuery={highlightQuery}
-            ocrLang={ocrLang}
-            ocrText={ocrCache.get(pageNum)}
-            isOcrActive={ocrActivePage === pageNum}
-            ocrRunning={ocrRunning}
-            ocrError={ocrErrors.get(pageNum) ?? null}
-            onRequestOcrPage={onRequestOcrPage}
             onSwitchToPdf={onSwitchToPdf}
           />
         );

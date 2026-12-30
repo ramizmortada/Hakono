@@ -10,19 +10,14 @@ import {
   Minimize2,
   Minus,
   Moon,
-  Pause,
-  Play,
   Plus,
-  ScanText,
   Search,
   SlidersHorizontal,
   Square,
   Sun,
-  Trash2,
   X,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
-import { OCR_LANG_LABELS, type OcrLang } from "@/lib/reader/ocrEngine";
 import { FontPicker } from "@/components/ui/font-picker";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 
@@ -247,6 +242,8 @@ interface ReaderControlBarProps {
   overlay: boolean;
   viewMode?: PdfViewMode;
   onViewModeChange?: (mode: PdfViewMode) => void;
+  /** True for scanned PDFs without selectable text: Reader mode is disabled. */
+  readerDisabled?: boolean;
   currentPage: number;
   totalPages: number | null;
   onPageChange: (page: number) => void;
@@ -266,12 +263,6 @@ interface ReaderControlBarProps {
   pdfOffset?: number;
   onPdfOffsetChange?: (offset: number) => void;
   onOpenExternal: () => void;
-  ocrLang?: OcrLang;
-  onOcrLangChange?: (lang: OcrLang) => void;
-  ocrCachedCount?: number;
-  ocrRunning?: boolean;
-  onToggleOcrBook?: () => void;
-  onClearOcrCache?: () => void;
 }
 
 /** Spacious player-style bottom bar with progress track, navigation, mode/view controls & options popover. */
@@ -282,6 +273,7 @@ export function ReaderControlBar({
   overlay,
   viewMode,
   onViewModeChange,
+  readerDisabled = false,
   currentPage,
   totalPages,
   onPageChange,
@@ -301,12 +293,6 @@ export function ReaderControlBar({
   pdfOffset,
   onPdfOffsetChange,
   onOpenExternal,
-  ocrLang,
-  onOcrLangChange,
-  ocrCachedCount,
-  ocrRunning,
-  onToggleOcrBook,
-  onClearOcrCache,
 }: ReaderControlBarProps) {
   const [optionsOpen, setOptionsOpen] = useState(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
@@ -403,7 +389,7 @@ export function ReaderControlBar({
               onChange={onViewModeChange}
               items={[
                 { id: "pdf", label: "PDF", Icon: FileText },
-                { id: "reader", label: "Reader", Icon: BookOpenText },
+                { id: "reader", label: "Reader", Icon: BookOpenText, disabled: readerDisabled },
               ]}
             />
           )}
@@ -572,64 +558,10 @@ export function ReaderControlBar({
                 </div>
               )}
 
-              {format === "PDF" && ocrLang && onOcrLangChange && onToggleOcrBook && (
-                <div className="space-y-2.5 border-t border-[hsl(var(--border))] pt-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
-                      <ScanText className="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
-                      <span className="text-xs font-medium text-[hsl(var(--foreground))]">
-                        OCR for scanned pages
-                      </span>
-                    </div>
-                    {totalPages != null && totalPages > 0 && (
-                      <span className="font-mono text-[10px] text-[hsl(var(--muted-foreground))] tabular-nums">
-                        {ocrCachedCount ?? 0} / {totalPages}
-                      </span>
-                    )}
-                  </div>
-
-                  <SegmentedTabs
-                    size="sm"
-                    fullWidth
-                    ariaLabel="OCR language"
-                    value={ocrLang}
-                    onChange={onOcrLangChange}
-                    items={(["eng", "ara", "eng+ara"] as OcrLang[]).map((lang) => ({
-                      id: lang,
-                      label: OCR_LANG_LABELS[lang],
-                    }))}
-                  />
-
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={onToggleOcrBook}
-                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.06)] px-2.5 py-1.5 text-[11px] font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--foreground)/0.1)]"
-                    >
-                      {ocrRunning ? (
-                        <>
-                          <Pause className="h-3 w-3" />
-                          Pause OCR
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-3 w-3" />
-                          OCR whole book
-                        </>
-                      )}
-                    </button>
-                    {onClearOcrCache && (ocrCachedCount ?? 0) > 0 && (
-                      <button
-                        type="button"
-                        onClick={onClearOcrCache}
-                        aria-label="Clear cached OCR text"
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:bg-red-500/10 hover:text-red-400"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    )}
-                  </div>
-                </div>
+              {readerDisabled && (
+                <p className="border-t border-[hsl(var(--border))] pt-3 text-[11px] leading-snug text-[hsl(var(--muted-foreground))]">
+                  Scanned PDF: Reader mode is available for PDFs with selectable text only.
+                </p>
               )}
 
               <button

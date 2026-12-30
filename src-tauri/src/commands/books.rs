@@ -666,6 +666,14 @@ pub(crate) fn get_ocr_pages(
 }
 
 #[tauri::command]
+pub(crate) fn get_all_ocr_pages(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> Result<Vec<crate::models::OcrPageRecord>, String> {
+    state.db.get_all_ocr_pages(&file_path)
+}
+
+#[tauri::command]
 pub(crate) fn save_ocr_page(
     state: State<'_, AppState>,
     input: crate::models::SaveOcrPageInput,
@@ -690,6 +698,17 @@ pub(crate) fn delete_ocr_pages(
     pages: Vec<i32>,
 ) -> Result<(), String> {
     state.db.delete_ocr_pages(&file_path, &lang, &pages)
+}
+
+#[tauri::command]
+pub(crate) fn delete_ocr_page(
+    state: State<'_, AppState>,
+    file_path: String,
+    page_number: i32,
+) -> Result<(), String> {
+    state
+        .db
+        .delete_ocr_page_any_lang(&file_path, page_number)
 }
 
 #[tauri::command]
@@ -764,39 +783,20 @@ pub(crate) async fn open_book_reader_window(
             escaped));
         return Ok(());
     }
-    let window =
-        tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url_path.into()))
-            .title(format!("{} — Reader", title))
-            .decorations(false)
-            .inner_size(1100.0, 820.0)
-            .min_inner_size(640.0, 480.0)
-            .center()
-            .build()
-            .map_err(|e| format!("Failed to open reader window: {}", e))?;
-
     // The reader's own search sidebar owns Ctrl+F. WebView2's built-in
     // "Find on page" bar is a browser-level accelerator that intercepts
     // Ctrl+F before the page can preventDefault it, so turn off browser
-    // accelerator keys for reader windows (page shortcuts like F11 and
-    // clipboard editing keys keep working).
-    #[cfg(windows)]
-    {
-        use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings3;
-        use windows_core_62::Interface;
-        let _ = window.with_webview(|webview| {
-            let controller = webview.controller();
-            unsafe {
-                if let Ok(core) = controller.CoreWebView2() {
-                    if let Ok(settings) = core.Settings() {
-                        if let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() {
-                            let _ = settings3.SetAreBrowserAcceleratorKeysEnabled(false);
-                        }
-                    }
-                }
-            }
-        });
-    }
-
+    // accelerator keys for reader windows at creation time (page shortcuts
+    // like F11 and clipboard editing keys keep working).
+    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url_path.into()))
+        .title(format!("{} - Reader", title))
+        .decorations(false)
+        .inner_size(1100.0, 820.0)
+        .min_inner_size(640.0, 480.0)
+        .browser_accelerator_keys(false)
+        .center()
+        .build()
+        .map_err(|e| format!("Failed to open reader window: {}", e))?;
     Ok(())
 }
 
