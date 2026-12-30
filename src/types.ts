@@ -677,6 +677,7 @@ export interface Person {
   uid?: string;
   name: string;
   tmdb_person_id: number | null;
+  open_library_author_id?: string | null;
   biography: string | null;
   photo_local_path: string | null;
   origin?: string;
@@ -732,6 +733,7 @@ export interface TrackBookInput {
   work_id: string;
   title: string;
   authors: string[];
+  author_ids?: string[] | null;
   year?: number | null;
   overview?: string | null;
   genres: string[];
@@ -1130,6 +1132,7 @@ export interface TmdbPersonProfile {
   id: number;
   person_id?: number | null;
   tmdb_person_id?: number | null;
+  open_library_author_id?: string | null;
   photo_local_path?: string | null;
   name: string;
   department: string | null;

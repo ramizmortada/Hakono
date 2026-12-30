@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpDown, BookOpen, Feather } from "lucide-react";
-import { searchAuthors } from "@/lib/books/client";
+import { api, localImageUrl } from "@/lib/api";
+import { findAuthorByName, findAuthorFromWorks, searchAuthors } from "@/lib/books/client";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
 import { GenreMultiSelect } from "@/components/ui/genre-multi-select";
 import { Select } from "@/components/ui/select";
@@ -247,6 +248,85 @@ export function AuthorsView({
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
+  const pageAuthorNames = useMemo(() => pageItems.map((a) => a.name), [pageItems]);
+
+  const { data: localAvatars = {} } = useQuery({
+    queryKey: ["director-avatars", pageAuthorNames],
+    queryFn: () => api.getDirectorAvatars(pageAuthorNames),
+    enabled: pageAuthorNames.length > 0,
+    staleTime: 30 * 60 * 1000,
+  });
+
+  const olAvatarKey = useMemo(
+    () =>
+      pageItems
+        .map((a) => {
+          const firstWid = a.items.find((i) => i.work_id)?.work_id ?? "";
+          return `${a.name}:${firstWid}`;
+        })
+        .join("|"),
+    [pageItems],
+  );
+
+  const { data: olAvatars = {} } = useQuery({
+    queryKey: ["author-avatars-ol-v2", olAvatarKey],
+    queryFn: async () => {
+      const CACHE_KEY = "watchflow_author_avatars_v1";
+      let cached: Record<string, string | null> = {};
+      try {
+        cached = JSON.parse(window.localStorage.getItem(CACHE_KEY) || "{}") as Record<
+          string,
+          string | null
+        >;
+      } catch {
+        cached = {};
+      }
+      const map: Record<string, string | null> = { ...cached };
+      const pending = pageItems.filter(
+        (author) => !(author.name in cached) || cached[author.name] === undefined,
+      );
+      // Polite concurrency=2 lookup (1 work_id per author) so Open Library
+      // never rate-limits the user's IP.
+      const queue = [...pending];
+      const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
+        while (queue.length > 0) {
+          const author = queue.shift();
+          if (!author) break;
+          const firstWid = author.items
+            .map((i) => i.work_id)
+            .find((id): id is string => Boolean(id && /^OL\d+W$/i.test(id)));
+          try {
+            const fromWorks = firstWid
+              ? await findAuthorFromWorks([firstWid], author.name)
+              : null;
+            if (fromWorks?.photoUrl) {
+              map[author.name] = fromWorks.photoUrl;
+            } else {
+              const byName = await findAuthorByName(author.name);
+              map[author.name] = byName?.photoUrl ?? null;
+            }
+          } catch {
+            // Do not cache transient errors / rate limits
+            continue;
+          }
+          if (map[author.name]) {
+            try {
+              window.localStorage.setItem(CACHE_KEY, JSON.stringify(map));
+            } catch {
+              // ignore quota
+            }
+          }
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      });
+      await Promise.all(workers);
+      return map;
+    },
+    enabled: pageItems.length > 0,
+    staleTime: 60 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-5">
       {/* Sticky Toolbar matching DirectorsView */}
@@ -330,15 +410,29 @@ export function AuthorsView({
                 className="grid gap-4"
                 style={{ gridTemplateColumns: `repeat(${layout.cols}, minmax(0, 1fr))` }}
               >
-                {pageItems.map((author) => (
+                {pageItems.map((author) => {
+                  const avatarSrc =
+                    olAvatars[author.name] ||
+                    localImageUrl(localAvatars[author.name] ?? null) ||
+                    null;
+                  return (
                   <button
                     key={author.name}
                     type="button"
                     onClick={() => onOpenAuthor(author.name)}
                     className="group flex h-full items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-3 text-left transition-colors hover:border-white/25 hover:bg-[hsl(var(--accent))]/40 cursor-pointer"
                   >
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-emerald-500/20 bg-emerald-500/10 text-emerald-400">
-                      <Feather className="h-5 w-5" strokeWidth={1.5} />
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border border-emerald-500/20 bg-emerald-500/10 text-emerald-400">
+                      {avatarSrc ? (
+                        <img
+                          src={avatarSrc}
+                          alt={author.name}
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <Feather className="h-5 w-5" strokeWidth={1.5} />
+                      )}
                     </div>
 
                     <div className="min-w-0 flex-1 space-y-0.5">
@@ -364,7 +458,8 @@ export function AuthorsView({
                       </div>
                     </div>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             )}
 

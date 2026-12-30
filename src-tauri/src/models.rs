@@ -588,6 +588,8 @@ pub struct Person {
     pub uid: String,
     pub name: String,
     pub tmdb_person_id: Option<i64>,
+    #[serde(default)]
+    pub open_library_author_id: Option<String>,
     pub biography: Option<String>,
     pub photo_local_path: Option<String>,
     #[serde(default = "default_person_origin")]
@@ -1497,6 +1499,8 @@ pub struct TmdbPersonProfile {
     #[serde(default)]
     pub tmdb_person_id: Option<i64>,
     #[serde(default)]
+    pub open_library_author_id: Option<String>,
+    #[serde(default)]
     pub photo_local_path: Option<String>,
     pub name: String,
     pub department: Option<String>,
@@ -1750,6 +1754,8 @@ pub struct TrackBookInput {
     pub work_id: String,
     pub title: String,
     pub authors: Vec<String>,
+    #[serde(default)]
+    pub author_ids: Option<Vec<String>>,
     pub year: Option<i32>,
     pub overview: Option<String>,
     pub genres: Vec<String>,

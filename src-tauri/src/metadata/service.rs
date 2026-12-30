@@ -755,7 +755,15 @@ pub async fn get_person_filmography(
         (None, None) => return Err("Person name is empty".to_string()),
     };
 
-    // TMDB part: only linked local rows or TMDB-only names.
+    let local_items = match local_person.as_ref() {
+        Some(p) => db.person_library_items(p.id)?,
+        None => Vec::new(),
+    };
+
+    // TMDB part: linked local rows, TMDB-only names, or book-only local authors
+    // who are also real TMDB directors (e.g. Andrei Tarkovsky, Robert Bresson,
+    // David Lynch, Wim Wenders). Actor-only name collisions (e.g. Shakespeare)
+    // are ignored so pure authors never gain bogus "Acted In" credits.
     let mut tmdb_profile: Option<TmdbPersonProfile> = None;
     if tmdb_active {
         if let Some(tid) = local_person.as_ref().and_then(|p| p.tmdb_person_id) {
@@ -766,13 +774,24 @@ pub async fn get_person_filmography(
             if let Some(n) = trimmed_name {
                 tmdb_profile = tmdb::fetch_person_filmography(db, api_key, n).await.ok();
             }
+        } else if !local_items.is_empty()
+            && local_items.iter().all(|i| i.item.media_type == "book")
+        {
+            if let Some(n) = trimmed_name {
+                if let Ok(candidate) = tmdb::fetch_person_filmography(db, api_key, n).await {
+                    let is_director = !candidate.directed_keys.is_empty()
+                        || candidate
+                            .department
+                            .as_deref()
+                            .map(|d| d.eq_ignore_ascii_case("directing") || d.eq_ignore_ascii_case("director"))
+                            .unwrap_or(false);
+                    if is_director {
+                        tmdb_profile = Some(candidate);
+                    }
+                }
+            }
         }
     }
-
-    let local_items = match local_person.as_ref() {
-        Some(p) => db.person_library_items(p.id)?,
-        None => Vec::new(),
-    };
 
     let tmdb_part = tmdb_profile.as_ref().map(|p| PersonFilmography {
         filmography: p.filmography.clone(),
@@ -828,6 +847,9 @@ pub async fn get_person_filmography(
         id: tmdb_id,
         person_id: local_person.as_ref().map(|p| p.id),
         tmdb_person_id,
+        open_library_author_id: local_person
+            .as_ref()
+            .and_then(|p| p.open_library_author_id.clone()),
         photo_local_path: local_person
             .as_ref()
             .and_then(|p| p.photo_local_path.clone()),

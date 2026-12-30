@@ -29,6 +29,7 @@ export interface OpenLibraryWorkDetails {
 export interface BookAuthor {
   id: string; // e.g. "OL21594A"
   name: string;
+  alternateNames?: string[];
   birthDate?: string;
   deathDate?: string;
   bio?: string;
@@ -47,6 +48,7 @@ export interface BookItem {
   coverImage: string | null;
   rating: number; // 0-10 scale
   ratingsCount: number;
+  editionCount?: number;
   pageCount: number | null;
   genres: string[];
   themes: string[];

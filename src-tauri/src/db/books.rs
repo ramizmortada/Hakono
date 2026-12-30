@@ -47,7 +47,7 @@ impl Database {
         let authors_str = input
             .authors
             .iter()
-            .map(|a| a.trim())
+            .map(|a| a.split_whitespace().collect::<Vec<_>>().join(" "))
             .filter(|a| !a.is_empty())
             .collect::<Vec<_>>()
             .join(", ");
@@ -173,10 +173,24 @@ impl Database {
 
         // Upsert authors into unified `people` + `credits` tables without duplicating existing people.
         for (pos, raw_author) in input.authors.iter().enumerate() {
-            let author_name = raw_author.trim();
+            let author_name = raw_author
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             if author_name.is_empty() {
                 continue;
             }
+            let ol_author_id: Option<String> = input
+                .author_ids
+                .as_ref()
+                .and_then(|ids| ids.get(pos))
+                .map(|id| {
+                    id.trim()
+                        .trim_start_matches("/authors/")
+                        .trim_start_matches("authors/")
+                        .to_string()
+                })
+                .filter(|id| !id.is_empty());
             let existing_person: Option<i64> = conn
                 .query_row(
                     "SELECT id FROM people WHERE name = ?1 COLLATE NOCASE LIMIT 1",
@@ -186,12 +200,19 @@ impl Database {
                 .optional()
                 .map_err(|e| e.to_string())?;
             let person_id = if let Some(pid) = existing_person {
+                if let Some(ref aid) = ol_author_id {
+                    let _ = conn.execute(
+                        "UPDATE people SET open_library_author_id = ?1, updated_at = ?2
+                         WHERE id = ?3 AND (open_library_author_id IS NULL OR open_library_author_id = '')",
+                        params![aid, now, pid],
+                    );
+                }
                 pid
             } else {
                 conn.execute(
-                    "INSERT INTO people (name, origin, created_at, updated_at)
-                     VALUES (?1, 'local', ?2, ?2)",
-                    params![author_name, now],
+                    "INSERT INTO people (name, open_library_author_id, origin, created_at, updated_at)
+                     VALUES (?1, ?2, 'local', ?3, ?3)",
+                    params![author_name, ol_author_id, now],
                 )
                 .map_err(|e| e.to_string())?;
                 conn.last_insert_rowid()

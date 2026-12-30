@@ -698,6 +698,7 @@ pub async fn fetch_person_profile_by_tmdb_id(
         id: detail.id,
         person_id: None,
         tmdb_person_id: Some(detail.id),
+        open_library_author_id: None,
         photo_local_path: None,
         name: detail.name,
         department: format_department_noun(detail.known_for_department.as_deref()),

@@ -142,6 +142,25 @@ pub(crate) fn unlink_person_tmdb(
 }
 
 #[tauri::command]
+pub(crate) fn link_person_open_library(
+    state: State<AppState>,
+    person_id: i64,
+    open_library_author_id: String,
+) -> Result<Person, String> {
+    state
+        .db
+        .link_person_open_library(person_id, &open_library_author_id)
+}
+
+#[tauri::command]
+pub(crate) fn unlink_person_open_library(
+    state: State<AppState>,
+    person_id: i64,
+) -> Result<Person, String> {
+    state.db.unlink_person_open_library(person_id)
+}
+
+#[tauri::command]
 pub(crate) fn delete_person(state: State<AppState>, person_id: i64) -> Result<(), String> {
     state.db.delete_person(person_id)
 }

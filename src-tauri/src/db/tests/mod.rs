@@ -13,6 +13,7 @@ mod genres;
 mod helpers;
 mod people;
 mod playback;
+mod reset;
 mod settings;
 mod shelf;
 mod status;

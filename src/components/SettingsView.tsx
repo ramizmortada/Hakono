@@ -43,6 +43,10 @@ import { Select } from "@/components/ui/select";
 import { Toast } from "@/components/ui/toast";
 import { Tooltip } from "@/components/ui/tooltip";
 import { SettingsDataTab } from "@/components/SettingsDataTab";
+import {
+  BOOK_LANGUAGE_PREF_OPTIONS,
+  useBookLanguagePrefs,
+} from "@/lib/books/preferences";
 import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
 import { SubtitleStyleControls } from "@/components/SubtitleStyleControls";
 import { PlayerShortcutsSettings } from "@/components/PlayerShortcutsSettings";
@@ -186,6 +190,15 @@ export function SettingsView({
   );
   const [scanResult, setScanResult] = useState<ScanResult | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [bookLangPrefs, setBookLangPrefs] = useBookLanguagePrefs();
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => {
+      setMessage((prev) => (prev === message ? null : prev));
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [message]);
   const [torznabTesting, setTorznabTesting] = useState(false);
   const [torznabTestStatus, setTorznabTestStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [newStremioUrl, setNewStremioUrl] = useState("");
@@ -365,6 +378,28 @@ export function SettingsView({
     await queryClient.invalidateQueries({ queryKey: ["media-list"] });
     await queryClient.invalidateQueries({ queryKey: ["filter-options"] });
     await handleScan();
+  }
+
+  const [clearDataDialogOpen, setClearDataDialogOpen] = useState(false);
+  const [clearingAllData, setClearingAllData] = useState(false);
+
+  async function handleClearAllData() {
+    setClearingAllData(true);
+    try {
+      if (onProfileChanged) {
+        await onProfileChanged(() => api.clearAllData());
+      } else {
+        await api.clearAllData();
+        queryClient.clear();
+      }
+      setScanResult(null);
+      setClearDataDialogOpen(false);
+      setMessage("All library and tracking data cleared.");
+    } catch (err) {
+      setMessage(String(err));
+    } finally {
+      setClearingAllData(false);
+    }
   }
 
   const showDebuggingSettings = import.meta.env.DEV;
@@ -832,6 +867,61 @@ export function SettingsView({
               </div>
             ))
           )}
+        </div>
+
+        {/* Book Display Languages */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-3">
+          <div className="space-y-0.5">
+            <p className="text-xs font-medium text-[hsl(var(--foreground))]">
+              Preferred Book Languages
+            </p>
+            <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
+              Author pages show editions in these languages (imported editions always appear once).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="flex items-center gap-1.5 text-[11px] text-[hsl(var(--muted-foreground))]">
+              Primary
+              <Select
+                size="sm"
+                value={bookLangPrefs.primaryLanguage}
+                onChange={(e) =>
+                  setBookLangPrefs({
+                    ...bookLangPrefs,
+                    primaryLanguage: e.target.value,
+                  })
+                }
+                className="w-28"
+              >
+                {BOOK_LANGUAGE_PREF_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="flex items-center gap-1.5 text-[11px] text-[hsl(var(--muted-foreground))]">
+              Secondary
+              <Select
+                size="sm"
+                value={bookLangPrefs.secondaryLanguage}
+                onChange={(e) =>
+                  setBookLangPrefs({
+                    ...bookLangPrefs,
+                    secondaryLanguage: e.target.value,
+                  })
+                }
+                className="w-28"
+              >
+                <option value="none">None</option>
+                {BOOK_LANGUAGE_PREF_OPTIONS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          </div>
         </div>
       </section>
 
@@ -1594,6 +1684,20 @@ export function SettingsView({
                 Reset &amp; Re-scan All
               </Button>
             </Tooltip>
+            <Tooltip
+              content="Delete library titles, entries/diary, lists, and all tracking data in this profile"
+              side="top"
+            >
+              <Button
+                variant="outline"
+                className="text-red-300 hover:text-red-200"
+                onClick={() => setClearDataDialogOpen(true)}
+                disabled={scanning || clearingAllData}
+              >
+                <Trash2 className="h-4 w-4 text-red-400" />
+                Clear All Data
+              </Button>
+            </Tooltip>
           </div>
         </div>
       )}
@@ -1796,6 +1900,18 @@ export function SettingsView({
       </div>
       </div>
       <Toast message={message} />
+
+      <DeleteConfirmDialog
+        open={clearDataDialogOpen}
+        busy={clearingAllData}
+        title="Clear All Data?"
+        description="Permanently delete all library titles (movies, shows, and books), entries and diary history, custom lists, people, hidden paths, wishlist items, screenshots, and watch, reading, and playback tracking from the active profile. Files on disk, watched folders, settings, and downloads are kept."
+        deleteFilesLabel="Clear All Data"
+        onOpenChange={(o) => {
+          if (!o && !clearingAllData) setClearDataDialogOpen(false);
+        }}
+        onDeleteFiles={() => void handleClearAllData()}
+      />
 
       <DeleteConfirmDialog
         open={deleteProfileTarget !== null}

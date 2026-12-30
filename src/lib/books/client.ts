@@ -6,6 +6,7 @@ import type {
   OpenLibraryDoc,
   OpenLibraryWorkDetails,
 } from "./types";
+import { getAllowedBookLanguages } from "./preferences";
 
 export type { BookAuthor, BookDetails, BookEditionItem, BookItem };
 
@@ -178,6 +179,7 @@ function normalizeDoc(doc: OpenLibraryDoc): BookItem {
     coverImage: coverUrl,
     rating,
     ratingsCount: doc.ratings_count || 0,
+    editionCount: doc.edition_count || 0,
     pageCount: doc.number_of_pages_median || null,
     genres,
     themes,
@@ -390,13 +392,27 @@ export async function searchBooks(
     }
   }
 
-  if (options?.language && options.language !== "all") {
-    const olLang = ISO1_TO_OL_LANG[options.language.toLowerCase()] ?? options.language.toLowerCase();
-    parts.push(`language:${olLang}`);
+  const offset = (page - 1) * limit;
+  const isArabicQuery = /[\u0600-\u06FF]/.test(q);
+  const effectiveLang =
+    options?.language === "all"
+      ? isArabicQuery
+        ? "ara"
+        : "eng"
+      : options?.language === "any"
+        ? undefined
+        : options?.language
+          ? (ISO1_TO_OL_LANG[options.language.toLowerCase()] ?? options.language.toLowerCase())
+          : isArabicQuery
+            ? "ara"
+            : "eng";
+
+  if (effectiveLang) {
+    parts.push(`language:${effectiveLang}`);
   }
 
   const finalQ = parts.length > 0 ? parts.join(" ") : "has_fulltext:true";
-  const offset = (page - 1) * limit;
+  const fetchLimit = Math.min(limit * 2, 60);
 
   let olSort = "";
   if (!q) {
@@ -406,14 +422,17 @@ export async function searchBooks(
     else olSort = "&sort=readinglog";
   }
 
-  const url = `${OPEN_LIBRARY_BASE}/search.json?q=${encodeURIComponent(finalQ)}&limit=${limit}&offset=${offset}${olSort}&fields=key,title,author_name,author_key,first_publish_year,cover_i,isbn,subject,number_of_pages_median,ratings_average,ratings_count,first_sentence`;
+  const url = `${OPEN_LIBRARY_BASE}/search.json?q=${encodeURIComponent(finalQ)}&limit=${fetchLimit}&offset=${offset}${olSort}&fields=key,title,author_name,author_key,first_publish_year,cover_i,isbn,subject,number_of_pages_median,ratings_average,ratings_count,edition_count,language,first_sentence`;
 
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Open Library search failed (${res.status})`);
   const data = await res.json();
 
   const docs = (data.docs || []) as OpenLibraryDoc[];
-  const items = docs.filter((d) => d.key && d.title).map(normalizeDoc);
+  const items = deduplicateBookDocs(docs, {
+    primaryLang: effectiveLang,
+    limit,
+  });
   return { items, totalResults: Number(data.numFound || items.length) };
 }
 
@@ -421,21 +440,69 @@ export async function searchBooks(
  * Search Open Library by title and author using the structured title/author
  * query fields. Used by the Goodreads importer to resolve canonical work IDs.
  */
+export async function searchBooksByTitle(
+  title: string,
+  limit = 5,
+): Promise<BookItem[]> {
+  if (!title.trim()) return [];
+  return searchOpenLibraryByFields({ title: title.trim() }, limit);
+}
+
 export async function searchBooksByTitleAuthor(
   title: string,
   author: string,
   limit = 3,
 ): Promise<BookItem[]> {
-  const parts: string[] = [];
-  if (title.trim()) parts.push(`title=${encodeURIComponent(title.trim())}`);
-  if (author.trim()) parts.push(`author=${encodeURIComponent(author.trim())}`);
-  if (parts.length === 0) return [];
+  const fields: Record<string, string> = {};
+  if (title.trim()) fields.title = title.trim();
+  if (author.trim()) fields.author = author.trim();
+  if (Object.keys(fields).length === 0) return [];
+  return searchOpenLibraryByFields(fields, limit);
+}
 
-  const fields =
-    "key,title,author_name,author_key,first_publish_year,cover_i,isbn,subject,number_of_pages_median,ratings_average,ratings_count,first_sentence";
-  const url = `${OPEN_LIBRARY_BASE}/search.json?${parts.join("&")}&limit=${limit}&fields=${fields}`;
+async function searchOpenLibraryByFields(
+  fields: Record<string, string>,
+  limit: number,
+): Promise<BookItem[]> {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value.trim()) params.set(key, value.trim());
+  }
+  if ([...params.keys()].length === 0) return [];
+  params.set("limit", String(limit));
+  params.set("sort", "editions");
+  params.set(
+    "fields",
+    "key,title,author_name,author_key,first_publish_year,cover_i,isbn,subject,number_of_pages_median,ratings_average,ratings_count,edition_count,first_sentence",
+  );
+  const url = `${OPEN_LIBRARY_BASE}/search.json?${params.toString()}`;
   try {
     const res = await fetch(url);
+    if (!res.ok) return [];
+    const data = await res.json();
+    const docs = (data.docs || []) as OpenLibraryDoc[];
+    return docs.filter((d) => d.key && d.title).map(normalizeDoc);
+  } catch {
+    return [];
+  }
+}
+
+export async function searchBooksByAuthorAndYear(
+  author: string,
+  year: number,
+  limit = 8,
+): Promise<BookItem[]> {
+  if (!author.trim() || !Number.isFinite(year)) return [];
+  const params = new URLSearchParams({
+    author: author.trim(),
+    first_publish_year: String(year),
+    sort: "editions",
+    limit: String(limit),
+    fields:
+      "key,title,author_name,author_key,first_publish_year,cover_i,isbn,subject,number_of_pages_median,ratings_average,ratings_count,edition_count,first_sentence",
+  });
+  try {
+    const res = await fetch(`${OPEN_LIBRARY_BASE}/search.json?${params.toString()}`);
     if (!res.ok) return [];
     const data = await res.json();
     const docs = (data.docs || []) as OpenLibraryDoc[];
@@ -631,16 +698,71 @@ export async function getAuthorDetails(rawAuthorId: string): Promise<BookAuthor 
   const photos = Array.isArray(data.photos)
     ? data.photos.filter((p: unknown): p is number => typeof p === "number" && p > 0)
     : [];
-  const bio =
+  const rawBio =
     typeof data.bio === "string"
       ? data.bio
       : typeof data.bio?.value === "string"
         ? data.bio.value
         : undefined;
+  const alternateNames = Array.isArray(data.alternate_names)
+    ? data.alternate_names.filter((n: unknown): n is string => typeof n === "string" && n.trim().length > 0)
+    : undefined;
+
+  // When Open Library's bio is missing or only bare URLs (e.g. Osho /
+  // Bhagwan Rajneesh's Wikipedia + VIAF links), fetch the Wikipedia summary
+  // from a wiki URL in `bio`/`links`, or by author name as a fallback.
+  let bio = rawBio?.trim();
+  const bioIsOnlyUrls =
+    Boolean(bio) &&
+    bio!
+      .split(/\s+/)
+      .every((part: string) => /^https?:\/\//i.test(part));
+  const bioIsShortStub = Boolean(bio) && bio!.length < 80;
+  if (!bio || bioIsOnlyUrls || bioIsShortStub) {
+    const linkUrls = Array.isArray(data.links)
+      ? data.links
+          .map((l: { url?: unknown }) => (typeof l?.url === "string" ? l.url : ""))
+          .filter(Boolean)
+      : [];
+    const wikiSource =
+      bio?.match(/https?:\/\/en\.wikipedia\.org\/wiki\/([^\s\)]+)/i)?.[1] ||
+      linkUrls
+        .map((u: string) => u.match(/https?:\/\/en\.wikipedia\.org\/wiki\/([^\s\)]+)/i)?.[1])
+        .find(Boolean) ||
+      null;
+    const candidateSlugs = [
+      wikiSource,
+      data.name ? encodeURIComponent(String(data.name).trim().replace(/\s+/g, "_")) : null,
+    ].filter((s): s is string => Boolean(s));
+
+    for (const slug of candidateSlugs) {
+      try {
+        const wRes = await fetch(
+          `https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`,
+        );
+        if (!wRes.ok) continue;
+        const wJson = (await wRes.json()) as { type?: string; extract?: string };
+        if (
+          wJson.type !== "disambiguation" &&
+          typeof wJson.extract === "string" &&
+          wJson.extract.trim().length > (bio?.length ?? 20)
+        ) {
+          bio = wJson.extract.trim();
+          break;
+        }
+      } catch {
+        // try next fallback
+      }
+    }
+    if (bioIsOnlyUrls && bio === rawBio?.trim()) {
+      bio = undefined;
+    }
+  }
 
   return {
     id,
     name: data.name || "Unknown Author",
+    alternateNames,
     birthDate: data.birth_date || undefined,
     deathDate: data.death_date || undefined,
     bio,
@@ -650,11 +772,12 @@ export async function getAuthorDetails(rawAuthorId: string): Promise<BookAuthor 
 
 export async function searchAuthors(
   query: string,
+  limit = 12,
 ): Promise<Array<{ id: string; name: string; topWork?: string; workCount?: number }>> {
   const q = query.trim();
   if (!q) return [];
   const res = await fetch(
-    `${OPEN_LIBRARY_BASE}/search/authors.json?q=${encodeURIComponent(q)}&limit=12`,
+    `${OPEN_LIBRARY_BASE}/search/authors.json?q=${encodeURIComponent(q)}&limit=${limit}`,
   );
   if (!res.ok) return [];
   const data = await res.json();
@@ -672,11 +795,126 @@ export async function searchAuthors(
 export async function findAuthorByName(name: string): Promise<BookAuthor | null> {
   const trimmed = name.trim();
   if (!trimmed) return null;
-  const matches = await searchAuthors(trimmed).catch(() => []);
+  const matches = await searchAuthors(trimmed, 50).catch(() => []);
   if (matches.length === 0) return null;
   const lower = trimmed.toLowerCase();
-  const exact = matches.find((m) => m.name.toLowerCase() === lower) ?? matches[0];
-  return getAuthorDetails(exact.id);
+  // Open Library contains many sparse duplicate author records. Rank the
+  // search results by catalog size (work count) so the canonical author page
+  // wins over a one-work variant. Keep an exact-name record when it is a
+  // substantial catalog (e.g. "Osho"), otherwise prefer the fuller record.
+  const byWorks = [...matches].sort((a, b) => {
+    const worksDiff = (b.workCount ?? 0) - (a.workCount ?? 0);
+    if (worksDiff !== 0) return worksDiff;
+    const aExact = a.name.toLowerCase() === lower ? 1 : 0;
+    const bExact = b.name.toLowerCase() === lower ? 1 : 0;
+    return bExact - aExact;
+  });
+  const maxWorks = byWorks[0]?.workCount ?? 0;
+  const bestExact = byWorks.find((m) => m.name.toLowerCase() === lower);
+  const keepExact =
+    bestExact && (bestExact.workCount ?? 0) >= Math.max(1, maxWorks * 0.25);
+  const best = keepExact ? bestExact : byWorks[0];
+  return getAuthorDetails(best.id);
+}
+
+function authorNameTokens(name: string): string[] {
+  return name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u02B0-\u02FF]/g, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function authorTokenMatches(query: string, candidate: string): boolean {
+  if (query === candidate) return true;
+  if (query.length === 1) return candidate.startsWith(query);
+  if (query.length >= 4 && candidate.length >= 4) {
+    if (candidate.startsWith(query) || query.startsWith(candidate)) return true;
+    const max = query.length >= 7 || candidate.length >= 7 ? 2 : 1;
+    if (authorTokenDistance(query, candidate) <= max) return true;
+  }
+  return false;
+}
+
+function authorTokenDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const curr = [i];
+    for (let j = 1; j <= b.length; j++) {
+      curr[j] = Math.min(
+        prev[j] + 1,
+        curr[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+    }
+    prev = curr;
+  }
+  return prev[b.length];
+}
+
+/** True when a catalog author name plausibly denotes the same person as the
+ * queried display name (handles initials, middle names and transliteration
+ * typos, but rejects partial matches like "Osho International Foundation"). */
+function authorNamesPlausiblyMatch(queryName: string, candidateName: string): boolean {
+  const qRaw = authorNameTokens(queryName);
+  const c = authorNameTokens(candidateName);
+  if (qRaw.length === 0 || c.length === 0) return false;
+  if (qRaw.length === 1) return c.length === 1 && authorTokenMatches(qRaw[0], c[0]);
+  // Drop single-letter middle initials when comparing full names
+  // (e.g. "Emil M. Cioran" matches "Emil Cioran" and "Emil Michel Cioran").
+  const q = qRaw.length >= 3 ? qRaw.filter((t, i) => !(i > 0 && i < qRaw.length - 1 && t.length === 1)) : qRaw;
+  return q.every((token) => c.some((other) => authorTokenMatches(token, other)));
+}
+
+/** Lightweight lookup of the Open Library author ids credited on a work. */
+export async function getWorkAuthorIds(rawWorkId: string): Promise<string[]> {
+  const id = cleanWorkId(rawWorkId);
+  if (!/^OL\d+W$/i.test(id)) return [];
+  const res = await fetch(`${OPEN_LIBRARY_BASE}/works/${id}.json`);
+  if (!res.ok) return [];
+  const work = await res.json();
+  return (work.authors || [])
+    .map((a: { author?: { key?: string } }) => cleanAuthorId(a.author?.key || ""))
+    .filter(Boolean);
+}
+
+/** Resolve the canonical Open Library author for a local author name using
+ * the catalog author links of their library works. Returns null when the
+ * works do not point at a plausibly matching author. */
+export async function findAuthorFromWorks(
+  rawWorkIds: string[],
+  personName: string,
+): Promise<BookAuthor | null> {
+  const workIds = Array.from(
+    new Set(rawWorkIds.map(cleanWorkId).filter((id) => /^OL\d+W$/i.test(id))),
+  ).slice(0, 8);
+  if (workIds.length === 0) return null;
+  const workAuthors = await Promise.all(
+    workIds.map((id) => getWorkAuthorIds(id).catch(() => [] as string[])),
+  );
+  const votes = new Map<string, number>();
+  for (const ids of workAuthors) {
+    for (const id of ids) {
+      votes.set(id, (votes.get(id) ?? 0) + 1);
+    }
+  }
+  const ranked = [...votes.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const details = (
+    await Promise.all(ranked.map(([id]) => getAuthorDetails(id).catch(() => null)))
+  ).filter((a): a is BookAuthor => a !== null);
+  const compatible = details
+    .filter(
+      (a) =>
+        authorNamesPlausiblyMatch(personName, a.name) ||
+        (a.alternateNames ?? []).some((alt) => authorNamesPlausiblyMatch(personName, alt)),
+    )
+    .sort((a, b) => (votes.get(b.id) ?? 0) - (votes.get(a.id) ?? 0));
+  return compatible[0] ?? null;
 }
 
 const COMMON_FOREIGN_WORDS = [
@@ -685,16 +923,19 @@ const COMMON_FOREIGN_WORDS = [
   /\b(modellen|het\s+leven|een\s+nieuwe|gids\s+voor)\b/i,
   /\b(das\s+leben|der\s+weg|die\s+kunst|für\s+ein|nicht\s+zu|erfolgsjournal|methode|erfolgs|gewohnheiten|anleitung)\b/i,
   /\b(l['']art\s+subtil|tout\s+est|pour\s+vivre|une\s+approche)\b/i,
-  /[\u0400-\u04FF\uAC00-\uD7AF\u0600-\u06FF\u4E00-\u9FFF\u3040-\u30FF\u0590-\u05FF]/,
+  /\b(alquimista|alkemisti|bruxa|peregrino|compostela|once\s+minutos|onze\s+minutos|decide\s+morir|decide\s+morrer|guerreiro\s+da\s+luz|di[aá]rio\s+de\s+um|o\s+di[aá]rio|la\s+quinta\s+monta[nñ]a|las\s+confesiones|el\s+zahir|o\s+aleph|pyhiinvaellus|manual\s+do|a\s+quinta)\b/i,
+  /^(el|la|los|las|o|os|as|um|uma|des|les|der|die|das|il|lo|un|une)\s+/i,
+  /[\u0400-\u04FF\uAC00-\uD7AF\u4E00-\u9FFF\u3040-\u30FF\u0590-\u05FF]/,
 ];
 
 function isDerivativeOrBundle(title: string): boolean {
   const clean = title.trim();
   if (/^untitled$/i.test(clean)) return true;
   if (
-    /collection set|box set|\b\d+\s+books\b|and other stories|bundle|^summary\s+of\b|\bstudy\s+guide\b|\s\/\s.+\s\/\s/i.test(
+    /collection set|box(?:ed)? set|\b\d+\s+books\b|and other stories|bundle|omnibus|^summary\s+(?:and\s+analysis\s+)?of\b|\bstudy\s+guide\b|\breading\s+guide\b|\bgraphic\s+novel\b|\b(lp|cd|mp3|audiobook|audio\s+cd|large\s+print)\s*$/i.test(
       clean,
-    )
+    ) ||
+    /\s\/\s.+\s\/\s/.test(clean)
   ) {
     return true;
   }
@@ -722,30 +963,54 @@ function detectAuthorPrimaryLanguage(docs: OpenLibraryDoc[]): string {
   return bestLang;
 }
 
+function isArabicText(text: string): boolean {
+  return /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(text);
+}
+
 function isLikelyTranslationOrForeign(
   title: string,
   docLanguages?: string[],
-  primaryLang = "eng",
+  allowedLanguages: string[] = ["eng"],
   canonicalKeywords: string[] = [],
 ): boolean {
+  if (!allowedLanguages.length) return false;
+  const allowEng = allowedLanguages.includes("eng");
+  const allowAra = allowedLanguages.includes("ara");
+
   if (Array.isArray(docLanguages) && docLanguages.length > 0) {
-    if (primaryLang && !docLanguages.includes(primaryLang)) {
+    if (!docLanguages.some((l) => allowedLanguages.includes(l))) {
       return true;
     }
+  } else if (allowedLanguages.length > 0) {
+    // Language-less low-edition OL docs are almost always untranslated orphan
+    // duplicates (e.g. "Onze minuts", "Veronika decideix morir", "On Bir Dakika",
+    // "Weronika postanawia umrzec", "L'espia"). Require explicit language tag
+    // unless caller disabled language filtering.
+    return true;
   }
-  if (primaryLang === "eng") {
+
+  // Filter out Arabic titles if Arabic is not in the user's allowed languages
+  if (isArabicText(title) && !allowAra) {
+    return true;
+  }
+
+  // If the title itself is non-Arabic and English is allowed, catch common
+  // untranslated Spanish/Portuguese/French/German/Finnish/Cyrillic/CJK titles
+  // (including OL docs that have `eng` mistakenly tagged or no `language` array).
+  if (allowEng && !isArabicText(title)) {
     for (const pat of COMMON_FOREIGN_WORDS) {
       if (pat.test(title)) return true;
     }
-    if (/[áéíóúñãõçàèìòùäëïöü]/i.test(title)) {
+    if (/[áéíóúñãõçàèìòùäëïöüřčěšžůý]/i.test(title)) {
       return true;
     }
   }
+
   const lowerTitle = title.toLowerCase();
   for (const kw of canonicalKeywords) {
     if (kw.length >= 4 && lowerTitle.includes(kw)) {
       if (
-        primaryLang === "eng" &&
+        allowEng &&
         /\b(diario|journal|dizer|passo|arte)\b/i.test(lowerTitle)
       ) {
         return true;
@@ -755,25 +1020,83 @@ function isLikelyTranslationOrForeign(
   return false;
 }
 
-export async function getAuthorWorks(
-  rawAuthorId: string,
-  authorName?: string,
-  limit = 50,
-): Promise<BookItem[]> {
-  const id = cleanAuthorId(rawAuthorId);
-  if (!id) return [];
-
-  const fetchLimit = Math.max(limit * 2, 60);
-  const fields =
-    "key,title,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median,subject,author_name,author_key,edition_count,language,first_sentence";
-  const res = await fetch(
-    `${OPEN_LIBRARY_BASE}/search.json?author_key=${encodeURIComponent(id)}&sort=editions&limit=${fetchLimit}&fields=${fields}`,
+export function normalizeBookTitleKey(t: string): string {
+  let base = t.split(/[:\-\(\[\/\.]/)[0].trim();
+  base = base.replace(/\btodo\s+est.*/i, "");
+  base = base.replace(
+    /^(the|a|an|el|la|los|las|o|os|as|um|uma|un|una|der|die|das)\s+/i,
+    "",
   );
-  if (!res.ok) return [];
-  const data = await res.json();
-  const docs = (data.docs || []) as OpenLibraryDoc[];
+  base = base.replace(
+    /\b(journal|workbook|diary|summary|gift edition|illustrated edition|anniversary edition|collection set)\b/gi,
+    "",
+  );
+  base = base.replace(/f\*+ck/gi, "fck");
+  base = base.replace(/fuck/gi, "fck");
+  return base
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f\u064B-\u065F\u0670\u06D6-\u06ED]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .toLowerCase();
+}
 
-  const primaryLang = detectAuthorPrimaryLanguage(docs);
+function scoreCanonicalDoc(
+  title: string,
+  hasCover: boolean,
+  editions: number,
+  docLanguages?: string[],
+  primaryLang?: string,
+  allowedLanguages?: string[],
+): number {
+  let s = 0;
+  if (primaryLang && Array.isArray(docLanguages) && docLanguages.includes(primaryLang)) {
+    s += 1500;
+  } else if (
+    allowedLanguages &&
+    Array.isArray(docLanguages) &&
+    docLanguages.some((l) => allowedLanguages.includes(l))
+  ) {
+    s += 800;
+  }
+  if (hasCover) s += 1000;
+  s += Math.min(editions, 100) * 10;
+  if (
+    /collection set|box(?:ed)? set|\b\d+\s+books\b|and other stories|bundle|omnibus/i.test(
+      title,
+    )
+  ) {
+    s -= 500;
+  }
+  if (/\b(journal|workbook|diary|summary|gift edition|study guide)\b/i.test(title)) {
+    s -= 300;
+  }
+  if (!title.includes(":") && !title.includes(".")) {
+    s += 50;
+  }
+  s -= Math.min(title.length, 100);
+  return s;
+}
+
+export function deduplicateBookDocs(
+  docs: OpenLibraryDoc[],
+  options?: {
+    primaryLang?: string;
+    allowedLanguages?: string[];
+    authorName?: string;
+    limit?: number;
+  },
+): BookItem[] {
+  const allowedLanguages =
+    options?.allowedLanguages && options.allowedLanguages.length > 0
+      ? options.allowedLanguages
+      : options?.primaryLang
+        ? [options.primaryLang]
+        : undefined;
+  const primaryLang = options?.primaryLang ?? allowedLanguages?.[0];
+
   const canonicalKeywords: string[] = [];
   for (const doc of docs) {
     if ((doc.edition_count || 0) >= 2 && doc.title) {
@@ -786,43 +1109,6 @@ export async function getAuthorWorks(
     }
   }
 
-  const normalizeTitleKey = (t: string) => {
-    let base = t.split(/[:\-\(\[\/\.]/)[0].trim();
-    base = base.replace(/\btodo\s+est.*/i, "");
-    base = base.replace(
-      /^(the|a|an|el|la|los|las|o|os|as|um|uma|un|una|der|die|das)\s+/i,
-      "",
-    );
-    base = base.replace(
-      /\b(journal|workbook|diary|summary|gift edition|collection set)\b/gi,
-      "",
-    );
-    base = base.replace(/f\*+ck/gi, "fck");
-    base = base.replace(/fuck/gi, "fck");
-    return base.replace(/[^a-z0-9]/gi, "").toLowerCase();
-  };
-
-  const scoreBook = (title: string, hasCover: boolean, editions: number) => {
-    let s = 0;
-    if (hasCover) s += 1000;
-    s += Math.min(editions, 100) * 10;
-    if (
-      /collection set|box set|\b\d+\s+books\b|and other stories|bundle/i.test(
-        title,
-      )
-    ) {
-      s -= 500;
-    }
-    if (/\b(journal|workbook|diary|summary|gift edition)\b/i.test(title)) {
-      s -= 300;
-    }
-    if (!title.includes(":") && !title.includes(".")) {
-      s += 50;
-    }
-    s -= Math.min(title.length, 100);
-    return s;
-  };
-
   const deduplicatedMap = new Map<string, { book: BookItem; score: number }>();
 
   for (const doc of docs) {
@@ -830,29 +1116,33 @@ export async function getAuthorWorks(
     if (!doc.key || !rawTitle) continue;
     if (isDerivativeOrBundle(rawTitle)) continue;
     if (
+      allowedLanguages &&
       isLikelyTranslationOrForeign(
         rawTitle,
         doc.language,
-        primaryLang,
+        allowedLanguages,
         canonicalKeywords,
       )
     ) {
       continue;
     }
 
-    const normKey = normalizeTitleKey(rawTitle);
+    const normKey = normalizeBookTitleKey(rawTitle);
     if (!normKey) continue;
 
     const bookItem = normalizeDoc(doc);
-    if (bookItem.authors.length === 0 && authorName) {
-      bookItem.authors = [authorName];
-      bookItem.author = authorName;
+    if (bookItem.authors.length === 0 && options?.authorName) {
+      bookItem.authors = [options.authorName];
+      bookItem.author = options.authorName;
     }
 
-    const itemScore = scoreBook(
+    const itemScore = scoreCanonicalDoc(
       rawTitle,
       Boolean(bookItem.coverImage),
       doc.edition_count || 1,
+      doc.language,
+      primaryLang,
+      allowedLanguages,
     );
 
     const existing = deduplicatedMap.get(normKey);
@@ -861,10 +1151,56 @@ export async function getAuthorWorks(
     }
   }
 
-  return Array.from(deduplicatedMap.values())
+  const sorted = Array.from(deduplicatedMap.values())
     .sort((a, b) => b.score - a.score)
-    .map((entry) => entry.book)
-    .slice(0, limit);
+    .map((entry) => entry.book);
+
+  return options?.limit ? sorted.slice(0, options.limit) : sorted;
+}
+
+export async function getAuthorWorks(
+  rawAuthorId: string,
+  authorName?: string,
+  limit = 50,
+  options?: { allowedLanguages?: string[] },
+): Promise<BookItem[]> {
+  const id = cleanAuthorId(rawAuthorId);
+  if (!id) return [];
+
+  const fetchLimit = Math.max(limit * 3, 90);
+  const fields =
+    "key,title,first_publish_year,cover_i,ratings_average,ratings_count,number_of_pages_median,subject,author_name,author_key,edition_count,language,first_sentence";
+  const res = await fetch(
+    `${OPEN_LIBRARY_BASE}/search.json?author_key=${encodeURIComponent(id)}&sort=editions&limit=${fetchLimit}&fields=${fields}`,
+  );
+  if (!res.ok) return [];
+  const data = await res.json();
+  const docs = (data.docs || []) as OpenLibraryDoc[];
+  const allowedLanguages =
+    options?.allowedLanguages && options.allowedLanguages.length > 0
+      ? options.allowedLanguages
+      : getAllowedBookLanguages();
+
+  const filtered = deduplicateBookDocs(docs, {
+    primaryLang: allowedLanguages[0],
+    allowedLanguages,
+    authorName,
+    limit,
+  });
+  // If strict language filtering returns too few works (e.g. indie author whose
+  // OL works lack language tags), retry allowing untagged docs.
+  if (filtered.length === 0 && docs.length > 0) {
+    const primaryLang = detectAuthorPrimaryLanguage(docs);
+    const relaxed = deduplicateBookDocs(docs, {
+      primaryLang,
+      allowedLanguages: [primaryLang],
+      authorName,
+      limit,
+    });
+    if (relaxed.length > 0) return relaxed;
+    return deduplicateBookDocs(docs, { authorName, limit });
+  }
+  return filtered;
 }
 
 export async function resolveBookByIsbn(rawIsbn: string): Promise<{

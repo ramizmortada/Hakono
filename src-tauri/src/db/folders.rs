@@ -73,6 +73,43 @@ impl Database {
         Ok(())
     }
 
+    /// Wipes all library and tracking data in the active profile while keeping
+    /// watched folders, settings, caches, download records, and files on disk.
+    pub fn clear_all_data(&self) -> Result<(), String> {
+        let mut conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute_batch(
+            "
+            DELETE FROM entries;
+            DELETE FROM watched_episodes;
+            DELETE FROM playback_progress;
+            DELETE FROM reading_progress;
+            DELETE FROM screenshots;
+            DELETE FROM custom_list_people;
+            DELETE FROM custom_list_items;
+            DELETE FROM custom_lists;
+            DELETE FROM credits;
+            DELETE FROM people;
+            DELETE FROM want_to_download;
+            DELETE FROM ignored_paths;
+            UPDATE torrent_matches SET media_item_id = NULL WHERE media_item_id IS NOT NULL;
+            DELETE FROM media_files;
+            DELETE FROM media_items;
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        drop(conn);
+
+        if let Ok(mut undo) = self.manual_undo.lock() {
+            undo.clear();
+        }
+        if let Ok(mut undo) = self.playback_undo.lock() {
+            undo.clear();
+        }
+        Ok(())
+    }
+
     pub fn is_path_ignored(&self, file_path: &str) -> bool {
         let Ok(conn) = self.conn.lock() else {
             return false;

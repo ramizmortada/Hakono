@@ -87,7 +87,7 @@ pub(crate) fn split_person_names(raw: &str) -> Vec<String> {
 
 fn person_select_sql() -> &'static str {
     "SELECT id, COALESCE(uid, ''), name, tmdb_person_id, biography, photo_local_path,
-            COALESCE(origin, 'local'), created_at, updated_at
+            COALESCE(origin, 'local'), created_at, updated_at, open_library_author_id
      FROM people"
 }
 
@@ -97,6 +97,7 @@ fn map_person(row: &rusqlite::Row<'_>) -> rusqlite::Result<Person> {
         uid: row.get(1)?,
         name: row.get(2)?,
         tmdb_person_id: row.get(3)?,
+        open_library_author_id: row.get(9)?,
         biography: row.get(4)?,
         photo_local_path: row.get(5)?,
         origin: row.get(6)?,
@@ -1524,6 +1525,43 @@ impl Database {
         let now = chrono::Utc::now().to_rfc3339();
         conn.execute(
             "UPDATE people SET tmdb_person_id = NULL, updated_at = ?1 WHERE id = ?2",
+            params![now, person_id],
+        )
+        .map_err(|e| e.to_string())?;
+        get_person_conn(&conn, person_id)
+    }
+
+    pub fn link_person_open_library(
+        &self,
+        person_id: i64,
+        open_library_author_id: &str,
+    ) -> Result<Person, String> {
+        let clean = open_library_author_id
+            .trim()
+            .trim_start_matches("/authors/")
+            .trim_start_matches("authors/")
+            .trim()
+            .to_string();
+        if clean.is_empty() {
+            return Err("Open Library author id is required".to_string());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let _ = get_person_conn(&conn, person_id)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE people SET open_library_author_id = ?1, updated_at = ?2 WHERE id = ?3",
+            params![clean, now, person_id],
+        )
+        .map_err(|e| e.to_string())?;
+        get_person_conn(&conn, person_id)
+    }
+
+    pub fn unlink_person_open_library(&self, person_id: i64) -> Result<Person, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let _ = get_person_conn(&conn, person_id)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE people SET open_library_author_id = NULL, updated_at = ?1 WHERE id = ?2",
             params![now, person_id],
         )
         .map_err(|e| e.to_string())?;

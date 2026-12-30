@@ -98,6 +98,11 @@ pub(crate) fn reset_library(state: State<AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub(crate) fn clear_all_data(state: State<AppState>) -> Result<(), String> {
+    state.db.clear_all_data()
+}
+
+#[tauri::command]
 pub(crate) fn remove_media_items(
     state: State<AppState>,
     media_ids: Vec<i64>,

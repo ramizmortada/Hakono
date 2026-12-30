@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Loader2, Search, User } from "lucide-react";
+import { Check, Loader2, Search, Unlink, User } from "lucide-react";
 import { api } from "@/lib/api";
 import type { TmdbPersonSearchItem } from "@/types";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,7 +18,9 @@ interface LinkTmdbPersonDialogProps {
   onOpenChange: (open: boolean) => void;
   personId: number;
   initialQuery: string;
+  currentTmdbId?: number | null;
   onLinked: () => void | Promise<void>;
+  onUnlink?: () => void | Promise<void>;
 }
 
 export function LinkTmdbPersonDialog({
@@ -25,13 +28,16 @@ export function LinkTmdbPersonDialog({
   onOpenChange,
   personId,
   initialQuery,
+  currentTmdbId,
   onLinked,
+  onUnlink,
 }: LinkTmdbPersonDialogProps) {
   const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<TmdbPersonSearchItem[]>([]);
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [linkingId, setLinkingId] = useState<number | null>(null);
+  const [unlinking, setUnlinking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function runSearch(raw: string, isCancelled: () => boolean = () => false) {
@@ -100,6 +106,46 @@ export function LinkTmdbPersonDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {currentTmdbId != null && currentTmdbId > 0 && (
+          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+            <span className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                Currently linked to TMDB{" "}
+                <span className="font-mono">#{currentTmdbId}</span>
+              </span>
+            </span>
+            {onUnlink && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-6 px-2 text-xs text-emerald-200 hover:text-white"
+                disabled={unlinking || linkingId !== null}
+                onClick={async () => {
+                  setUnlinking(true);
+                  setError(null);
+                  try {
+                    await onUnlink();
+                    onOpenChange(false);
+                  } catch (err) {
+                    setError(String(err));
+                  } finally {
+                    setUnlinking(false);
+                  }
+                }}
+              >
+                {unlinking ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Unlink className="h-3 w-3" />
+                )}
+                Unlink
+              </Button>
+            )}
+          </div>
+        )}
+
         <form onSubmit={handleSearch} className="flex flex-wrap gap-2">
           <Input
             value={query}
@@ -130,48 +176,66 @@ export function LinkTmdbPersonDialog({
               search TMDB.
             </p>
           )}
-          {results.map((person) => (
-            <div
-              key={person.tmdb_id}
-              className="flex items-center justify-between gap-3 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-2.5"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                {person.profile_url ? (
-                  <img
-                    src={person.profile_url}
-                    alt={person.name}
-                    className="h-14 w-10 rounded object-cover shrink-0"
-                  />
-                ) : (
-                  <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded bg-zinc-800 text-[hsl(var(--muted-foreground))]">
-                    <User className="h-5 w-5 opacity-60" />
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium">
-                    {person.name}
-                  </div>
-                  <p className="text-xs text-[hsl(var(--muted-foreground))]">
-                    {person.department ?? "TMDB"}
-                    {person.known_for.length > 0 &&
-                      ` · ${person.known_for.join(", ")}`}
-                  </p>
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={linkingId !== null}
-                onClick={() => handleSelect(person)}
+          {results.map((person) => {
+            const isCurrent = Boolean(
+              currentTmdbId && person.tmdb_id === currentTmdbId,
+            );
+            return (
+              <div
+                key={person.tmdb_id}
+                className={`flex items-center justify-between gap-3 rounded-lg border p-2.5 ${
+                  isCurrent
+                    ? "border-emerald-500/50 bg-emerald-500/10"
+                    : "border-[hsl(var(--border))] bg-[hsl(var(--background))]"
+                }`}
               >
-                {linkingId === person.tmdb_id ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  "Link"
-                )}
-              </Button>
-            </div>
-          ))}
+                <div className="flex items-center gap-3 min-w-0">
+                  {person.profile_url ? (
+                    <img
+                      src={person.profile_url}
+                      alt={person.name}
+                      className="h-14 w-10 rounded object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="flex h-14 w-10 shrink-0 items-center justify-center rounded bg-zinc-800 text-[hsl(var(--muted-foreground))]">
+                      <User className="h-5 w-5 opacity-60" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="truncate text-sm font-medium">
+                        {person.name}
+                      </span>
+                      {isCurrent && (
+                        <Badge variant="secondary" className="text-[10px]">
+                          Current
+                        </Badge>
+                      )}
+                    </div>
+                    <p className="text-xs text-[hsl(var(--muted-foreground))]">
+                      {person.department ?? "TMDB"}
+                      {person.known_for.length > 0 &&
+                        ` · ${person.known_for.join(", ")}`}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={linkingId !== null || isCurrent}
+                  onClick={() => handleSelect(person)}
+                >
+                  {linkingId === person.tmdb_id ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : isCurrent ? (
+                    "Linked"
+                  ) : (
+                    "Link"
+                  )}
+                </Button>
+              </div>
+            );
+          })}
         </div>
       </DialogContent>
     </Dialog>

@@ -57,8 +57,9 @@ interface CommitSummary {
 const TIER_LABEL: Record<number, string> = {
   0: "Custom",
   1: "ISBN match",
-  2: "Translated match",
-  3: "Title match",
+  2: "Title match",
+  3: "Original title match",
+  4: "Goodreads match",
 };
 
 function sleep(ms: number) {
@@ -103,6 +104,7 @@ export function GoodreadsImportPlan({
 
   const abortRef = useRef(false);
   const pausedRef = useRef(false);
+  const runIdRef = useRef(0);
 
   // Manual search override dialog.
   const [overrideIndex, setOverrideIndex] = useState<number | null>(null);
@@ -214,6 +216,7 @@ export function GoodreadsImportPlan({
 
   const runMatching = async (indices: number[]) => {
     if (!parsed || indices.length === 0 || busy) return;
+    const runId = ++runIdRef.current;
     abortRef.current = false;
     pausedRef.current = false;
     setPaused(false);
@@ -235,11 +238,11 @@ export function GoodreadsImportPlan({
     const workerCount = Math.min(GOODREADS_IMPORT_CONCURRENCY, queue.length);
     const workers = Array.from({ length: workerCount }, async () => {
       while (true) {
-        if (abortRef.current) break;
-        while (pausedRef.current && !abortRef.current) {
+        if (abortRef.current || runIdRef.current !== runId) break;
+        while (pausedRef.current && !abortRef.current && runIdRef.current === runId) {
           await sleep(120);
         }
-        if (abortRef.current) break;
+        if (abortRef.current || runIdRef.current !== runId) break;
         const index = queue.shift();
         if (index === undefined) break;
         const book = parsed.items[index];
@@ -247,32 +250,36 @@ export function GoodreadsImportPlan({
         patchRow(index, { status: "matching" });
         try {
           const match = await matchGoodreadsBook(book);
+          if (abortRef.current || runIdRef.current !== runId) break;
           if (match) {
             patchRow(index, { status: "matched", match, error: undefined });
           } else {
             patchRow(index, { status: "unmatched", match: null });
           }
         } catch (err) {
+          if (abortRef.current || runIdRef.current !== runId) break;
           patchRow(index, {
             status: "unmatched",
             match: null,
             error: parseErrorMessage(err),
           });
         } finally {
-          completed++;
-          setProgress({
-            current: completed,
-            total: indices.length,
-            label: "Matching books",
-          });
+          if (runIdRef.current === runId && !abortRef.current) {
+            completed++;
+            setProgress({
+              current: completed,
+              total: indices.length,
+              label: "Matching books",
+            });
+          }
         }
       }
     });
     await Promise.all(workers);
 
+    if (runIdRef.current !== runId) return;
     const wasAborted = abortRef.current;
     abortRef.current = false;
-    // Any row left in "matching" (e.g. cancelled mid-flight) goes back to pending.
     setRows((prev) =>
       prev.map((row) =>
         row.status === "matching" ? { ...row, status: "pending" } : row
@@ -281,7 +288,7 @@ export function GoodreadsImportPlan({
     setPhase("matched");
     setProgress(null);
     if (wasAborted) {
-      onNotify?.("Goodreads matching paused — progress saved");
+      onNotify?.("Goodreads matching cancelled — progress saved");
     }
   };
 
@@ -301,7 +308,16 @@ export function GoodreadsImportPlan({
   const handleCancelMatching = () => {
     abortRef.current = true;
     pausedRef.current = false;
+    runIdRef.current++;
     setPaused(false);
+    setRows((prev) =>
+      prev.map((row) =>
+        row.status === "matching" ? { ...row, status: "pending" } : row
+      )
+    );
+    setPhase("matched");
+    setProgress(null);
+    onNotify?.("Goodreads matching cancelled — progress saved");
   };
 
   const handleUseCustom = (index: number) => {
@@ -352,7 +368,7 @@ export function GoodreadsImportPlan({
   const handlePickOverride = (index: number, bookItem: BookItem) => {
     patchRow(index, {
       status: "matched",
-      match: bookItemToGoodreadsMatch(bookItem, 3),
+      match: bookItemToGoodreadsMatch(bookItem, 2),
       error: undefined,
       committed: false,
     });
@@ -437,6 +453,15 @@ export function GoodreadsImportPlan({
           name: list.name,
           list_type: list.list_type,
         }));
+        const systemShelves = new Set([
+          "read",
+          "currently-reading",
+          "to-read",
+          "favorites",
+          "next",
+          "did-not-finish",
+          "dnf",
+        ]);
         const shelfMap = new Map<string, { name: string; ids: Set<number> }>();
         for (const row of targets) {
           const mediaId = mediaByIndex.get(row.index);
@@ -445,6 +470,7 @@ export function GoodreadsImportPlan({
             const name = shelf.trim();
             if (!name) continue;
             const key = name.toLowerCase();
+            if (systemShelves.has(key)) continue;
             let entry = shelfMap.get(key);
             if (!entry) {
               entry = { name, ids: new Set<number>() };
@@ -574,9 +600,10 @@ export function GoodreadsImportPlan({
         <p className="text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
           Import your Goodreads library from{" "}
           <span className="font-mono text-[11px]">goodreads_library_export.csv</span>.
-          Books are matched against Open Library and Google Books (ISBN first, then
-          title/author, with translation for non-Latin titles). Your CSV's edition
-          title, page count, publisher and binding are preserved.
+          Books are matched against Open Library and each book's Goodreads page
+          (ISBN first, then title/author, then the original title, and finally the
+          Goodreads edition itself for translated titles). Your CSV's edition title,
+          page count, publisher and binding are preserved.
         </p>
       )}
 

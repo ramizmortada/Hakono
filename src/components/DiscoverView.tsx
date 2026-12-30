@@ -36,6 +36,12 @@ import { getTrendingBooks, searchBooks } from "@/lib/books/client";
 import { OFFICIAL_BOOK_GENRES } from "@/lib/books/genres";
 import { SearchCorrectionNote } from "@/components/SearchCorrectionNote";
 
+const BOOK_LANGUAGE_OPTIONS = [
+  { value: "en", label: "English" },
+  { value: "ar", label: "Arabic" },
+  { value: "any", label: "All Languages" },
+];
+
 interface DiscoverViewProps {
   mediaType: "all" | "movie" | "tv" | "book";
   onResetMediaType?: () => void;
@@ -485,19 +491,19 @@ export function DiscoverView({
             align="right"
           />
 
-          {!submittedQuery.trim() && (
+          {(!submittedQuery.trim() || mediaType === "book") && (
             <>
               <FacetCombobox
                 value={selectedLanguage}
                 onChange={setSelectedLanguage}
-                options={TMDB_LANGUAGE_OPTIONS}
-                allLabel="All Languages"
+                options={mediaType === "book" ? BOOK_LANGUAGE_OPTIONS : TMDB_LANGUAGE_OPTIONS}
+                allLabel={mediaType === "book" ? "English (Default)" : "All Languages"}
                 searchPlaceholder="Search languages..."
                 align="right"
                 className="w-40"
               />
 
-              {mediaType !== "book" && (
+              {mediaType !== "book" && !submittedQuery.trim() && (
                 <FacetCombobox
                   value={selectedCountry}
                   onChange={setSelectedCountry}

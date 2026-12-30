@@ -4,13 +4,18 @@ import {
   ArrowDownWideNarrow,
   ArrowLeft,
   Link2,
-  Loader2,
   MapPin,
-  Unlink,
   User,
 } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
-import { findAuthorByName, getAuthorDetails, getAuthorWorks } from "@/lib/books/client";
+import {
+  findAuthorByName,
+  findAuthorFromWorks,
+  getAuthorDetails,
+  getAuthorWorks,
+  normalizeBookTitleKey,
+} from "@/lib/books/client";
+import { getAllowedBookLanguages, useBookLanguagePrefs } from "@/lib/books/preferences";
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
 import { toggleDiscoverItemWishlist } from "@/lib/wishlistActions";
 import { rankByQuery } from "@/lib/fuzzy";
@@ -19,6 +24,7 @@ import { MediaCard, mediaFromDiscoverItem } from "@/components/MediaCard";
 import { MediaDetailSkeleton } from "@/components/ui/skeleton";
 import { DiscoverContextMenu } from "@/components/DiscoverContextMenu";
 import { LinkTmdbPersonDialog } from "@/components/LinkTmdbPersonDialog";
+import { LinkOpenLibraryAuthorDialog } from "@/components/LinkOpenLibraryAuthorDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ClearFiltersButton } from "@/components/ui/clear-filters-button";
@@ -74,8 +80,36 @@ export function PersonView({
 }: PersonViewProps) {
   const queryClient = useQueryClient();
   const [storageFilter, setStorageFilter] = useState<StorageFilter>("all");
+  const savedRoleKey = "watchflow_person_role_filter_v1";
+  const readSavedRole = (name: string): "books" | "directed" | "acted" | "all" | null => {
+    try {
+      const map = JSON.parse(window.localStorage.getItem(savedRoleKey) || "{}") as Record<
+        string,
+        string
+      >;
+      const val = map[name.trim().toLowerCase()];
+      if (val === "books" || val === "directed" || val === "acted" || val === "all") {
+        return val;
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return null;
+  };
+  const writeSavedRole = (name: string, role: "books" | "directed" | "acted" | "all") => {
+    try {
+      const map = JSON.parse(window.localStorage.getItem(savedRoleKey) || "{}") as Record<
+        string,
+        string
+      >;
+      map[name.trim().toLowerCase()] = role;
+      window.localStorage.setItem(savedRoleKey, JSON.stringify(map));
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [roleFilter, setRoleFilter] = useState<"books" | "directed" | "acted" | "all">(
-    preferredRole ?? "all",
+    () => readSavedRole(personName) ?? preferredRole ?? "all",
   );
   const [sortBy, setSortBy] = useState<PersonFilmographySort>("year_desc");
   const [trackStatusFilter, setTrackStatusFilter] = useState<string>("all");
@@ -92,7 +126,7 @@ export function PersonView({
   };
   const pageSize = 36;
   const [linkOpen, setLinkOpen] = useState(false);
-  const [unlinking, setUnlinking] = useState(false);
+  const [olLinkOpen, setOlLinkOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -106,7 +140,7 @@ export function PersonView({
     isError,
     error,
   } = useQuery({
-    queryKey: ["person", "v1", personName],
+    queryKey: ["person", "v2", personName],
     queryFn: () => api.getPersonFilmography({ name: personName }),
     staleTime: 30 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
@@ -114,28 +148,66 @@ export function PersonView({
     retry: false,
   });
 
-  const { data: olAuthor, isLoading: olAuthorLoading } = useQuery({
-    queryKey: ["ol-author", personName, explicitAuthorId ?? null],
-    queryFn: () =>
-      explicitAuthorId
-        ? getAuthorDetails(explicitAuthorId)
-        : findAuthorByName(personName),
-    staleTime: 30 * 60 * 1000,
-    retry: false,
-  });
-
-  const { data: olWorks = [] } = useQuery({
-    queryKey: ["ol-author-works-v2", olAuthor?.id],
-    queryFn: () => getAuthorWorks(olAuthor!.id, olAuthor!.name, 50),
-    enabled: Boolean(olAuthor?.id),
-    staleTime: 30 * 60 * 1000,
-    retry: false,
-  });
-
   const { data: libraryBooks = [] } = useQuery({
     queryKey: ["media-list", "book"],
     queryFn: () => api.listMedia({ media_type: "book" }),
     staleTime: 5 * 60 * 1000,
+  });
+
+  const libraryWorkIds = useMemo(() => {
+    const lower = personName.trim().toLowerCase();
+    if (!lower) return [];
+    return libraryBooks
+      .filter((b) => {
+        if (!b.work_id) return false;
+        const authors = (b.director ?? "").split(",").map((s) => s.trim().toLowerCase());
+        return authors.includes(lower);
+      })
+      .map((b) => b.work_id as string);
+  }, [libraryBooks, personName]);
+
+  const savedOlAuthorId = profile?.open_library_author_id ?? null;
+
+  const { data: olAuthor, isLoading: olAuthorLoading } = useQuery({
+    queryKey: [
+      "ol-author-v4",
+      personName,
+      savedOlAuthorId ?? explicitAuthorId ?? null,
+      libraryWorkIds.join(","),
+    ],
+    queryFn: async () => {
+      if (savedOlAuthorId) return getAuthorDetails(savedOlAuthorId);
+      if (explicitAuthorId) return getAuthorDetails(explicitAuthorId);
+      if (libraryWorkIds.length > 0) {
+        const fromWorks = await findAuthorFromWorks(libraryWorkIds, personName).catch(
+          () => null,
+        );
+        if (fromWorks) return fromWorks;
+      }
+      return findAuthorByName(personName);
+    },
+    staleTime: 30 * 60 * 1000,
+    retry: false,
+  });
+
+  const [langPrefs] = useBookLanguagePrefs();
+  const allowedLanguages = useMemo(
+    () => getAllowedBookLanguages(langPrefs),
+    [langPrefs],
+  );
+
+  const { data: olWorks = [] } = useQuery({
+    queryKey: [
+      "ol-author-works-v3",
+      olAuthor?.id,
+      langPrefs.primaryLanguage,
+      langPrefs.secondaryLanguage,
+    ],
+    queryFn: () =>
+      getAuthorWorks(olAuthor!.id, olAuthor!.name, 50, { allowedLanguages }),
+    enabled: Boolean(olAuthor?.id),
+    staleTime: 30 * 60 * 1000,
+    retry: false,
   });
 
   const { data: qbtTorrents = [] } = useQuery({
@@ -151,56 +223,129 @@ export function PersonView({
   });
 
   const bookItems = useMemo<DiscoverItem[]>(() => {
-    const byWorkId = new Map(
-      libraryBooks.filter((b) => b.work_id).map((b) => [b.work_id as string, b]),
-    );
-    const byTitle = new Map(
-      libraryBooks.map((b) => [b.title.trim().toLowerCase(), b]),
-    );
-    const seenWorkIds = new Set<string>();
-    const seenTitles = new Set<string>();
-    const out: DiscoverItem[] = [];
-
-    for (const w of olWorks) {
-      const normTitle = w.title.trim().toLowerCase();
-      if (seenWorkIds.has(w.id) || (normTitle && seenTitles.has(normTitle))) {
-        continue;
-      }
-      seenWorkIds.add(w.id);
-      if (normTitle) seenTitles.add(normTitle);
-      const lib = byWorkId.get(w.id) ?? byTitle.get(normTitle);
-      out.push({
-        tmdb_id: 0,
-        media_type: "book",
-        work_id: w.id,
-        title: lib?.edition_title || w.title,
-        year: w.firstPublishYear,
-        director: w.authors.join(", ") || olAuthor?.name || personName,
-        authors: w.authors.length > 0 ? w.authors : [olAuthor?.name || personName],
-        genres: w.genres,
-        runtime: lib?.page_count ?? w.pageCount,
-        page_count: lib?.page_count ?? w.pageCount,
-        overview: w.overview || null,
-        poster_url: lib?.poster_local_path || w.coverImage,
-        imdb_id: null,
-        in_library_id: lib?.id ?? null,
-        on_disk: (lib?.file_count ?? 0) > 0,
-        track_status: lib?.track_status ?? null,
-        want_to_watch: lib?.want_to_watch,
-        planned_priority: lib?.planned_priority ?? null,
-        tier: lib?.tier ?? null,
-        in_wishlist: false,
-        poster_local_path: lib?.poster_local_path ?? null,
-      });
-    }
-
     const lowerPerson = personName.trim().toLowerCase();
-    for (const lib of libraryBooks) {
-      if (lib.work_id && seenWorkIds.has(lib.work_id)) continue;
+    const authorLibBooks = libraryBooks.filter((lib) => {
       const authors = (lib.director ?? "")
         .split(",")
         .map((s) => s.trim().toLowerCase());
-      if (!authors.includes(lowerPerson)) continue;
+      return authors.includes(lowerPerson);
+    });
+
+    const STOP_TOKENS = new Set([
+      "the", "and", "for", "from", "with", "into", "over", "under", "about",
+      "that", "this", "your", "their", "more", "most", "some", "only", "also",
+      "very", "like", "make", "know", "good", "best", "true", "dark", "open",
+      "real", "free", "long", "high", "deep", "back", "down", "here", "away",
+      "home", "days", "year", "years", "time", "times", "life", "lives", "love",
+      "book", "books", "world", "story", "stories", "tale", "tales", "note",
+      "notes", "essay", "essays", "search", "modern", "history", "selected",
+      "complete", "works", "work", "part", "edition", "novel", "mind", "soul",
+      "heart", "light", "night", "human", "death", "miss", "mr", "mrs", "srta",
+      "saint", "will", "what", "when", "where", "which", "have", "been", "were",
+      "just", "even", "than", "then", "they", "them", "self", "last", "first",
+    ]);
+
+    const phoneticFold = (tok: string): string =>
+      tok
+        .replace(/qu/g, "k")
+        .replace(/ch/g, "k")
+        .replace(/ph/g, "f")
+        .replace(/c([eiy])/g, "s$1")
+        .replace(/c/g, "k")
+        .replace(/y/g, "i")
+        .replace(/w/g, "v")
+        .replace(/(?:ista|istas|ismo|ist|ion|cion|sions|ment|ness|ity|ies|es|s)$/g, "");
+
+    const charEditDistance = (a: string, b: string): number => {
+      if (a === b) return 0;
+      if (Math.abs(a.length - b.length) > 2) return 3;
+      let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+      for (let i = 1; i <= a.length; i++) {
+        const curr = [i];
+        for (let j = 1; j <= b.length; j++) {
+          curr[j] = Math.min(
+            prev[j] + 1,
+            curr[j - 1] + 1,
+            prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+          );
+        }
+        prev = curr;
+      }
+      return prev[b.length];
+    };
+
+    const extractMatchTokens = (raw: string): string[] =>
+      raw
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f\u064B-\u065F\u0670]/g, "")
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, " ")
+        .split(/\s+/)
+        .filter((t) => t.length >= 4 && !STOP_TOKENS.has(t));
+
+    const tokensAreCognates = (a: string, b: string): boolean => {
+      if (a === b) return true;
+      // Only fold Latin words for cross-language cognate checks
+      if (!/^[a-z0-9]+$/.test(a) || !/^[a-z0-9]+$/.test(b)) return false;
+      const fa = phoneticFold(a);
+      const fb = phoneticFold(b);
+      if (!fa || !fb) return false;
+      if (fa === fb && fa.length >= 4) return true;
+      if (fa.length >= 5 && fb.length >= 5) {
+        if (fa.startsWith(fb) || fb.startsWith(fa)) return true;
+        if (charEditDistance(fa, fb) <= 1) return true;
+      }
+      return false;
+    };
+
+    const seenWorkIds = new Set<string>();
+    const seenTitleKeys = new Set<string>();
+    const distinctiveTokens: string[] = [];
+
+    const recordBookKeys = (title: string, editionTitle?: string | null, workId?: string | null) => {
+      if (workId) seenWorkIds.add(workId);
+      const tKey = normalizeBookTitleKey(title);
+      if (tKey) seenTitleKeys.add(tKey);
+      if (editionTitle) {
+        const eKey = normalizeBookTitleKey(editionTitle);
+        if (eKey) seenTitleKeys.add(eKey);
+      }
+      for (const tok of extractMatchTokens(title)) {
+        if (!distinctiveTokens.includes(tok)) distinctiveTokens.push(tok);
+      }
+      if (editionTitle) {
+        for (const tok of extractMatchTokens(editionTitle)) {
+          if (!distinctiveTokens.includes(tok)) distinctiveTokens.push(tok);
+        }
+      }
+    };
+
+    const isDuplicateOfSeen = (wTitle: string, wId?: string | null): boolean => {
+      if (wId && seenWorkIds.has(wId)) return true;
+      const key = normalizeBookTitleKey(wTitle);
+      if (key && seenTitleKeys.has(key)) return true;
+      const wToks = extractMatchTokens(wTitle);
+      return wToks.some((wt) =>
+        distinctiveTokens.some((dt) => tokensAreCognates(wt, dt)),
+      );
+    };
+
+    const out: DiscoverItem[] = [];
+
+    // 1. Imported / library books always go first so the user's chosen edition
+    // is the canonical card for that title on the author page. Deduplicate
+    // library rows with identical work_id or normalized title too (e.g.
+    // two editions of "The Undiscovered Self" imported separately).
+    for (const lib of authorLibBooks) {
+      const tKey = normalizeBookTitleKey(lib.title);
+      if (
+        (lib.work_id && seenWorkIds.has(lib.work_id)) ||
+        (tKey && seenTitleKeys.has(tKey))
+      ) {
+        continue;
+      }
+      recordBookKeys(lib.title, lib.edition_title, lib.work_id);
+
       out.push({
         tmdb_id: 0,
         media_type: "book",
@@ -224,6 +369,38 @@ export function PersonView({
         poster_local_path: lib.poster_local_path,
       });
     }
+
+    // 2. Append remaining Open Library works in the user's preferred languages
+    // without duplicating any already-imported work/edition (including cross-language
+    // cognates like "Onze minutos" vs "Eleven Minutes" or "O Alquimista" vs "Alchemist").
+    for (const w of olWorks) {
+      if (isDuplicateOfSeen(w.title, w.id)) continue;
+      seenWorkIds.add(w.id);
+      const wKey = normalizeBookTitleKey(w.title);
+      if (wKey) seenTitleKeys.add(wKey);
+
+      out.push({
+        tmdb_id: 0,
+        media_type: "book",
+        work_id: w.id,
+        title: w.title,
+        year: w.firstPublishYear,
+        director: w.authors.join(", ") || olAuthor?.name || personName,
+        authors: w.authors.length > 0 ? w.authors : [olAuthor?.name || personName],
+        genres: w.genres,
+        runtime: w.pageCount,
+        page_count: w.pageCount,
+        overview: w.overview || null,
+        poster_url: w.coverImage,
+        imdb_id: null,
+        in_library_id: null,
+        on_disk: false,
+        track_status: null,
+        in_wishlist: false,
+        poster_local_path: null,
+      });
+    }
+
     return out;
   }, [olWorks, libraryBooks, olAuthor?.name, personName]);
 
@@ -232,18 +409,29 @@ export function PersonView({
     Boolean(explicitAuthorId) ||
     (!profile && bookItems.length > 0);
 
-  // When opened as an Author, keep the page focused on the Author & their books
-  // so TMDB actor/cameo collisions (e.g. "Acted In" for William Shakespeare) never appear.
-  const effectiveProfile = isAuthorMode ? undefined : profile;
+  // Merge Author + Director on the same unified person page when TMDB matches a
+  // real director (e.g. Andrei Tarkovsky, Robert Bresson, David Lynch, Wim Wenders),
+  // while still suppressing bogus actor-only name collisions (e.g. William Shakespeare).
+  const hasTmdbDirecting =
+    Boolean(profile?.directed_keys?.length) ||
+    profile?.department?.toLowerCase() === "directing";
+  const effectiveProfile = isAuthorMode && !hasTmdbDirecting ? undefined : profile;
 
   const localPhotoSrc = localImageUrl(effectiveProfile?.photo_local_path ?? null);
   const localAvatarSrc = localImageUrl(cachedAvatars[personName] ?? null);
-  const heroAvatarSrc = isAuthorMode
-    ? olAuthor?.photoUrl || localPhotoSrc || effectiveProfile?.profile_url || localAvatarSrc
-    : localPhotoSrc || effectiveProfile?.profile_url || olAuthor?.photoUrl || localAvatarSrc;
+  // Both AuthorsView and PersonView prefer the resolved Open Library author
+  // photo first for authors (preventing random TMDB name collisions like Osho),
+  // then fall back to the verified local/TMDB portrait.
+  const heroAvatarSrc =
+    isAuthorMode && !hasTmdbDirecting
+      ? olAuthor?.photoUrl || localPhotoSrc
+      : olAuthor?.photoUrl || localPhotoSrc || localAvatarSrc || effectiveProfile?.profile_url;
 
   const items = useMemo(
-    () => [...(effectiveProfile?.filmography ?? []), ...bookItems],
+    () => [
+      ...(effectiveProfile?.filmography ?? []).filter((i) => i.media_type !== "book"),
+      ...bookItems,
+    ],
     [effectiveProfile?.filmography, bookItems],
   );
   const directedSet = useMemo(
@@ -266,6 +454,11 @@ export function PersonView({
   }, [personName]);
 
   useEffect(() => {
+    const saved = readSavedRole(personName);
+    if (saved) {
+      setRoleFilter(saved);
+      return;
+    }
     if (preferredRole === "books") {
       setRoleFilter("books");
       return;
@@ -304,7 +497,33 @@ export function PersonView({
       }),
       queryClient.invalidateQueries({ queryKey: ["director-avatars"] }),
       queryClient.invalidateQueries({ queryKey: ["tmdb-people-search"] }),
+      queryClient.invalidateQueries({ queryKey: ["ol-author-v4"] }),
+      queryClient.invalidateQueries({ queryKey: ["ol-author-works-v3"] }),
+      queryClient.invalidateQueries({ queryKey: ["author-avatars-ol-v2"] }),
     ]);
+  }
+
+  async function handleUnlinkOpenLibrary() {
+    if (profile?.person_id == null) return;
+    await api.unlinkPersonOpenLibrary(profile.person_id);
+    await invalidatePersonQueries();
+    showToast(`Unlinked ${profile.name} from Open Library`);
+  }
+
+  async function handleLinkedOpenLibrary(authorId: string) {
+    try {
+      const CACHE_KEY = "watchflow_author_avatars_v1";
+      const cached = JSON.parse(window.localStorage.getItem(CACHE_KEY) || "{}") as Record<
+        string,
+        string | null
+      >;
+      delete cached[personName];
+      window.localStorage.setItem(CACHE_KEY, JSON.stringify(cached));
+    } catch {
+      // ignore storage errors
+    }
+    await invalidatePersonQueries();
+    showToast(`Linked ${profile?.name ?? personName} to Open Library (${authorId})`);
   }
 
   const findInDownloads = (item: DiscoverItem): TorrentItem | undefined => {
@@ -484,16 +703,9 @@ export function PersonView({
 
   async function handleUnlink() {
     if (profile?.person_id == null) return;
-    setUnlinking(true);
-    try {
-      await api.unlinkPersonTmdb(profile.person_id);
-      await invalidatePersonQueries();
-      showToast(`Unlinked ${profile.name} from TMDB`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : String(err));
-    } finally {
-      setUnlinking(false);
-    }
+    await api.unlinkPersonTmdb(profile.person_id);
+    await invalidatePersonQueries();
+    showToast(`Unlinked ${profile.name} from TMDB`);
   }
 
   async function handleLinked() {
@@ -529,7 +741,7 @@ export function PersonView({
   }
 
   const displayName = isAuthorMode
-    ? olAuthor?.name ?? effectiveProfile?.name ?? personName
+    ? personName.trim() || olAuthor?.name || effectiveProfile?.name || personName
     : effectiveProfile?.name ?? olAuthor?.name ?? personName;
   const displayBio = isAuthorMode
     ? olAuthor?.bio || effectiveProfile?.biography || null
@@ -585,16 +797,11 @@ export function PersonView({
                       variant="ghost"
                       size="sm"
                       className="h-6 px-2 text-xs"
-                      disabled={unlinking}
-                      onClick={handleUnlink}
-                      title="Unlink this person from their TMDB profile"
+                      onClick={() => setLinkOpen(true)}
+                      title={`Change or unlink TMDB person (#${effectiveProfile.tmdb_person_id})`}
                     >
-                      {unlinking ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : (
-                        <Unlink className="h-3 w-3" />
-                      )}
-                      Unlink
+                      <Link2 className="h-3 w-3" />
+                      Fix match
                     </Button>
                   </>
                 ) : (
@@ -605,6 +812,31 @@ export function PersonView({
                   >
                     <Link2 className="h-3.5 w-3.5" />
                     Link to TMDB person
+                  </Button>
+                ))}
+              {profile?.person_id != null &&
+                (profile.open_library_author_id ? (
+                  <>
+                    <Badge variant="secondary">Open Library linked</Badge>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                      onClick={() => setOlLinkOpen(true)}
+                      title={`Change or unlink Open Library author (${profile.open_library_author_id})`}
+                    >
+                      <Link2 className="h-3 w-3" />
+                      Fix match
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setOlLinkOpen(true)}
+                  >
+                    <Link2 className="h-3.5 w-3.5" />
+                    Fix match
                   </Button>
                 ))}
             </div>
@@ -640,9 +872,11 @@ export function PersonView({
             <Select
               size="sm"
               value={roleFilter}
-              onChange={(e) =>
-                setRoleFilter(e.target.value as "books" | "directed" | "acted" | "all")
-              }
+              onChange={(e) => {
+                const next = e.target.value as "books" | "directed" | "acted" | "all";
+                setRoleFilter(next);
+                writeSavedRole(personName, next);
+              }}
               className="w-36"
             >
               {bookItems.length > 0 && (
@@ -767,13 +1001,26 @@ export function PersonView({
       )}
 
       {profile?.person_id != null && (
-        <LinkTmdbPersonDialog
-          open={linkOpen}
-          onOpenChange={setLinkOpen}
-          personId={profile.person_id}
-          initialQuery={profile.name}
-          onLinked={handleLinked}
-        />
+        <>
+          <LinkTmdbPersonDialog
+            open={linkOpen}
+            onOpenChange={setLinkOpen}
+            personId={profile.person_id}
+            initialQuery={profile.name}
+            currentTmdbId={profile.tmdb_person_id}
+            onLinked={handleLinked}
+            onUnlink={handleUnlink}
+          />
+          <LinkOpenLibraryAuthorDialog
+            open={olLinkOpen}
+            onOpenChange={setOlLinkOpen}
+            personId={profile.person_id}
+            initialQuery={profile.name}
+            currentAuthorId={profile.open_library_author_id}
+            onLinked={handleLinkedOpenLibrary}
+            onUnlink={handleUnlinkOpenLibrary}
+          />
+        </>
       )}
     </div>
   );

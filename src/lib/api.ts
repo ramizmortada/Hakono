@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import type { GoodreadsBookMetadata } from "@/lib/goodreadsImport";
 import type {
   AiChatMessage,
   AiChatResponse,
@@ -117,11 +118,16 @@ export const api = {
     invoke<void>("unignore_path", { filePath }),
   unignoreAllPaths: () => invoke<number>("unignore_all_paths"),
   resetLibrary: () => invoke<void>("reset_library"),
+  clearAllData: () => invoke<void>("clear_all_data"),
   listMedia: (query: MediaQuery) => invoke<MediaItem[]>("list_media", { query }),
   getMediaDetail: (mediaId: number) =>
     invoke<MediaDetail>("get_media_detail", { mediaId }),
   findBookByWorkId: (workId: string) =>
     invoke<number | null>("find_book_by_work_id", { workId }),
+  fetchGoodreadsBookMetadata: (bookId: string) =>
+    invoke<GoodreadsBookMetadata | null>("fetch_goodreads_book_metadata", {
+      bookId,
+    }),
   trackBook: (input: TrackBookInput) =>
     invoke<number>("track_book", { input }),
   updateBookReadingProgress: (input: UpdateBookProgressInput) =>
@@ -1192,6 +1198,13 @@ export const api = {
     }),
   unlinkPersonTmdb: (personId: number) =>
     invoke<Person>("unlink_person_tmdb", { personId }),
+  linkPersonOpenLibrary: (personId: number, openLibraryAuthorId: string) =>
+    invoke<Person>("link_person_open_library", {
+      personId,
+      openLibraryAuthorId,
+    }),
+  unlinkPersonOpenLibrary: (personId: number) =>
+    invoke<Person>("unlink_person_open_library", { personId }),
   /** Turn a provider-matched title into a local custom title in place. */
   convertMediaToCustomTitle: (mediaId: number) =>
     invoke<boolean>("convert_media_to_custom_title", { mediaId }),
