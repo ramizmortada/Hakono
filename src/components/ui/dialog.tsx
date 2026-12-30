@@ -7,9 +7,11 @@ interface DialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   children: React.ReactNode;
+  /** Optional reader theme so portaled dialogs inherit the reader palette. */
+  theme?: "dark" | "light";
 }
 
-export function Dialog({ open, onOpenChange, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, children, theme }: DialogProps) {
   React.useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -22,7 +24,10 @@ export function Dialog({ open, onOpenChange, children }: DialogProps) {
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div
+      data-reader-theme={theme}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+    >
       <div
         className="fixed inset-0 bg-black/70 backdrop-blur-[2px]"
         onClick={() => onOpenChange(false)}

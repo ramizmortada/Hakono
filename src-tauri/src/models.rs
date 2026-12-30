@@ -1826,6 +1826,25 @@ pub struct SaveReadingProgressInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookChapterBookmark {
+    pub id: i64,
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub page: i32,
+    pub title: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AddBookChapterBookmarkInput {
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub page: i32,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OcrPageRecord {
     pub file_path: String,
     pub page_number: i32,

@@ -1,7 +1,7 @@
 use crate::metadata::provider::download_and_cache_image;
 use crate::models::{
-    MediaItem, ReadingProgress, SaveReadingProgressInput, SwitchBookEditionInput,
-    TrackBookInput, UpdateBookProgressInput,
+    AddBookChapterBookmarkInput, BookChapterBookmark, MediaItem, ReadingProgress,
+    SaveReadingProgressInput, SwitchBookEditionInput, TrackBookInput, UpdateBookProgressInput,
 };
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -645,6 +645,41 @@ pub(crate) fn save_reading_progress(
     input: SaveReadingProgressInput,
 ) -> Result<ReadingProgress, String> {
     state.db.save_reading_progress(&input)
+}
+
+#[tauri::command]
+pub(crate) fn list_book_chapter_bookmarks(
+    state: State<'_, AppState>,
+    media_id: i64,
+    file_path: String,
+) -> Result<Vec<BookChapterBookmark>, String> {
+    state.db.list_book_chapter_bookmarks(media_id, &file_path)
+}
+
+#[tauri::command]
+pub(crate) fn add_book_chapter_bookmark(
+    state: State<'_, AppState>,
+    input: AddBookChapterBookmarkInput,
+) -> Result<BookChapterBookmark, String> {
+    state.db.add_book_chapter_bookmark(&input)
+}
+
+#[tauri::command]
+pub(crate) fn rename_book_chapter_bookmark(
+    state: State<'_, AppState>,
+    id: i64,
+    title: String,
+    page: Option<i32>,
+) -> Result<BookChapterBookmark, String> {
+    state.db.rename_book_chapter_bookmark(id, &title, page)
+}
+
+#[tauri::command]
+pub(crate) fn delete_book_chapter_bookmark(
+    state: State<'_, AppState>,
+    id: i64,
+) -> Result<(), String> {
+    state.db.delete_book_chapter_bookmark(id)
 }
 
 #[tauri::command]

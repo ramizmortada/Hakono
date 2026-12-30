@@ -4,7 +4,18 @@ import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { PdfiumDocument } from "@/lib/reader/pdfiumEngine";
 import { hasUsableEmbeddedText } from "@/lib/reader/ocrEngine";
-import { detectScannedPdf } from "@/lib/reader/pageStructure";
+import {
+  buildReaderBlocks,
+  detectScannedPdf,
+  isReadableEmbeddedText,
+  type ReaderBlock,
+} from "@/lib/reader/pageStructure";
+import {
+  buildHeadingOutline,
+  normalizeOutline,
+  type CustomBookmark,
+  type OutlineEntry,
+} from "@/lib/reader/bookChapters";
 import {
   ReaderControlBar,
   ReaderHeader,
@@ -16,6 +27,7 @@ import {
 import { PdfReader } from "./PdfReader";
 import { PdfReflowReader } from "./PdfReflowReader";
 import { ReaderSearchSidebar, type ReaderSearchHit } from "./ReaderSearchSidebar";
+import { ReaderChaptersSidebar } from "./ReaderChaptersSidebar";
 import { EpubReader } from "./EpubReader";
 import { TxtReader } from "./TxtReader";
 
@@ -162,6 +174,16 @@ export function BookReaderView({
   const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
   const [searchFocusSignal, setSearchFocusSignal] = useState(0);
   const searchIdRef = useRef(0);
+
+  const [chaptersOpen, setChaptersOpen] = useState(false);
+  const [chaptersDialogOpen, setChaptersDialogOpen] = useState(false);
+  const [outline, setOutline] = useState<OutlineEntry[]>([]);
+  const [outlineLoading, setOutlineLoading] = useState(false);
+  const [fallbackProgress, setFallbackProgress] = useState<{
+    page: number;
+    total: number;
+  } | null>(null);
+  const [bookmarks, setBookmarks] = useState<CustomBookmark[]>([]);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
@@ -476,6 +498,130 @@ export function BookReaderView({
     };
   }, [searchOpen, searchQuery, pdfDoc, format]);
 
+  // Load this book's saved bookmarks whenever the target changes.
+  useEffect(() => {
+    let cancelled = false;
+    setBookmarks([]);
+    api
+      .listBookChapterBookmarks(target.mediaId, target.filePath)
+      .then((list) => {
+        if (!cancelled) setBookmarks(list);
+      })
+      .catch(() => {
+        if (!cancelled) setBookmarks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target.mediaId, target.filePath]);
+
+  // Extract the embedded PDF outline once per opened document.
+  useEffect(() => {
+    if (format !== "PDF" || !pdfDoc) {
+      setOutline([]);
+      setOutlineLoading(false);
+      setFallbackProgress(null);
+      return;
+    }
+    let cancelled = false;
+    setOutline([]);
+    setOutlineLoading(true);
+    setFallbackProgress(null);
+    void pdfDoc
+      .extractOutline()
+      .then((entries) => {
+        if (cancelled) return;
+        setOutline(normalizeOutline(entries, pdfDoc.pageCount));
+      })
+      .catch(() => {
+        if (!cancelled) setOutline([]);
+      })
+      .finally(() => {
+        if (!cancelled) setOutlineLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfDoc, format]);
+
+  // Fallback for PDFs without embedded bookmarks: when the chapters sidebar
+  // opens with no outline, scan pages in the background for detected headings.
+  useEffect(() => {
+    if (!chaptersOpen || format !== "PDF" || !pdfDoc) return;
+    if (outlineLoading || outline.length > 0 || pdfKind === "scanned") {
+      setFallbackProgress(null);
+      return;
+    }
+    let cancelled = false;
+    const total = pdfDoc.pageCount;
+    setFallbackProgress({ page: 0, total });
+    void (async () => {
+      const pages: Array<{
+        page: number;
+        blocks: Array<Pick<ReaderBlock, "kind" | "text" | "level">>;
+      }> = [];
+      try {
+        for (let p = 1; p <= total; p++) {
+          if (cancelled) return;
+          if (p === 1 || p % 10 === 0) setFallbackProgress({ page: p, total });
+          try {
+            const layout = await pdfDoc.extractPageLines(p - 1);
+            const joined = layout.lines.map((l) => l.text).join("\n");
+            if (!isReadableEmbeddedText(joined)) continue;
+            const blocks = buildReaderBlocks(layout);
+            if (blocks.some((b) => b.kind === "heading")) {
+              pages.push({ page: p, blocks });
+            }
+          } catch {
+            // Skip an unreadable page.
+          }
+          if (p % 10 === 0) {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+          }
+        }
+        if (cancelled) return;
+        setOutline(buildHeadingOutline(pages));
+      } finally {
+        if (!cancelled) setFallbackProgress(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [chaptersOpen, format, pdfDoc, outlineLoading, outline.length, pdfKind]);
+
+  const toggleChapters = useCallback(() => {
+    setChaptersOpen((open) => !open);
+  }, []);
+
+  const addBookmark = useCallback(
+    async (input: { page: number; title: string }) => {
+      const created = await api.addBookChapterBookmark({
+        media_item_id: target.mediaId,
+        file_path: target.filePath,
+        page: input.page,
+        title: input.title,
+      });
+      setBookmarks((prev) => {
+        const next = prev.filter((b) => b.id !== created.id);
+        next.push(created);
+        next.sort((a, b) => a.page - b.page || a.id - b.id);
+        return next;
+      });
+    },
+    [target.mediaId, target.filePath],
+  );
+
+  const renameBookmark = useCallback(async (id: number, title: string) => {
+    const updated = await api.renameBookChapterBookmark(id, title);
+    setBookmarks((prev) => prev.map((b) => (b.id === id ? updated : b)));
+  }, []);
+
+  const deleteBookmark = useCallback(async (id: number) => {
+    await api.deleteBookChapterBookmark(id);
+    setBookmarks((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -487,6 +633,10 @@ export function BookReaderView({
         !!el?.isContentEditable;
       const mod = e.ctrlKey || e.metaKey;
       const noMods = !mod && !e.altKey;
+
+      // A bookmark dialog is modal: let it handle its own keys (Escape closes
+      // the dialog without leaking to the reader shortcuts below).
+      if (chaptersDialogOpen) return;
 
       // Match physical keys (e.code) as well as characters so shortcuts keep
       // working on non-Latin keyboard layouts (e.g. Arabic layout maps the F
@@ -510,6 +660,9 @@ export function BookReaderView({
         if (searchOpen) {
           e.preventDefault();
           setSearchOpen(false);
+        } else if (chaptersOpen) {
+          e.preventDefault();
+          setChaptersOpen(false);
         } else if (isFullscreen) {
           void toggleFullscreen();
         } else {
@@ -572,6 +725,8 @@ export function BookReaderView({
     format,
     pdfDoc,
     searchOpen,
+    chaptersOpen,
+    chaptersDialogOpen,
     viewMode,
     totalPages,
     openSearch,
@@ -603,6 +758,23 @@ export function BookReaderView({
       />
 
       <div className="flex min-h-0 flex-1">
+        {chaptersOpen && format === "PDF" && pdfDoc && (
+          <ReaderChaptersSidebar
+            outline={outline}
+            outlineLoading={outlineLoading}
+            fallbackProgress={fallbackProgress}
+            bookmarks={bookmarks}
+            currentPage={page}
+            totalPages={totalPages ?? pdfDoc.pageCount}
+            theme={theme}
+            onSelectPage={setPage}
+            onAddBookmark={addBookmark}
+            onRenameBookmark={renameBookmark}
+            onDeleteBookmark={deleteBookmark}
+            onDialogOpenChange={setChaptersDialogOpen}
+            onClose={() => setChaptersOpen(false)}
+          />
+        )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {loading ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-sm text-[hsl(var(--muted-foreground))]">
@@ -682,6 +854,8 @@ export function BookReaderView({
         format={format}
         visible={!isFullscreen || footerVisible}
         overlay={isFullscreen}
+        onOpenChapters={format === "PDF" && pdfDoc ? toggleChapters : undefined}
+        chaptersActive={chaptersOpen}
         viewMode={format === "PDF" ? viewMode : undefined}
         onViewModeChange={
           format === "PDF"

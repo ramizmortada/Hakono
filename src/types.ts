@@ -784,6 +784,23 @@ export interface SaveReadingProgressInput {
   sync_to_media?: boolean | null;
 }
 
+export interface BookChapterBookmark {
+  id: number;
+  media_item_id: number;
+  file_path: string;
+  page: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AddBookChapterBookmarkInput {
+  media_item_id: number;
+  file_path: string;
+  page: number;
+  title: string;
+}
+
 export interface OcrPageRecord {
   file_path: string;
   page_number: number;

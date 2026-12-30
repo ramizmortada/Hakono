@@ -132,9 +132,14 @@ function ReflowPageBlock({
   const [visible, setVisible] = useState(
     Math.abs(pageNumber - initialPage) <= 3 || pageNumber <= 3,
   );
+  // Tag cached blocks with the classifier functions that produced them. In dev
+  // hot reload the module re-evaluates and those references change, so stale
+  // page blocks are automatically re-extracted instead of staying cached.
   const [pageText, setPageText] = useState<{
     blocks: ReaderBlock[];
     usable: boolean;
+    builder: typeof buildReaderBlocks;
+    fallbackBuilder: typeof textToParagraphBlocks;
   } | null>(null);
 
   useEffect(() => {
@@ -151,7 +156,14 @@ function ReflowPageBlock({
   }, [scrollRoot]);
 
   useEffect(() => {
-    if (!visible || pageText !== null) return;
+    if (!visible) return;
+    if (
+      pageText !== null &&
+      pageText.builder === buildReaderBlocks &&
+      pageText.fallbackBuilder === textToParagraphBlocks
+    ) {
+      return;
+    }
     let cancelled = false;
     doc
       .extractPageLines(pageNumber - 1)
@@ -161,7 +173,12 @@ function ReflowPageBlock({
         const readable = isReadableEmbeddedText(joined);
         const blocks = readable ? buildReaderBlocks(layout) : [];
         if (readable && blocks.length > 0) {
-          setPageText({ blocks, usable: true });
+          setPageText({
+            blocks,
+            usable: true,
+            builder: buildReaderBlocks,
+            fallbackBuilder: textToParagraphBlocks,
+          });
           return null;
         }
         // Fallback: plain embedded text when geometry extraction is empty.
@@ -169,19 +186,36 @@ function ReflowPageBlock({
           if (cancelled) return;
           if (isReadableEmbeddedText(raw)) {
             const fallbackBlocks = textToParagraphBlocks(raw);
-            setPageText({ blocks: fallbackBlocks, usable: fallbackBlocks.length > 0 });
+            setPageText({
+              blocks: fallbackBlocks,
+              usable: fallbackBlocks.length > 0,
+              builder: buildReaderBlocks,
+              fallbackBuilder: textToParagraphBlocks,
+            });
           } else {
-            setPageText({ blocks: [], usable: false });
+            setPageText({
+              blocks: [],
+              usable: false,
+              builder: buildReaderBlocks,
+              fallbackBuilder: textToParagraphBlocks,
+            });
           }
         });
       })
       .catch(() => {
-        if (!cancelled) setPageText({ blocks: [], usable: false });
+        if (!cancelled) {
+          setPageText({
+            blocks: [],
+            usable: false,
+            builder: buildReaderBlocks,
+            fallbackBuilder: textToParagraphBlocks,
+          });
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, doc, pageNumber, pageText]);
+  }, [visible, doc, pageNumber, pageText, buildReaderBlocks, textToParagraphBlocks]);
 
   const blocks = pageText?.blocks ?? [];
   const usable = pageText?.usable ?? false;

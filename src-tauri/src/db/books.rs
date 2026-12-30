@@ -1,7 +1,7 @@
 use super::Database;
 use crate::models::{
-    MediaItem, ReadingProgress, SaveReadingProgressInput, SwitchBookEditionInput,
-    TrackBookInput, UpdateBookProgressInput,
+    AddBookChapterBookmarkInput, BookChapterBookmark, MediaItem, ReadingProgress,
+    SaveReadingProgressInput, SwitchBookEditionInput, TrackBookInput, UpdateBookProgressInput,
 };
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
@@ -10,6 +10,18 @@ use rusqlite::{params, OptionalExtension};
 /// (language handling, cleanup/normalization). Rows with older versions are
 /// ignored on read and regenerated on the next OCR pass.
 pub(crate) const OCR_CACHE_VERSION: i64 = 4;
+
+/// Trim a bookmark title to the shared limit and fall back to "Page N".
+fn normalize_bookmark_title(raw: &str, page: i32) -> String {
+    let trimmed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    let title: String = trimmed.chars().take(120).collect();
+    let title = title.trim();
+    if title.is_empty() {
+        format!("Page {}", page.max(1))
+    } else {
+        title.to_string()
+    }
+}
 
 impl Database {
     pub fn find_book_by_work_id(&self, work_id: &str) -> Result<Option<i64>, String> {
@@ -592,6 +604,122 @@ impl Database {
         }
 
         self.get_media_detail(input.media_id).map(|d| d.item)
+    }
+
+    pub fn list_book_chapter_bookmarks(
+        &self,
+        media_id: i64,
+        file_path: &str,
+    ) -> Result<Vec<BookChapterBookmark>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, media_item_id, file_path, page, title, created_at, updated_at
+                 FROM book_chapter_bookmarks
+                 WHERE media_item_id = ?1 AND file_path = ?2
+                 ORDER BY page ASC, created_at ASC, id ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![media_id, file_path.trim()], |r| {
+                Ok(BookChapterBookmark {
+                    id: r.get(0)?,
+                    media_item_id: r.get(1)?,
+                    file_path: r.get(2)?,
+                    page: r.get(3)?,
+                    title: r.get(4)?,
+                    created_at: r.get(5)?,
+                    updated_at: r.get(6)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
+
+    pub fn add_book_chapter_bookmark(
+        &self,
+        input: &AddBookChapterBookmarkInput,
+    ) -> Result<BookChapterBookmark, String> {
+        let fp = input.file_path.trim();
+        if fp.is_empty() {
+            return Err("Book file path is required.".to_string());
+        }
+        let page = input.page.max(1);
+        let title = normalize_bookmark_title(&input.title, page);
+        let now = Utc::now().to_rfc3339();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO book_chapter_bookmarks
+                (media_item_id, file_path, page, title, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![input.media_item_id, fp, page, title, now, now],
+        )
+        .map_err(|e| e.to_string())?;
+        let id = conn.last_insert_rowid();
+        Ok(BookChapterBookmark {
+            id,
+            media_item_id: input.media_item_id,
+            file_path: fp.to_string(),
+            page,
+            title,
+            created_at: now.clone(),
+            updated_at: now,
+        })
+    }
+
+    pub fn rename_book_chapter_bookmark(
+        &self,
+        id: i64,
+        title: &str,
+        page: Option<i32>,
+    ) -> Result<BookChapterBookmark, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut bookmark = conn
+            .query_row(
+                "SELECT id, media_item_id, file_path, page, title, created_at, updated_at
+                 FROM book_chapter_bookmarks WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok(BookChapterBookmark {
+                        id: r.get(0)?,
+                        media_item_id: r.get(1)?,
+                        file_path: r.get(2)?,
+                        page: r.get(3)?,
+                        title: r.get(4)?,
+                        created_at: r.get(5)?,
+                        updated_at: r.get(6)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| "Bookmark not found.".to_string())?;
+        let next_page = page.map(|p| p.max(1)).unwrap_or(bookmark.page);
+        let next_title = normalize_bookmark_title(title, next_page);
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE book_chapter_bookmarks SET title = ?1, page = ?2, updated_at = ?3 WHERE id = ?4",
+            params![next_title, next_page, now, id],
+        )
+        .map_err(|e| e.to_string())?;
+        bookmark.page = next_page;
+        bookmark.title = next_title;
+        bookmark.updated_at = now;
+        Ok(bookmark)
+    }
+
+    pub fn delete_book_chapter_bookmark(&self, id: i64) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM book_chapter_bookmarks WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     pub fn get_reading_progress(

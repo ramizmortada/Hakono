@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  BookMarked,
   BookOpenText,
   ChevronLeft,
   ChevronRight,
@@ -247,6 +248,8 @@ interface ReaderControlBarProps {
   currentPage: number;
   totalPages: number | null;
   onPageChange: (page: number) => void;
+  onOpenChapters?: () => void;
+  chaptersActive?: boolean;
   zoomLabel: string;
   onZoomIn: () => void;
   onZoomOut: () => void;
@@ -277,6 +280,8 @@ export function ReaderControlBar({
   currentPage,
   totalPages,
   onPageChange,
+  onOpenChapters,
+  chaptersActive = false,
   zoomLabel,
   onZoomIn,
   onZoomOut,
@@ -335,8 +340,23 @@ export function ReaderControlBar({
           mode-specific controls keep their space in both modes (invisible
           placeholders) so switching PDF <-> Reader never shifts any button. */}
       <div className="grid h-12 grid-cols-[1fr_auto_1fr] items-center gap-4 px-4">
-        {/* Left: Page navigation & percentage */}
+        {/* Left: Chapters toggle, page navigation & percentage */}
         <div className="flex min-w-0 items-center gap-2">
+          {onOpenChapters && (
+            <button
+              type="button"
+              onClick={onOpenChapters}
+              aria-label={chaptersActive ? "Close chapters" : "Open chapters"}
+              aria-pressed={chaptersActive}
+              className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-none ${
+                chaptersActive
+                  ? "bg-[hsl(var(--foreground)/0.12)] text-[hsl(var(--foreground))]"
+                  : "text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))]"
+              }`}
+            >
+              <BookMarked className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          )}
           <div className="flex items-center gap-1">
             <button
               type="button"

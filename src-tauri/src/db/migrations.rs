@@ -1191,6 +1191,25 @@ impl Database {
 
         conn.execute_batch(
             "
+            CREATE TABLE IF NOT EXISTS book_chapter_bookmarks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                media_item_id INTEGER NOT NULL,
+                file_path TEXT NOT NULL,
+                page INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_book_chapter_bookmarks_book
+                ON book_chapter_bookmarks(media_item_id, file_path, page);
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+
+        conn.execute_batch(
+            "
             CREATE TABLE IF NOT EXISTS page_ocr_cache (
                 file_path TEXT NOT NULL,
                 page_number INTEGER NOT NULL,

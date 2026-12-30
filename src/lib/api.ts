@@ -26,6 +26,8 @@ import type {
   ImportCustomTitleOutcome,
   LibraryStats,
   ListMediaInput,
+  AddBookChapterBookmarkInput,
+  BookChapterBookmark,
   ReadingProgress,
   OcrPageRecord,
   SaveOcrPageInput,
@@ -142,6 +144,21 @@ export const api = {
     invoke<ReadingProgress[]>("list_reading_progress_for_media", { mediaId }),
   saveReadingProgress: (input: SaveReadingProgressInput) =>
     invoke<ReadingProgress>("save_reading_progress", { input }),
+  listBookChapterBookmarks: (mediaId: number, filePath: string) =>
+    invoke<BookChapterBookmark[]>("list_book_chapter_bookmarks", {
+      mediaId,
+      filePath,
+    }),
+  addBookChapterBookmark: (input: AddBookChapterBookmarkInput) =>
+    invoke<BookChapterBookmark>("add_book_chapter_bookmark", { input }),
+  renameBookChapterBookmark: (id: number, title: string, page?: number) =>
+    invoke<BookChapterBookmark>("rename_book_chapter_bookmark", {
+      id,
+      title,
+      page: page ?? null,
+    }),
+  deleteBookChapterBookmark: (id: number) =>
+    invoke<void>("delete_book_chapter_bookmark", { id }),
   setPrimaryBookFile: (mediaId: number, filePath: string) =>
     invoke<MediaItem>("set_primary_book_file", { mediaId, filePath }),
   getOcrPages: (filePath: string, lang: string) =>

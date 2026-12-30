@@ -23,6 +23,16 @@ import {
   samplePageIndexes,
   textToParagraphBlocks,
 } from "../src/lib/reader/pageStructure.ts";
+import {
+  activeChapterIndex,
+  buildHeadingOutline,
+  MAX_BOOKMARK_TITLE_LENGTH,
+  mergeChapterRows,
+  normalizeOutline,
+  parseBookmarkPage,
+  sanitizeBookmarkTitle,
+  suggestBookmarkTitle,
+} from "../src/lib/reader/bookChapters.ts";
 
 let passed = 0;
 function eq(actual, expected, label) {
@@ -1309,6 +1319,122 @@ ok(
     aiCommands.includes("gemini::cleanup_ocr_text(&state.db, &source, Some(&image))") &&
     aiCommands.includes('rsplit_once("base64,")'),
   "cleanup_ocr_page requires the rendered page image and passes it to Gemini",
+);
+
+// --- Chapters sidebar helpers ---
+eq(
+  sanitizeBookmarkTitle("  My   chapter  ", 12),
+  "My chapter",
+  "bookmark titles collapse whitespace",
+);
+eq(
+  sanitizeBookmarkTitle("   ", 7),
+  "Page 7",
+  "blank bookmark titles fall back to Page N",
+);
+eq(
+  sanitizeBookmarkTitle("x".repeat(200), 1).length,
+  MAX_BOOKMARK_TITLE_LENGTH,
+  "bookmark titles are capped at the shared length",
+);
+eq(
+  suggestBookmarkTitle(4, "  A heading "),
+  "A heading",
+  "title suggestion uses the page heading",
+);
+eq(
+  suggestBookmarkTitle(4, null),
+  "Page 4",
+  "title suggestion falls back to Page N",
+);
+eq(parseBookmarkPage("12", 100), 12, "manual page entry accepts an in-range page");
+eq(parseBookmarkPage("0", 100), null, "manual page entry rejects zero");
+eq(parseBookmarkPage("101", 100), null, "manual page entry rejects pages past the book");
+eq(parseBookmarkPage("abc", 100), null, "manual page entry rejects non-numbers");
+eq(parseBookmarkPage("5", null), 5, "manual page entry accepts any positive page without a total");
+
+eq(
+  normalizeOutline(
+    [
+      { title: "  Chapter 1 ", page: 3, depth: 0 },
+      { title: "   ", page: 4, depth: 0 },
+      { title: "Chapter 2", page: 999, depth: -2 },
+      { title: "Section 1.1", page: 5, depth: 1.8 },
+    ],
+    100,
+  ),
+  [
+    { title: "Chapter 1", page: 3, depth: 0 },
+    { title: "Section 1.1", page: 5, depth: 1 },
+  ],
+  "outline normalization drops blanks/out-of-range pages and floors depth",
+);
+
+const mkBookmark = (id, page, title) => ({
+  id,
+  media_item_id: 1,
+  file_path: "/book.pdf",
+  page,
+  title,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+});
+const chapterRows = mergeChapterRows(
+  [
+    { title: "Chapter 2", page: 10, depth: 0 },
+    { title: "Chapter 1", page: 2, depth: 0 },
+    { title: "Section 1.1", page: 2, depth: 1 },
+  ],
+  [mkBookmark(2, 10, "Favorite part"), mkBookmark(1, 2, "Note on ch1")],
+);
+eq(
+  chapterRows.map((row) => [row.kind, row.page, row.title, row.depth]),
+  [
+    ["outline", 2, "Chapter 1", 0],
+    ["outline", 2, "Section 1.1", 1],
+    ["bookmark", 2, "Note on ch1", 0],
+    ["outline", 10, "Chapter 2", 0],
+    ["bookmark", 10, "Favorite part", 0],
+  ],
+  "mergeChapterRows sorts by page with outline entries before bookmarks on ties",
+);
+eq(chapterRows[2].bookmark?.id, 1, "merged bookmark rows keep their bookmark record");
+eq(activeChapterIndex(chapterRows, 1), -1, "no chapter is active before the first entry");
+eq(
+  activeChapterIndex(chapterRows, 2),
+  0,
+  "current page picks the top-level outline entry over nested/bookmark rows",
+);
+eq(
+  activeChapterIndex(chapterRows, 4),
+  0,
+  "pages between entries keep the previous entry active",
+);
+eq(activeChapterIndex(chapterRows, 10), 3, "a new chapter page becomes active");
+eq(
+  activeChapterIndex(mergeChapterRows([], [mkBookmark(5, 6, "Only bookmark")]), 6),
+  0,
+  "a bookmark is active when the PDF has no outline",
+);
+
+eq(
+  buildHeadingOutline([
+    {
+      page: 1,
+      blocks: [
+        { kind: "heading", text: " PART ONE ", level: 1 },
+        { kind: "paragraph", text: "Body text." },
+        { kind: "heading", text: "A Section", level: 2 },
+        { kind: "heading", text: "A Section", level: 2 },
+      ],
+    },
+    { page: 3, blocks: [{ kind: "heading", text: "", level: 1 }] },
+  ]),
+  [
+    { title: "PART ONE", page: 1, depth: 0 },
+    { title: "A Section", page: 1, depth: 1 },
+  ],
+  "heading fallback builds nested outline entries and skips duplicates/blanks",
 );
 
 console.log(`check-ocr-lang: ${passed} checks passed`);

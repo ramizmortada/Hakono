@@ -1,5 +1,6 @@
 import { init, type WrappedPdfiumModule } from "@embedpdf/pdfium";
 import type { PdfPageTextLayout, PdfTextLine } from "./pageStructure";
+import type { OutlineEntry } from "./bookChapters";
 
 // PDFium render flags (from fpdfview.h)
 const FPDF_ANNOT = 0x01;
@@ -228,6 +229,7 @@ export class PdfiumDocument {
   }
 
   private pageSizesCache: PdfiumPageSize[] | null = null;
+  private outlineCache: OutlineEntry[] | null = null;
 
   /**
    * Real page sizes (in points) for every page, cached after the first call.
@@ -525,6 +527,82 @@ export class PdfiumDocument {
         mod.FPDFText_ClosePage(textPagePtr);
         mod.FPDF_ClosePage(pagePtr);
       }
+    });
+  }
+
+  /**
+   * Extract the PDF's embedded outline (bookmarks) as a flat, depth-tagged
+   * list with 1-based page targets. Entries without a resolvable page are
+   * skipped but their children are still visited. Cached per document.
+   */
+  extractOutline(): Promise<OutlineEntry[]> {
+    return enqueue(() => {
+      if (this.closed) return [];
+      if (this.outlineCache !== null) return this.outlineCache;
+      type BookmarkMod = WrappedPdfiumModule & {
+        FPDFBookmark_GetFirstChild(doc: number, parent: number): number;
+        FPDFBookmark_GetNextSibling(doc: number, bookmark: number): number;
+        FPDFBookmark_GetTitle(bookmark: number, buffer: number, length: number): number;
+        FPDFBookmark_GetDest(doc: number, bookmark: number): number;
+        FPDFBookmark_GetAction(bookmark: number): number;
+        FPDFAction_GetType(action: number): number;
+        FPDFAction_GetDest(doc: number, action: number): number;
+        FPDFDest_GetDestPageIndex(doc: number, dest: number): number;
+      };
+      const mod = this.mod as unknown as BookmarkMod;
+      const docPtr = this.docPtr;
+
+      const readTitle = (bookmark: number): string => {
+        const size = mod.FPDFBookmark_GetTitle(bookmark, 0, 0);
+        if (!size || size > 65536) return "";
+        const ptr = mod.pdfium.wasmExports.malloc(size);
+        if (!ptr) return "";
+        try {
+          const written = mod.FPDFBookmark_GetTitle(bookmark, ptr, size);
+          const byteLen = written || size;
+          const bytes = getHeapU8(mod).subarray(ptr, ptr + byteLen);
+          return new TextDecoder("utf-16le")
+            .decode(bytes)
+            .replace(/\0+$/g, "")
+            .trim();
+        } finally {
+          mod.pdfium.wasmExports.free(ptr);
+        }
+      };
+
+      const resolvePage = (bookmark: number): number => {
+        let dest = mod.FPDFBookmark_GetDest(docPtr, bookmark);
+        if (!dest) {
+          const action = mod.FPDFBookmark_GetAction(bookmark);
+          // FPDF_ACTION_GOTO = 1
+          if (action && mod.FPDFAction_GetType(action) === 1) {
+            dest = mod.FPDFAction_GetDest(docPtr, action);
+          }
+        }
+        if (!dest) return 0;
+        const pageIndex = mod.FPDFDest_GetDestPageIndex(docPtr, dest);
+        if (pageIndex < 0 || pageIndex >= this.pageCount) return 0;
+        return pageIndex + 1;
+      };
+
+      const out: OutlineEntry[] = [];
+      const visited = new Set<number>();
+      const walk = (parent: number, depth: number): void => {
+        if (depth > 32 || out.length >= 500) return;
+        let current = mod.FPDFBookmark_GetFirstChild(docPtr, parent);
+        while (current && out.length < 500) {
+          if (visited.has(current)) break;
+          visited.add(current);
+          const title = readTitle(current);
+          const page = resolvePage(current);
+          if (title && page > 0) out.push({ title, page, depth });
+          walk(current, depth + 1);
+          current = mod.FPDFBookmark_GetNextSibling(docPtr, current);
+        }
+      };
+      walk(0, 0);
+      this.outlineCache = out;
+      return out;
     });
   }
 
