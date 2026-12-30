@@ -1,9 +1,15 @@
 use super::Database;
 use crate::models::{
-    MediaItem, SwitchBookEditionInput, TrackBookInput, UpdateBookProgressInput,
+    MediaItem, ReadingProgress, SaveReadingProgressInput, SwitchBookEditionInput,
+    TrackBookInput, UpdateBookProgressInput,
 };
 use chrono::Utc;
 use rusqlite::{params, OptionalExtension};
+
+/// Bump when the OCR pipeline changes in a way that invalidates cached text
+/// (language handling, cleanup/normalization). Rows with older versions are
+/// ignored on read and regenerated on the next OCR pass.
+pub(crate) const OCR_CACHE_VERSION: i64 = 2;
 
 impl Database {
     pub fn find_book_by_work_id(&self, work_id: &str) -> Result<Option<i64>, String> {
@@ -586,5 +592,369 @@ impl Database {
         }
 
         self.get_media_detail(input.media_id).map(|d| d.item)
+    }
+
+    pub fn get_reading_progress(
+        &self,
+        media_id: i64,
+        file_path: &str,
+    ) -> Result<Option<ReadingProgress>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT media_item_id, file_path, current_page, total_pages, scroll_top,
+                    last_sentence_index, pdf_page_offset, is_primary, updated_at
+             FROM reading_progress
+             WHERE media_item_id = ?1 AND file_path = ?2
+             LIMIT 1",
+            params![media_id, file_path.trim()],
+            |r| {
+                Ok(ReadingProgress {
+                    media_item_id: r.get(0)?,
+                    file_path: r.get(1)?,
+                    current_page: r.get(2)?,
+                    total_pages: r.get(3)?,
+                    scroll_top: r.get(4)?,
+                    last_sentence_index: r.get(5)?,
+                    pdf_page_offset: r.get(6)?,
+                    is_primary: r.get::<_, i64>(7)? != 0,
+                    updated_at: r.get(8)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    pub fn list_reading_progress_for_media(
+        &self,
+        media_id: i64,
+    ) -> Result<Vec<ReadingProgress>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                "SELECT media_item_id, file_path, current_page, total_pages, scroll_top,
+                        last_sentence_index, pdf_page_offset, is_primary, updated_at
+                 FROM reading_progress
+                 WHERE media_item_id = ?1
+                 ORDER BY is_primary DESC, updated_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![media_id], |r| {
+                Ok(ReadingProgress {
+                    media_item_id: r.get(0)?,
+                    file_path: r.get(1)?,
+                    current_page: r.get(2)?,
+                    total_pages: r.get(3)?,
+                    scroll_top: r.get(4)?,
+                    last_sentence_index: r.get(5)?,
+                    pdf_page_offset: r.get(6)?,
+                    is_primary: r.get::<_, i64>(7)? != 0,
+                    updated_at: r.get(8)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(|e| e.to_string())?);
+        }
+        Ok(out)
+    }
+
+    pub fn save_reading_progress(
+        &self,
+        input: &SaveReadingProgressInput,
+    ) -> Result<ReadingProgress, String> {
+        let fp = input.file_path.trim();
+        let now = Utc::now().to_rfc3339();
+        let current_page = input.current_page.max(1);
+        let scroll_top = input.scroll_top.unwrap_or(0.0).max(0.0);
+        let last_sentence_index = input.last_sentence_index.unwrap_or(0).max(0);
+        let pdf_page_offset = input.pdf_page_offset.unwrap_or(0);
+
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let existing_primary: Option<i64> = conn
+            .query_row(
+                "SELECT is_primary FROM reading_progress WHERE media_item_id = ?1 AND file_path = ?2 LIMIT 1",
+                params![input.media_item_id, fp],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let any_primary: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM reading_progress WHERE media_item_id = ?1 AND is_primary = 1)",
+                params![input.media_item_id],
+                |r| r.get::<_, i64>(0),
+            )
+            .map(|v| v != 0)
+            .unwrap_or(false);
+        let is_primary = existing_primary.map(|v| v != 0).unwrap_or(!any_primary);
+
+        conn.execute(
+            "INSERT INTO reading_progress (
+                media_item_id, file_path, current_page, total_pages, scroll_top,
+                last_sentence_index, pdf_page_offset, is_primary, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+             ON CONFLICT(media_item_id, file_path) DO UPDATE SET
+                current_page = excluded.current_page,
+                total_pages = COALESCE(excluded.total_pages, reading_progress.total_pages),
+                scroll_top = excluded.scroll_top,
+                last_sentence_index = excluded.last_sentence_index,
+                pdf_page_offset = COALESCE(?10, reading_progress.pdf_page_offset),
+                updated_at = excluded.updated_at",
+            params![
+                input.media_item_id,
+                fp,
+                current_page,
+                input.total_pages,
+                scroll_top,
+                last_sentence_index,
+                pdf_page_offset,
+                if is_primary { 1i64 } else { 0i64 },
+                now,
+                input.pdf_page_offset,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+
+        // Mirror active/primary file progress to the book's canonical tracker.
+        let should_sync = input.sync_to_media.unwrap_or(is_primary);
+        if should_sync {
+            let effective_total = input.total_pages.filter(|&p| p > 0);
+            let effective_page = if pdf_page_offset != 0 {
+                (current_page - pdf_page_offset).max(1)
+            } else {
+                current_page
+            };
+            let is_completed = effective_total
+                .map(|t| t > 0 && effective_page >= t)
+                .unwrap_or(false);
+            if is_completed {
+                conn.execute(
+                    "UPDATE media_items SET
+                        current_page = ?1,
+                        page_count = COALESCE(?2, page_count),
+                        track_status = 'completed',
+                        completed_at = COALESCE(completed_at, ?3),
+                        last_watched_at = ?3,
+                        updated_at = ?3,
+                        sync_dirty = 1
+                     WHERE id = ?4",
+                    params![effective_page, effective_total, now, input.media_item_id],
+                )
+                .map_err(|e| e.to_string())?;
+            } else {
+                conn.execute(
+                    "UPDATE media_items SET
+                        current_page = ?1,
+                        page_count = COALESCE(?2, page_count),
+                        track_status = CASE WHEN track_status IN ('none', 'planned') THEN 'in_progress' ELSE track_status END,
+                        last_watched_at = ?3,
+                        updated_at = ?3,
+                        sync_dirty = 1
+                     WHERE id = ?4",
+                    params![effective_page, effective_total, now, input.media_item_id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
+        let stored_offset: i32 = conn
+            .query_row(
+                "SELECT pdf_page_offset FROM reading_progress WHERE media_item_id = ?1 AND file_path = ?2",
+                params![input.media_item_id, fp],
+                |r| r.get(0),
+            )
+            .unwrap_or(pdf_page_offset);
+        let stored_total: Option<i32> = conn
+            .query_row(
+                "SELECT total_pages FROM reading_progress WHERE media_item_id = ?1 AND file_path = ?2",
+                params![input.media_item_id, fp],
+                |r| r.get(0),
+            )
+            .unwrap_or(input.total_pages);
+
+        Ok(ReadingProgress {
+            media_item_id: input.media_item_id,
+            file_path: fp.to_string(),
+            current_page,
+            total_pages: stored_total,
+            scroll_top,
+            last_sentence_index,
+            pdf_page_offset: stored_offset,
+            is_primary,
+            updated_at: now,
+        })
+    }
+
+    pub fn set_primary_book_file(
+        &self,
+        media_id: i64,
+        file_path: &str,
+    ) -> Result<MediaItem, String> {
+        let fp = file_path.trim();
+        let now = Utc::now().to_rfc3339();
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            conn.execute(
+                "UPDATE reading_progress SET is_primary = 0 WHERE media_item_id = ?1",
+                params![media_id],
+            )
+            .map_err(|e| e.to_string())?;
+            let changed = conn
+                .execute(
+                    "UPDATE reading_progress SET is_primary = 1, updated_at = ?1
+                     WHERE media_item_id = ?2 AND file_path = ?3",
+                    params![now, media_id, fp],
+                )
+                .map_err(|e| e.to_string())?;
+            if changed == 0 {
+                conn.execute(
+                    "INSERT INTO reading_progress (media_item_id, file_path, current_page, is_primary, updated_at)
+                     VALUES (?1, ?2, 1, 1, ?3)",
+                    params![media_id, fp, now],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+            if let Ok((cp, tp, off)) = conn.query_row(
+                "SELECT current_page, total_pages, pdf_page_offset FROM reading_progress WHERE media_item_id = ?1 AND file_path = ?2",
+                params![media_id, fp],
+                |r| Ok((r.get::<_, i32>(0)?, r.get::<_, Option<i32>>(1)?, r.get::<_, i32>(2)?)),
+            ) {
+                let effective_page = if off != 0 { (cp - off).max(1) } else { cp };
+                let _ = conn.execute(
+                    "UPDATE media_items SET
+                        current_page = ?1,
+                        page_count = COALESCE(?2, page_count),
+                        updated_at = ?3
+                     WHERE id = ?4",
+                    params![effective_page, tp.filter(|&p| p > 0), now, media_id],
+                );
+            }
+        }
+        self.get_media_detail(media_id).map(|d| d.item)
+    }
+
+    pub fn get_ocr_pages(
+        &self,
+        file_path: &str,
+        lang: &str,
+    ) -> Result<Vec<crate::models::OcrPageRecord>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        // Only rows produced by the current OCR pipeline are trusted. Legacy
+        // rows (cache_version 1) stay in the DB but are ignored until re-OCR'd.
+        let mut stmt = conn
+            .prepare(
+                "SELECT file_path, page_number, lang, raw_text, cleaned_text, updated_at, cache_version
+                 FROM page_ocr_cache
+                 WHERE file_path = ?1 AND lang = ?2 AND cache_version = ?3
+                 ORDER BY page_number ASC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(
+                params![file_path.trim(), lang.trim(), OCR_CACHE_VERSION],
+                |r| {
+                    Ok(crate::models::OcrPageRecord {
+                        file_path: r.get(0)?,
+                        page_number: r.get(1)?,
+                        lang: r.get(2)?,
+                        raw_text: r.get(3)?,
+                        cleaned_text: r.get(4)?,
+                        updated_at: r.get(5)?,
+                        cache_version: r.get(6)?,
+                    })
+                },
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(rows.filter_map(Result::ok).collect())
+    }
+
+    pub fn save_ocr_page(
+        &self,
+        input: &crate::models::SaveOcrPageInput,
+    ) -> Result<crate::models::OcrPageRecord, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now = Utc::now().to_rfc3339();
+        let fp = input.file_path.trim();
+        let lang = input.lang.trim();
+        conn.execute(
+            "INSERT INTO page_ocr_cache (file_path, page_number, lang, raw_text, cleaned_text, updated_at, cache_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT(file_path, page_number, lang) DO UPDATE SET
+                 raw_text = excluded.raw_text,
+                 cleaned_text = COALESCE(excluded.cleaned_text, page_ocr_cache.cleaned_text),
+                 updated_at = excluded.updated_at,
+                 cache_version = excluded.cache_version",
+            params![
+                fp,
+                input.page_number,
+                lang,
+                input.raw_text,
+                input.cleaned_text,
+                now,
+                OCR_CACHE_VERSION,
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(crate::models::OcrPageRecord {
+            file_path: fp.to_string(),
+            page_number: input.page_number,
+            lang: lang.to_string(),
+            raw_text: input.raw_text.clone(),
+            cleaned_text: input.cleaned_text.clone(),
+            updated_at: now,
+            cache_version: OCR_CACHE_VERSION,
+        })
+    }
+
+    /// Clear cached OCR text for one language of a file, or every language when
+    /// `lang` is None.
+    pub fn clear_ocr_cache(&self, file_path: &str, lang: Option<&str>) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        match lang.map(str::trim).filter(|l| !l.is_empty()) {
+            Some(l) => conn.execute(
+                "DELETE FROM page_ocr_cache WHERE file_path = ?1 AND lang = ?2",
+                params![file_path.trim(), l],
+            ),
+            None => conn.execute(
+                "DELETE FROM page_ocr_cache WHERE file_path = ?1",
+                params![file_path.trim()],
+            ),
+        }
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Delete specific cached pages for one language; an empty list deletes all
+    /// pages for that language.
+    pub fn delete_ocr_pages(
+        &self,
+        file_path: &str,
+        lang: &str,
+        pages: &[i32],
+    ) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let fp = file_path.trim();
+        let l = lang.trim();
+        if pages.is_empty() {
+            conn.execute(
+                "DELETE FROM page_ocr_cache WHERE file_path = ?1 AND lang = ?2",
+                params![fp, l],
+            )
+            .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        let mut stmt = conn
+            .prepare(
+                "DELETE FROM page_ocr_cache WHERE file_path = ?1 AND lang = ?2 AND page_number = ?3",
+            )
+            .map_err(|e| e.to_string())?;
+        for page in pages {
+            stmt.execute(params![fp, l, page])
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 }

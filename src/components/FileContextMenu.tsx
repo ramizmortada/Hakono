@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { FolderOpen, Play, Unlink } from "lucide-react";
+import { BookOpen, ExternalLink, FolderOpen, Play, Star, Unlink } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
 
 interface FileContextMenuProps {
@@ -10,6 +10,12 @@ interface FileContextMenuProps {
   onPlay: () => void;
   onShowInExplorer: () => void;
   onUnlink: () => void;
+  /** Optional book-specific labels & actions */
+  primaryActionLabel?: string;
+  isBook?: boolean;
+  onOpenExternal?: () => void;
+  onSetPrimary?: () => void;
+  isPrimary?: boolean;
 }
 
 /** Right-click menu for a local file card on the title page. */
@@ -21,6 +27,11 @@ export function FileContextMenu({
   onPlay,
   onShowInExplorer,
   onUnlink,
+  primaryActionLabel,
+  isBook = false,
+  onOpenExternal,
+  onSetPrimary,
+  isPrimary = false,
 }: FileContextMenuProps) {
   useEffect(() => {
     const close = () => onClose();
@@ -62,6 +73,8 @@ export function FileContextMenu({
     setPos({ left: Math.max(margin, nextLeft), top: Math.max(margin, nextTop) });
   }, [x, y]);
 
+  const PrimaryIcon = isBook ? BookOpen : Play;
+
   return (
     <div
       ref={menuRef}
@@ -83,9 +96,38 @@ export function FileContextMenu({
           }}
           className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-100 hover:bg-white/[0.06] cursor-pointer"
         >
-          <Play className="h-3.5 w-3.5 text-sky-400" strokeWidth={1.75} />
-          <span>Play Video</span>
+          <PrimaryIcon className="h-3.5 w-3.5 text-sky-400" strokeWidth={1.75} />
+          <span>{primaryActionLabel ?? (isBook ? "Read in built-in reader" : "Play Video")}</span>
         </button>
+
+        {onOpenExternal && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenExternal();
+              onClose();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
+          >
+            <ExternalLink className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.75} />
+            <span>Open in default reader</span>
+          </button>
+        )}
+
+        {onSetPrimary && !isPrimary && (
+          <button
+            type="button"
+            onClick={() => {
+              onSetPrimary();
+              onClose();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/[0.06] cursor-pointer"
+          >
+            <Star className="h-3.5 w-3.5 text-zinc-400" strokeWidth={1.75} />
+            <span>Set as primary file</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => {

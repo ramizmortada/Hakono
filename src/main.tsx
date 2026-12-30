@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App";
+import { BookReaderView } from "./components/reader/BookReaderView";
 import "./index.css";
 
 // Round 5: the fullscreen chrome overlay windows are transparent top-level
@@ -67,11 +68,28 @@ const queryClient = new QueryClient({
   },
 });
 
+const params = new URLSearchParams(window.location.search);
+const isReaderWindow = params.get("reader") === "1";
+const readerMediaId = Number(params.get("mediaId") || "0");
+const readerTitle = params.get("title") || "Book Reader";
+const readerFilePath = params.get("filePath") || "";
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <AppErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <App />
+        {isReaderWindow && readerMediaId > 0 && readerFilePath ? (
+          <BookReaderView
+            target={{
+              mediaId: readerMediaId,
+              title: readerTitle,
+              filePath: readerFilePath,
+            }}
+            onClose={() => void getCurrentWindow().close()}
+          />
+        ) : (
+          <App />
+        )}
       </QueryClientProvider>
     </AppErrorBoundary>
   </React.StrictMode>,

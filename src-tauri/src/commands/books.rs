@@ -1,6 +1,7 @@
 use crate::metadata::provider::download_and_cache_image;
 use crate::models::{
-    MediaItem, SwitchBookEditionInput, TrackBookInput, UpdateBookProgressInput,
+    MediaItem, ReadingProgress, SaveReadingProgressInput, SwitchBookEditionInput,
+    TrackBookInput, UpdateBookProgressInput,
 };
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -619,6 +620,172 @@ pub(crate) async fn apply_book_metadata_match(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) fn get_reading_progress(
+    state: State<'_, AppState>,
+    media_id: i64,
+    file_path: String,
+) -> Result<Option<ReadingProgress>, String> {
+    state.db.get_reading_progress(media_id, &file_path)
+}
+
+#[tauri::command]
+pub(crate) fn list_reading_progress_for_media(
+    state: State<'_, AppState>,
+    media_id: i64,
+) -> Result<Vec<ReadingProgress>, String> {
+    state.db.list_reading_progress_for_media(media_id)
+}
+
+#[tauri::command]
+pub(crate) fn save_reading_progress(
+    state: State<'_, AppState>,
+    input: SaveReadingProgressInput,
+) -> Result<ReadingProgress, String> {
+    state.db.save_reading_progress(&input)
+}
+
+#[tauri::command]
+pub(crate) fn set_primary_book_file(
+    state: State<'_, AppState>,
+    media_id: i64,
+    file_path: String,
+) -> Result<MediaItem, String> {
+    state.db.set_primary_book_file(media_id, &file_path)
+}
+
+#[tauri::command]
+pub(crate) fn get_ocr_pages(
+    state: State<'_, AppState>,
+    file_path: String,
+    lang: String,
+) -> Result<Vec<crate::models::OcrPageRecord>, String> {
+    state.db.get_ocr_pages(&file_path, &lang)
+}
+
+#[tauri::command]
+pub(crate) fn save_ocr_page(
+    state: State<'_, AppState>,
+    input: crate::models::SaveOcrPageInput,
+) -> Result<crate::models::OcrPageRecord, String> {
+    state.db.save_ocr_page(&input)
+}
+
+#[tauri::command]
+pub(crate) fn clear_ocr_cache(
+    state: State<'_, AppState>,
+    file_path: String,
+    lang: Option<String>,
+) -> Result<(), String> {
+    state.db.clear_ocr_cache(&file_path, lang.as_deref())
+}
+
+#[tauri::command]
+pub(crate) fn delete_ocr_pages(
+    state: State<'_, AppState>,
+    file_path: String,
+    lang: String,
+    pages: Vec<i32>,
+) -> Result<(), String> {
+    state.db.delete_ocr_pages(&file_path, &lang, &pages)
+}
+
+#[tauri::command]
+pub(crate) async fn read_local_book_bytes(path: String) -> Result<Vec<u8>, String> {
+    tokio::task::spawn_blocking(move || {
+        let p = std::path::Path::new(&path);
+        if !p.exists() {
+            return Err(format!("Book file not found: {}", path));
+        }
+        std::fs::read(p).map_err(|e| format!("Failed to read book file: {}", e))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn open_book_externally(path: String) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let p = std::path::Path::new(&path);
+        if !p.exists() {
+            return Err(format!("File not found: {}", path));
+        }
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", &path])
+                .spawn()
+                .map_err(|e| format!("Failed to open file: {}", e))?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open")
+                .arg(&path)
+                .spawn()
+                .map_err(|e| format!("Failed to open file: {}", e))?;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open")
+                .arg(&path)
+                .spawn()
+                .map_err(|e| format!("Failed to open file: {}", e))?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn open_book_reader_window(
+    app: tauri::AppHandle,
+    media_id: i64,
+    title: String,
+    file_path: String,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let label = format!("book-reader-{}", media_id);
+    let url_path = format!(
+        "index.html?reader=1&mediaId={}&title={}&filePath={}",
+        media_id,
+        urlencoding_simple(&title),
+        urlencoding_simple(&file_path),
+    );
+    if let Some(existing) = app.get_webview_window(&label) {
+        let _ = existing.unminimize();
+        let _ = existing.set_focus();
+        // Reload URL if user switched to a different file of the same book.
+        let escaped = serde_json::to_string(&format!("/{}", url_path)).unwrap_or_default();
+        let _ = existing.eval(&format!("if (window.location.search.indexOf({}) === -1) window.location.replace({});",
+            serde_json::to_string(&urlencoding_simple(&file_path)).unwrap_or_default(),
+            escaped));
+        return Ok(());
+    }
+    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url_path.into()))
+        .title(format!("{} — Reader", title))
+        .decorations(false)
+        .inner_size(1100.0, 820.0)
+        .min_inner_size(640.0, 480.0)
+        .center()
+        .build()
+        .map_err(|e| format!("Failed to open reader window: {}", e))?;
+    Ok(())
+}
+
+fn urlencoding_simple(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char);
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
 }
 
 #[tauri::command]

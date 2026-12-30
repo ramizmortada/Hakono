@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, BookOpen, Check, Loader2, Search, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, Loader2, PanelRightClose, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -103,46 +103,41 @@ export function EditionPickerModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[1px]"
-      onClick={onClose}
+    <aside
+      role="dialog"
+      aria-label={customOpen ? "Custom Edition" : "Switch Edition"}
+      className="fixed inset-y-0 right-0 z-30 flex w-96 max-w-full flex-col border-l border-[hsl(var(--border))] bg-[hsl(var(--sidebar))] shadow-[-8px_0_24px_rgba(0,0,0,0.28)]"
+      style={{ top: "32px" }}
     >
-      <div
-        className="flex h-full w-full max-w-xl flex-col border-l border-[hsl(var(--border))] bg-[hsl(var(--sidebar))] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-[hsl(var(--border))] px-5 py-4">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {customOpen && (
-              <button
-                type="button"
-                onClick={() => setCustomOpen(false)}
-                aria-label="Back to editions"
-                className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-white/10 hover:text-[hsl(var(--foreground))] cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-            )}
-            <div className="min-w-0">
-              <h2 className="truncate text-base font-semibold text-[hsl(var(--foreground))]">
-                {customOpen ? "Custom Edition" : "Switch Edition"}
-              </h2>
-              <p className="truncate text-xs text-[hsl(var(--muted-foreground))]">
-                {customOpen
-                  ? `Create a custom edition for ${item.title}`
-                  : `Choose a different cover, format, language, or page count for ${item.title}`}
-              </p>
-            </div>
-          </div>
+      <div className="flex h-16 shrink-0 items-center gap-2 border-b border-[hsl(var(--border))] px-3">
+        {customOpen ? (
+          <button
+            type="button"
+            onClick={() => setCustomOpen(false)}
+            aria-label="Back to editions"
+            className="shrink-0 rounded-md p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
+          >
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
+          </button>
+        ) : (
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
-            className="rounded-lg p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-white/10 hover:text-[hsl(var(--foreground))] cursor-pointer"
+            aria-label="Close editions panel"
+            className="shrink-0 rounded-md p-1.5 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--accent))] hover:text-[hsl(var(--foreground))] cursor-pointer"
           >
-            <X className="h-4 w-4" />
+            <PanelRightClose className="h-4 w-4" strokeWidth={1.5} />
           </button>
+        )}
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-sm font-semibold text-[hsl(var(--foreground))]">
+            {customOpen ? "Custom Edition" : "Switch Edition"}
+          </h2>
+          <p className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">
+            {item.title}
+          </p>
         </div>
+      </div>
 
         {!customOpen && (
         <div className="space-y-3 border-b border-[hsl(var(--border))]/70 px-5 py-3">
@@ -394,8 +389,7 @@ export function EditionPickerModal({
               })}
             </div>
           )}
-        </div>
       </div>
-    </div>
+    </aside>
   );
 }

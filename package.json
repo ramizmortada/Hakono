@@ -14,6 +14,7 @@
     "check:d4": "node --experimental-strip-types scripts/check-player-d4.mjs",
     "check:fuzzy": "node --experimental-strip-types scripts/check-fuzzy.mjs",
     "check:recents": "node --experimental-strip-types scripts/check-command-recents.mjs",
+    "check:ocr-lang": "node --experimental-strip-types scripts/check-ocr-lang.mjs",
     "check:filters": "node --experimental-strip-types scripts/check-downloads-filters.mjs",
     "check:downloads": "node --experimental-strip-types scripts/check-downloads-selector.mjs",
     "check:listprefs": "node --experimental-strip-types scripts/check-list-prefs.mjs",
@@ -55,6 +56,7 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@embedpdf/pdfium": "^2.15.1",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-query": "^5.108.7",
     "@tauri-apps/api": "^2",
@@ -66,12 +68,14 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "country-flag-icons": "^1.6.20",
+    "jszip": "^3.10.2",
     "lucide-react": "^1.89.0",
     "react": "^19.1.0",
     "react-colorful": "^5.9.0",
     "react-dom": "^19.1.0",
     "tailwind-merge": "^3.7.3",
-    "tailwindcss": "^4.3.5"
+    "tailwindcss": "^4.3.5",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",

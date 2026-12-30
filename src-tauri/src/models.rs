@@ -1798,3 +1798,49 @@ pub struct SwitchBookEditionInput {
     /// `"preserve_percentage"` or `"keep_page"` (default `"preserve_percentage"`).
     pub progress_mode: Option<String>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReadingProgress {
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub current_page: i32,
+    pub total_pages: Option<i32>,
+    pub scroll_top: f64,
+    pub last_sentence_index: i32,
+    pub pdf_page_offset: i32,
+    pub is_primary: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveReadingProgressInput {
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub current_page: i32,
+    pub total_pages: Option<i32>,
+    pub scroll_top: Option<f64>,
+    pub last_sentence_index: Option<i32>,
+    pub pdf_page_offset: Option<i32>,
+    /// Mirror this file's page/total onto media_items when it is active/primary.
+    pub sync_to_media: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OcrPageRecord {
+    pub file_path: String,
+    pub page_number: i32,
+    pub lang: String,
+    pub raw_text: String,
+    pub cleaned_text: Option<String>,
+    pub updated_at: String,
+    pub cache_version: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveOcrPageInput {
+    pub file_path: String,
+    pub page_number: i32,
+    pub lang: String,
+    pub raw_text: String,
+    pub cleaned_text: Option<String>,
+}

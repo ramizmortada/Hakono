@@ -761,6 +761,47 @@ export interface UpdateBookProgressInput {
   pdf_page_offset?: number | null;
 }
 
+export interface ReadingProgress {
+  media_item_id: number;
+  file_path: string;
+  current_page: number;
+  total_pages: number | null;
+  scroll_top: number;
+  last_sentence_index: number;
+  pdf_page_offset: number;
+  is_primary: boolean;
+  updated_at: string;
+}
+
+export interface SaveReadingProgressInput {
+  media_item_id: number;
+  file_path: string;
+  current_page: number;
+  total_pages?: number | null;
+  scroll_top?: number | null;
+  last_sentence_index?: number | null;
+  pdf_page_offset?: number | null;
+  sync_to_media?: boolean | null;
+}
+
+export interface OcrPageRecord {
+  file_path: string;
+  page_number: number;
+  lang: string;
+  raw_text: string;
+  cleaned_text?: string | null;
+  updated_at: string;
+  cache_version?: number;
+}
+
+export interface SaveOcrPageInput {
+  file_path: string;
+  page_number: number;
+  lang: string;
+  raw_text: string;
+  cleaned_text?: string | null;
+}
+
 export interface SwitchBookEditionInput {
   media_id: number;
   edition_id?: string | null;

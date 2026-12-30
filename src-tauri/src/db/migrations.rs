@@ -1136,19 +1136,91 @@ impl Database {
                 WHERE work_id IS NOT NULL;
 
             CREATE TABLE IF NOT EXISTS reading_progress (
-                media_item_id INTEGER PRIMARY KEY,
-                file_path TEXT,
+                media_item_id INTEGER NOT NULL,
+                file_path TEXT NOT NULL DEFAULT '',
                 current_page INTEGER NOT NULL DEFAULT 1,
                 total_pages INTEGER,
                 scroll_top REAL NOT NULL DEFAULT 0,
                 last_sentence_index INTEGER NOT NULL DEFAULT 0,
                 pdf_page_offset INTEGER NOT NULL DEFAULT 0,
+                is_primary INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL,
+                PRIMARY KEY (media_item_id, file_path),
                 FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
             );
             ",
         )
         .map_err(|e| e.to_string())?;
+
+        // Migrate legacy single-row-per-book reading_progress tables to per-file PK.
+        let rp_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(reading_progress)")
+            .map_err(|e| e.to_string())?
+            .query_map([], |r| r.get::<_, String>(1))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        if !rp_cols.iter().any(|c| c == "is_primary") {
+            conn.execute_batch(
+                "
+                CREATE TABLE reading_progress_v2 (
+                    media_item_id INTEGER NOT NULL,
+                    file_path TEXT NOT NULL DEFAULT '',
+                    current_page INTEGER NOT NULL DEFAULT 1,
+                    total_pages INTEGER,
+                    scroll_top REAL NOT NULL DEFAULT 0,
+                    last_sentence_index INTEGER NOT NULL DEFAULT 0,
+                    pdf_page_offset INTEGER NOT NULL DEFAULT 0,
+                    is_primary INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (media_item_id, file_path),
+                    FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
+                );
+                INSERT OR IGNORE INTO reading_progress_v2
+                    (media_item_id, file_path, current_page, total_pages, scroll_top,
+                     last_sentence_index, pdf_page_offset, is_primary, updated_at)
+                SELECT media_item_id, COALESCE(file_path, ''), current_page, total_pages,
+                       scroll_top, last_sentence_index, pdf_page_offset, 1, updated_at
+                FROM reading_progress;
+                DROP TABLE reading_progress;
+                ALTER TABLE reading_progress_v2 RENAME TO reading_progress;
+                ",
+            )
+            .map_err(|e| e.to_string())?;
+        }
+
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS page_ocr_cache (
+                file_path TEXT NOT NULL,
+                page_number INTEGER NOT NULL,
+                lang TEXT NOT NULL DEFAULT 'eng',
+                raw_text TEXT NOT NULL DEFAULT '',
+                cleaned_text TEXT,
+                updated_at TEXT NOT NULL,
+                cache_version INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (file_path, page_number, lang)
+            );
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+
+        // Idempotent: legacy OCR cache rows (pre-versioning) default to 1 and
+        // are ignored by reads until regenerated with the current pipeline.
+        let ocr_cols: Vec<String> = conn
+            .prepare("PRAGMA table_info(page_ocr_cache)")
+            .map_err(|e| e.to_string())?
+            .query_map([], |r| r.get::<_, String>(1))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        if !ocr_cols.iter().any(|c| c == "cache_version") {
+            conn.execute(
+                "ALTER TABLE page_ocr_cache ADD COLUMN cache_version INTEGER NOT NULL DEFAULT 1",
+                [],
+            )
+            .map_err(|e| e.to_string())?;
+        }
 
         Ok(conn)
     }

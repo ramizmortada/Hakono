@@ -26,6 +26,10 @@ import type {
   ImportCustomTitleOutcome,
   LibraryStats,
   ListMediaInput,
+  ReadingProgress,
+  OcrPageRecord,
+  SaveOcrPageInput,
+  SaveReadingProgressInput,
   ListMembershipInfo,
   ListPersonInput,
   MediaCredit,
@@ -132,6 +136,28 @@ export const api = {
     invoke<number>("track_book", { input }),
   applyBookMetadataMatch: (mediaId: number, input: TrackBookInput) =>
     invoke<number>("apply_book_metadata_match", { mediaId, input }),
+  getReadingProgress: (mediaId: number, filePath: string) =>
+    invoke<ReadingProgress | null>("get_reading_progress", { mediaId, filePath }),
+  listReadingProgressForMedia: (mediaId: number) =>
+    invoke<ReadingProgress[]>("list_reading_progress_for_media", { mediaId }),
+  saveReadingProgress: (input: SaveReadingProgressInput) =>
+    invoke<ReadingProgress>("save_reading_progress", { input }),
+  setPrimaryBookFile: (mediaId: number, filePath: string) =>
+    invoke<MediaItem>("set_primary_book_file", { mediaId, filePath }),
+  getOcrPages: (filePath: string, lang: string) =>
+    invoke<OcrPageRecord[]>("get_ocr_pages", { filePath, lang }),
+  saveOcrPage: (input: SaveOcrPageInput) =>
+    invoke<OcrPageRecord>("save_ocr_page", { input }),
+  deleteOcrPages: (filePath: string, lang: string, pages: number[]) =>
+    invoke<void>("delete_ocr_pages", { filePath, lang, pages }),
+  clearOcrCache: (filePath: string, lang?: string) =>
+    invoke<void>("clear_ocr_cache", { filePath, lang: lang ?? null }),
+  readLocalBookBytes: (path: string) =>
+    invoke<number[]>("read_local_book_bytes", { path }),
+  openBookExternally: (path: string) =>
+    invoke<void>("open_book_externally", { path }),
+  openBookReaderWindow: (mediaId: number, title: string, filePath: string) =>
+    invoke<void>("open_book_reader_window", { mediaId, title, filePath }),
   updateBookReadingProgress: (input: UpdateBookProgressInput) =>
     invoke<MediaItem>("update_book_reading_progress", { input }),
   switchBookEdition: (input: SwitchBookEditionInput) =>

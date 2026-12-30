@@ -1,19 +1,24 @@
 import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   BookOpen,
   CheckCircle2,
   CircleDashed,
   Download,
+  ExternalLink,
   Eye,
   FolderOpen,
   Headphones,
   Loader2,
   Paperclip,
+  Play,
+  Star,
   Subtitles,
   Tv,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { FileContextMenu } from "@/components/FileContextMenu";
 import { PlayableCard } from "@/components/PlayableCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -104,18 +109,73 @@ function isAudioBookFile(fileName: string): boolean {
   return /\.(m4b|mp3|m4a|opus|flac)$/i.test(fileName);
 }
 
+function isReadableBookFile(fileName: string): boolean {
+  return /\.(pdf|epub|txt)$/i.test(fileName);
+}
+
 function BookFilesSection({
   files,
   mediaId,
+  title,
+  onPlayAudio,
   onFilesChanged,
   showToast,
 }: {
   files: MediaFile[];
   mediaId: number | null;
+  title: string;
+  onPlayAudio?: (filePath: string) => void;
   onFilesChanged?: () => void | Promise<void>;
   showToast: (input: ToastContent) => void;
 }) {
+  const queryClient = useQueryClient();
   const [busy, setBusy] = useState<"file" | "folder" | null>(null);
+  const [bookMenu, setBookMenu] = useState<{ x: number; y: number; file: MediaFile } | null>(null);
+  const { data: progressRows = [] } = useQuery({
+    queryKey: ["reading-progress", mediaId],
+    queryFn: () => api.listReadingProgressForMedia(mediaId!),
+    enabled: mediaId != null,
+    staleTime: 10_000,
+  });
+  const progressByPath = new Map(progressRows.map((p) => [p.file_path, p]));
+
+  const handleSetPrimary = async (filePath: string) => {
+    if (mediaId == null) return;
+    try {
+      await api.setPrimaryBookFile(mediaId, filePath);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["reading-progress", mediaId] }),
+        queryClient.invalidateQueries({ queryKey: ["media-detail", mediaId] }),
+        queryClient.invalidateQueries({ queryKey: ["media-list"] }),
+      ]);
+      await onFilesChanged?.();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleUnlinkBookFile = async (file: MediaFile) => {
+    try {
+      await api.unlinkMediaFile(file.id);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["media-detail", mediaId] }),
+        queryClient.invalidateQueries({ queryKey: ["media-list"] }),
+      ]);
+      await onFilesChanged?.();
+      showToast("File unlinked.");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleOpenReader = async (filePath: string) => {
+    if (mediaId == null) return;
+    try {
+      await api.openBookReaderWindow(mediaId, title, filePath);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   async function attach(kind: "file" | "folder") {
     if (mediaId == null || busy) return;
@@ -207,37 +267,172 @@ function BookFilesSection({
         <div className="space-y-2">
           {files.map((file) => {
             const audio = isAudioBookFile(file.file_name);
+            const readable = isReadableBookFile(file.file_name);
             const Icon = audio ? Headphones : BookOpen;
             const duration = formatFileDuration(file.duration_secs);
+            const prog = progressByPath.get(file.file_path);
+            const pct =
+              prog?.total_pages && prog.total_pages > 0
+                ? Math.min(100, Math.round((prog.current_page / prog.total_pages) * 100))
+                : null;
+            const isPrimary = Boolean(prog?.is_primary);
             return (
               <div
                 key={file.id}
-                className="flex items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-3"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setBookMenu({ x: e.clientX, y: e.clientY, file });
+                }}
+                className="flex flex-wrap items-center gap-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] px-4 py-3"
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]">
                   <Icon className="h-4 w-4" />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <Tooltip content={file.file_name} side="top" className="block w-full" multiline>
-                    <p className="truncate text-sm font-medium">{file.file_name}</p>
-                  </Tooltip>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <Tooltip content={file.file_name} side="top" className="min-w-0 flex-1" multiline>
+                      <p className="truncate text-sm font-medium">{file.file_name}</p>
+                    </Tooltip>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[hsl(var(--muted-foreground))] tabular-nums">
                     {file.resolution && <span>{file.resolution}</span>}
                     {file.file_size > 0 && <span>{formatBytes(file.file_size)}</span>}
                     {duration && <span>{duration}</span>}
                     {audio && file.episode != null && <span>Part {file.episode}</span>}
+                    {prog && (
+                      <span>
+                        · p. {prog.current_page}
+                        {prog.total_pages ? ` / ${prog.total_pages}` : ""}
+                        {pct !== null ? ` (${pct}%)` : ""}
+                      </span>
+                    )}
                   </div>
+                  {pct !== null && (
+                    <div className="h-1 w-full max-w-xs overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full bg-[hsl(var(--primary))] transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
-                {file.resolution && (
-                  <Badge variant="secondary" className="shrink-0">
-                    {file.resolution}
-                  </Badge>
-                )}
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {files.length > 1 && readable && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className={`h-8 gap-1 px-2 text-xs ${
+                        isPrimary
+                          ? "text-[hsl(var(--primary))]"
+                          : "text-[hsl(var(--muted-foreground))]"
+                      }`}
+                      onClick={() => void handleSetPrimary(file.file_path)}
+                    >
+                      <Star
+                        className="h-3.5 w-3.5"
+                        fill={isPrimary ? "currentColor" : "none"}
+                      />
+                      {isPrimary ? "Primary" : "Set primary"}
+                    </Button>
+                  )}
+                  {readable && (
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => void handleOpenReader(file.file_path)}
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      {prog && prog.current_page > 1 ? "Continue" : "Read"}
+                    </Button>
+                  )}
+                  {readable && (
+                    <Tooltip content="Open in default reader" side="top">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8"
+                        aria-label="Open in default reader"
+                        onClick={() =>
+                          void api
+                            .openBookExternally(file.file_path)
+                            .catch((err) => showToast(String(err)))
+                        }
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </Button>
+                    </Tooltip>
+                  )}
+                  {audio && onPlayAudio && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-8 gap-1.5 text-xs"
+                      onClick={() => onPlayAudio(file.file_path)}
+                    >
+                      <Play className="h-3.5 w-3.5" />
+                      Play
+                    </Button>
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
       )}
+      {bookMenu && (() => {
+        const audio = isAudioBookFile(bookMenu.file.file_name);
+        const readable = isReadableBookFile(bookMenu.file.file_name);
+        const prog = progressByPath.get(bookMenu.file.file_path);
+        const isPrimary = Boolean(prog?.is_primary);
+        return (
+          <FileContextMenu
+            x={bookMenu.x}
+            y={bookMenu.y}
+            fileName={bookMenu.file.file_name}
+            isBook={readable}
+            primaryActionLabel={
+              audio ? "Play Audiobook" : readable ? "Read in built-in reader" : "Open file"
+            }
+            onClose={() => setBookMenu(null)}
+            onPlay={() => {
+              if (audio && onPlayAudio) {
+                onPlayAudio(bookMenu.file.file_path);
+              } else if (readable) {
+                void handleOpenReader(bookMenu.file.file_path);
+              } else {
+                void api
+                  .openBookExternally(bookMenu.file.file_path)
+                  .catch((err) => showToast(String(err)));
+              }
+            }}
+            onOpenExternal={
+              readable
+                ? () =>
+                    void api
+                      .openBookExternally(bookMenu.file.file_path)
+                      .catch((err) => showToast(String(err)))
+                : undefined
+            }
+            onSetPrimary={
+              files.length > 1 && readable
+                ? () => void handleSetPrimary(bookMenu.file.file_path)
+                : undefined
+            }
+            isPrimary={isPrimary}
+            onShowInExplorer={() =>
+              void api
+                .openInExplorer(bookMenu.file.file_path)
+                .catch((err) => showToast(String(err)))
+            }
+            onUnlink={() => void handleUnlinkBookFile(bookMenu.file)}
+          />
+        );
+      })()}
     </div>
   );
 }
@@ -282,6 +477,8 @@ export function EpisodesTab({
       <BookFilesSection
         files={extraLocalFiles}
         mediaId={effectiveMediaId ?? item?.id ?? null}
+        title={item?.edition_title || item?.title || title}
+        onPlayAudio={(path) => void handlePlay(path)}
         onFilesChanged={onFilesChanged}
         showToast={showToast}
       />
