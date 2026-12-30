@@ -14,6 +14,7 @@ import {
   Play,
   Plus,
   ScanText,
+  Search,
   SlidersHorizontal,
   Square,
   Sun,
@@ -22,13 +23,16 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { OCR_LANG_LABELS, type OcrLang } from "@/lib/reader/ocrEngine";
-import type { ReaderFontFamily, ReaderFontWeight } from "./PdfReflowReader";
+import { FontPicker } from "@/components/ui/font-picker";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 
-export type ReaderTheme = "dark" | "sepia" | "light";
+export type ReaderTheme = "dark" | "light";
 export type PdfViewMode = "pdf" | "reader";
+export type ReaderLineHeight = "compact" | "regular" | "airy";
+export type ReaderColumnWidth = "narrow" | "normal" | "wide";
 
 const headerIconButton =
-  "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none";
+  "inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))] focus-visible:outline-none";
 
 interface ReaderHeaderProps {
   title: string;
@@ -37,6 +41,8 @@ interface ReaderHeaderProps {
   overlay: boolean;
   isFullscreen: boolean;
   isMaximized: boolean;
+  onOpenSearch?: () => void;
+  searchActive?: boolean;
   onOpenExternal: () => void;
   onToggleFullscreen: () => void;
   onMinimize: () => void;
@@ -52,6 +58,8 @@ export function ReaderHeader({
   overlay,
   isFullscreen,
   isMaximized,
+  onOpenSearch,
+  searchActive = false,
   onOpenExternal,
   onToggleFullscreen,
   onMinimize,
@@ -61,7 +69,7 @@ export function ReaderHeader({
   return (
     <header
       data-tauri-drag-region
-      className={`flex h-12 shrink-0 items-center justify-between gap-3 border-b border-white/5 bg-[#0b0b0c] pl-4 pr-1.5 text-zinc-100 transition-all duration-200 ${
+      className={`flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))] pl-4 pr-1.5 text-[hsl(var(--foreground))] transition-[transform,opacity] duration-200 ${
         overlay ? "fixed inset-x-0 top-0 z-30" : "relative z-10"
       } ${
         visible
@@ -80,23 +88,37 @@ export function ReaderHeader({
         <span
           data-tauri-drag-region
           title={title}
-          className="min-w-0 truncate text-[13px] font-medium tracking-tight text-zinc-200"
+          className="min-w-0 truncate text-[13px] font-medium tracking-tight text-[hsl(var(--foreground))]"
         >
           {title}
         </span>
         <span
           data-tauri-drag-region
-          className="shrink-0 rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-zinc-400"
+          className="shrink-0 rounded border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.06)] px-1.5 py-0.5 font-mono text-[10px] text-[hsl(var(--muted-foreground))]"
         >
           {format}
         </span>
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        {onOpenSearch && (
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label={searchActive ? "Close search" : "Search in book"}
+            aria-pressed={searchActive}
+            className={`inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-none ${
+              searchActive
+                ? "bg-[hsl(var(--foreground)/0.12)] text-[hsl(var(--foreground))]"
+                : "text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))]"
+            }`}
+          >
+            <Search className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenExternal}
-          title="Open in default reader"
           aria-label="Open in default reader"
           className={headerIconButton}
         >
@@ -105,7 +127,6 @@ export function ReaderHeader({
         <button
           type="button"
           onClick={onToggleFullscreen}
-          title={isFullscreen ? "Exit fullscreen (F11)" : "Fullscreen (F11)"}
           aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
           className={headerIconButton}
         >
@@ -115,7 +136,7 @@ export function ReaderHeader({
             <Maximize className="h-4 w-4" strokeWidth={1.75} />
           )}
         </button>
-        <div className="mx-1 h-5 w-px bg-white/10" />
+        <div className="mx-1 h-5 w-px bg-[hsl(var(--foreground)/0.1)]" />
         <button
           type="button"
           onClick={onMinimize}
@@ -140,12 +161,82 @@ export function ReaderHeader({
           type="button"
           onClick={onClose}
           aria-label="Close reader"
-          className="inline-flex h-8 w-9 shrink-0 cursor-pointer items-center justify-center rounded text-zinc-400 transition-colors hover:bg-red-500/90 hover:text-white focus-visible:outline-none"
+          className="inline-flex h-8 w-9 shrink-0 cursor-pointer items-center justify-center rounded text-[hsl(var(--muted-foreground))] transition-colors hover:bg-red-500/90 hover:text-white focus-visible:outline-none"
         >
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
       </div>
     </header>
+  );
+}
+
+/**
+ * Page-number field that buffers typed input and only commits on Enter or
+ * blur, reverting on Escape. Avoids clamping mid-typing (e.g. typing "12"
+ * no longer snaps to "1" then jumps to the last page).
+ */
+function PageNumberInput({
+  currentPage,
+  totalPages,
+  onPageChange,
+}: {
+  currentPage: number;
+  totalPages: number | null;
+  onPageChange: (page: number) => void;
+}) {
+  const [draft, setDraft] = useState(String(currentPage));
+  const editingRef = useRef(false);
+
+  useEffect(() => {
+    if (!editingRef.current) setDraft(String(currentPage));
+  }, [currentPage]);
+
+  const commit = () => {
+    const parsed = parseInt(draft, 10);
+    if (!Number.isFinite(parsed) || parsed < 1) {
+      setDraft(String(currentPage));
+      return;
+    }
+    const max = totalPages && totalPages > 0 ? totalPages : parsed;
+    const next = Math.min(max, parsed);
+    setDraft(String(next));
+    if (next !== currentPage) onPageChange(next);
+  };
+
+  return (
+    <Input
+      type="text"
+      inputMode="numeric"
+      pattern="[0-9]*"
+      aria-label="Page number"
+      value={draft}
+      onFocus={(e) => {
+        editingRef.current = true;
+        e.currentTarget.select();
+      }}
+      onChange={(e) => {
+        const digits = e.target.value.replace(/[^0-9]/g, "");
+        setDraft(digits);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          commit();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setDraft(String(currentPage));
+          editingRef.current = false;
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={() => {
+        editingRef.current = false;
+        commit();
+      }}
+      className="h-7 w-14 border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.06)] text-center font-mono text-xs text-[hsl(var(--foreground))] tabular-nums"
+    />
   );
 }
 
@@ -164,13 +255,16 @@ interface ReaderControlBarProps {
   onZoomOut: () => void;
   theme?: ReaderTheme;
   onThemeChange?: (theme: ReaderTheme) => void;
-  fontFamily?: ReaderFontFamily;
-  onFontFamilyChange?: (font: ReaderFontFamily) => void;
-  fontWeight?: ReaderFontWeight;
-  onFontWeightChange?: (weight: ReaderFontWeight) => void;
+  fontFamily?: string;
+  onFontFamilyChange?: (font: string) => void;
+  bold?: boolean;
+  onBoldChange?: (bold: boolean) => void;
+  lineHeight?: ReaderLineHeight;
+  onLineHeightChange?: (lineHeight: ReaderLineHeight) => void;
+  columnWidth?: ReaderColumnWidth;
+  onColumnWidthChange?: (columnWidth: ReaderColumnWidth) => void;
   pdfOffset?: number;
   onPdfOffsetChange?: (offset: number) => void;
-  saving?: boolean;
   onOpenExternal: () => void;
   ocrLang?: OcrLang;
   onOcrLangChange?: (lang: OcrLang) => void;
@@ -198,11 +292,14 @@ export function ReaderControlBar({
   onThemeChange,
   fontFamily,
   onFontFamilyChange,
-  fontWeight,
-  onFontWeightChange,
+  bold,
+  onBoldChange,
+  lineHeight,
+  onLineHeightChange,
+  columnWidth,
+  onColumnWidthChange,
   pdfOffset,
   onPdfOffsetChange,
-  saving,
   onOpenExternal,
   ocrLang,
   onOcrLangChange,
@@ -232,7 +329,7 @@ export function ReaderControlBar({
 
   return (
     <footer
-      className={`shrink-0 border-t border-white/5 bg-[#0b0b0c] text-zinc-200 transition-all duration-200 ${
+      className={`shrink-0 border-t border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] transition-[transform,opacity] duration-200 ${
         overlay ? "fixed inset-x-0 bottom-0 z-30" : "relative z-10"
       } ${
         visible
@@ -241,9 +338,9 @@ export function ReaderControlBar({
       }`}
     >
       {/* Slim reading progress bar along the top edge (mirrors player seek bar) */}
-      <div className="h-[2px] w-full bg-white/5">
+      <div className="h-[2px] w-full bg-[hsl(var(--foreground)/0.06)]">
         <div
-          className="h-full bg-[hsl(var(--primary))] transition-all duration-300"
+          className="h-full bg-[hsl(var(--primary))] transition-[width] duration-300"
           style={{ width: `${progressPct}%` }}
         />
       </div>
@@ -260,25 +357,17 @@ export function ReaderControlBar({
               disabled={currentPage <= 1}
               onClick={() => onPageChange(Math.max(1, currentPage - 1))}
               aria-label="Previous page"
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-zinc-300 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[hsl(var(--foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))] disabled:cursor-not-allowed disabled:opacity-35"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <Input
-              type="number"
-              min={1}
-              max={totalPages ?? undefined}
-              value={currentPage}
-              onChange={(e) => {
-                const n = parseInt(e.target.value, 10);
-                if (Number.isFinite(n) && n >= 1) {
-                  onPageChange(totalPages ? Math.min(totalPages, n) : n);
-                }
-              }}
-              className="h-7 w-14 border-white/10 bg-white/[0.04] text-center font-mono text-xs text-zinc-100 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            <PageNumberInput
+              currentPage={currentPage}
+              totalPages={totalPages}
+              onPageChange={onPageChange}
             />
             {totalPages != null && totalPages > 0 && (
-              <span className="font-mono text-xs text-zinc-400 tabular-nums">
+              <span className="font-mono text-xs text-[hsl(var(--muted-foreground))] tabular-nums">
                 / {totalPages}
               </span>
             )}
@@ -291,20 +380,15 @@ export function ReaderControlBar({
                 )
               }
               aria-label="Next page"
-              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-zinc-300 hover:bg-white/10 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
+              className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-[hsl(var(--foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))] disabled:cursor-not-allowed disabled:opacity-35"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
 
           {totalPages != null && totalPages > 0 && (
-            <span className="hidden font-mono text-[11px] text-zinc-500 tabular-nums sm:inline">
+            <span className="hidden font-mono text-[11px] text-[hsl(var(--muted-foreground))] tabular-nums sm:inline">
               {progressPct}%
-            </span>
-          )}
-          {saving && (
-            <span className="hidden text-[11px] text-zinc-500 md:inline">
-              Saving…
             </span>
           )}
         </div>
@@ -312,51 +396,35 @@ export function ReaderControlBar({
         {/* Center: View mode toggle + zoom / typography */}
         <div className="flex shrink-0 items-center justify-self-center gap-2.5">
           {format === "PDF" && viewMode && onViewModeChange && (
-            <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
-              <button
-                type="button"
-                onClick={() => onViewModeChange("pdf")}
-                className={`flex h-6 cursor-pointer items-center gap-1.5 rounded px-2.5 text-[11px] font-medium transition-colors ${
-                  viewMode === "pdf"
-                    ? "bg-white/12 text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <FileText className="h-3 w-3" />
-                PDF
-              </button>
-              <button
-                type="button"
-                onClick={() => onViewModeChange("reader")}
-                className={`flex h-6 cursor-pointer items-center gap-1.5 rounded px-2.5 text-[11px] font-medium transition-colors ${
-                  viewMode === "reader"
-                    ? "bg-white/12 text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                <BookOpenText className="h-3 w-3" />
-                Reader
-              </button>
-            </div>
+            <SegmentedTabs
+              size="sm"
+              ariaLabel="View mode"
+              value={viewMode}
+              onChange={onViewModeChange}
+              items={[
+                { id: "pdf", label: "PDF", Icon: FileText },
+                { id: "reader", label: "Reader", Icon: BookOpenText },
+              ]}
+            />
           )}
 
-          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
+          <div className="flex items-center gap-1 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.04)] p-0.5">
             <button
               type="button"
               onClick={onZoomOut}
               aria-label="Zoom out"
-              className="cursor-pointer rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+              className="cursor-pointer rounded p-1 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))]"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-11 text-center font-mono text-[11px] text-zinc-200 tabular-nums">
+            <span className="min-w-11 text-center font-mono text-[11px] text-[hsl(var(--foreground))] tabular-nums">
               {zoomLabel}
             </span>
             <button
               type="button"
               onClick={onZoomIn}
               aria-label="Zoom in"
-              className="cursor-pointer rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+              className="cursor-pointer rounded p-1 text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))]"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -365,92 +433,57 @@ export function ReaderControlBar({
           {/* Typography controls stay mounted in both modes; when inactive the
               group is invisible but still occupies the same width. */}
           <div
-            aria-hidden={!fontFamily}
-            className={`hidden items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5 sm:flex ${
-              fontFamily && onFontFamilyChange ? "" : "pointer-events-none invisible"
+            aria-hidden={!onFontFamilyChange}
+            className={`hidden sm:block ${
+              onFontFamilyChange ? "" : "pointer-events-none invisible"
             }`}
           >
-            {(
-              [
-                { id: "sans", label: "Sans", cls: "font-sans" },
-                { id: "serif", label: "Serif", cls: "font-serif" },
-                { id: "mono", label: "Mono", cls: "font-mono" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onFontFamilyChange?.(opt.id)}
-                title={opt.label}
-                className={`flex h-6 cursor-pointer items-center justify-center rounded px-2 text-[11px] ${opt.cls} ${
-                  fontFamily === opt.id
-                    ? "bg-white/12 font-medium text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <FontPicker
+              value={fontFamily ?? ""}
+              onChange={(font) => onFontFamilyChange?.(font)}
+              ariaLabel="Reader font"
+              defaultLabel="Default (serif)"
+              fallback='"Noto Naskh Arabic", Georgia, serif'
+              theme={theme}
+              triggerClassName="h-7 w-32 rounded-lg border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.04)] px-2 text-[11px] hover:bg-[hsl(var(--foreground)/0.08)]"
+            />
           </div>
 
           <div
-            aria-hidden={!fontWeight}
-            className={`hidden items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5 sm:flex ${
-              fontWeight && onFontWeightChange ? "" : "pointer-events-none invisible"
+            aria-hidden={!onBoldChange}
+            className={`hidden items-center gap-0.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.04)] p-0.5 sm:flex ${
+              onBoldChange ? "" : "pointer-events-none invisible"
             }`}
           >
-            {(
-              [
-                { id: "regular", label: "Regular weight", cls: "font-normal" },
-                { id: "medium", label: "Medium weight", cls: "font-medium" },
-                { id: "bold", label: "Bold weight", cls: "font-bold" },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onFontWeightChange?.(opt.id)}
-                title={opt.label}
-                aria-label={opt.label}
-                aria-pressed={fontWeight === opt.id}
-                className={`flex h-6 cursor-pointer items-center justify-center rounded px-2 text-[11px] ${opt.cls} ${
-                  fontWeight === opt.id
-                    ? "bg-white/12 text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                Aa
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => onBoldChange?.(!bold)}
+              aria-label="Bold"
+              aria-pressed={!!bold}
+              className={`flex h-6 w-8 cursor-pointer items-center justify-center rounded font-bold ${
+                bold ? "bg-[hsl(var(--foreground)/0.12)] text-[hsl(var(--foreground))]" : "text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]"
+              }`}
+            >
+              B
+            </button>
           </div>
 
           <div
-            aria-hidden={!theme}
-            className={`flex items-center gap-0.5 rounded-lg border border-white/10 bg-white/[0.03] p-0.5 ${
-              theme && onThemeChange ? "" : "pointer-events-none invisible"
-            }`}
+            aria-hidden={!onThemeChange}
+            className={onThemeChange ? "" : "pointer-events-none invisible"}
           >
-            {(
-              [
-                { id: "dark", label: "Dark", Icon: Moon },
-                { id: "sepia", label: "Sepia", Icon: null },
-                { id: "light", label: "Light", Icon: Sun },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => onThemeChange?.(opt.id)}
-                title={opt.label}
-                className={`flex h-6 cursor-pointer items-center justify-center rounded px-2 text-[11px] font-medium ${
-                  theme === opt.id
-                    ? "bg-white/12 text-white"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {opt.Icon ? <opt.Icon className="h-3 w-3" /> : "S"}
-              </button>
-            ))}
+            <SegmentedTabs
+              size="sm"
+              iconOnly
+              tooltips={false}
+              ariaLabel="Reader theme"
+              value={theme ?? "dark"}
+              onChange={(next) => onThemeChange?.(next)}
+              items={[
+                { id: "dark", label: "Dark", title: "Dark theme", Icon: Moon },
+                { id: "light", label: "Light", title: "Light theme", Icon: Sun },
+              ]}
+            />
           </div>
         </div>
 
@@ -459,31 +492,71 @@ export function ReaderControlBar({
           <button
             type="button"
             onClick={() => setOptionsOpen((open) => !open)}
-            title="Reader options"
             aria-label="Reader options"
             className={`inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-colors ${
               optionsOpen
-                ? "bg-white/12 text-white"
-                : "text-zinc-400 hover:bg-white/10 hover:text-white"
+                ? "bg-[hsl(var(--foreground)/0.12)] text-[hsl(var(--foreground))]"
+                : "text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))]"
             }`}
           >
             <SlidersHorizontal className="h-4 w-4" strokeWidth={1.75} />
           </button>
 
           {optionsOpen && (
-            <div className="absolute bottom-11 right-0 z-40 w-72 space-y-3 rounded-xl border border-white/10 bg-[#141416] p-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)]">
+            <div className="absolute bottom-11 right-0 z-40 w-72 space-y-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-3.5 shadow-[0_18px_48px_rgba(0,0,0,0.65)]">
               <div className="space-y-1">
-                <p className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                <p className="text-[10px] font-medium uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
                   File
                 </p>
-                <p className="break-all text-xs text-zinc-200">{fileName}</p>
+                <p className="break-all text-xs text-[hsl(var(--foreground))]">{fileName}</p>
               </div>
 
+              {lineHeight && onLineHeightChange && columnWidth && onColumnWidthChange && (
+                <div className="space-y-2.5 border-t border-[hsl(var(--border))] pt-3">
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                      Line height
+                    </span>
+                    <SegmentedTabs
+                      size="sm"
+                      fullWidth
+                      tooltips={false}
+                      ariaLabel="Line height"
+                      value={lineHeight}
+                      onChange={onLineHeightChange}
+                      items={[
+                        { id: "compact", label: "Compact" },
+                        { id: "regular", label: "Regular" },
+                        { id: "airy", label: "Airy" },
+                      ]}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                      Column width
+                    </span>
+                    <SegmentedTabs
+                      size="sm"
+                      fullWidth
+                      tooltips={false}
+                      ariaLabel="Column width"
+                      value={columnWidth}
+                      onChange={onColumnWidthChange}
+                      items={[
+                        { id: "narrow", label: "Narrow" },
+                        { id: "normal", label: "Normal" },
+                        { id: "wide", label: "Wide" },
+                      ]}
+                    />
+                  </div>
+                </div>
+              )}
+
               {onPdfOffsetChange && pdfOffset !== undefined && (
-                <div className="flex items-center justify-between gap-3 border-t border-white/10 pt-3">
+                <div className="flex items-center justify-between gap-3 border-t border-[hsl(var(--border))] pt-3">
                   <div>
-                    <p className="text-xs font-medium text-zinc-200">Page offset</p>
-                    <p className="text-[11px] text-zinc-500">
+                    <p className="text-xs font-medium text-[hsl(var(--foreground))]">Page offset</p>
+                    <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
                       Align PDF page with printed page
                     </p>
                   </div>
@@ -494,49 +567,44 @@ export function ReaderControlBar({
                       const n = parseInt(e.target.value, 10);
                       onPdfOffsetChange(Number.isFinite(n) ? n : 0);
                     }}
-                    className="h-7 w-16 border-white/10 bg-white/[0.04] text-center font-mono text-xs text-zinc-100 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    className="h-7 w-16 border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.06)] text-center font-mono text-xs text-[hsl(var(--foreground))] tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:m-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
                   />
                 </div>
               )}
 
               {format === "PDF" && ocrLang && onOcrLangChange && onToggleOcrBook && (
-                <div className="space-y-2.5 border-t border-white/10 pt-3">
+                <div className="space-y-2.5 border-t border-[hsl(var(--border))] pt-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
-                      <ScanText className="h-3.5 w-3.5 text-zinc-400" />
-                      <span className="text-xs font-medium text-zinc-200">
+                      <ScanText className="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
+                      <span className="text-xs font-medium text-[hsl(var(--foreground))]">
                         OCR for scanned pages
                       </span>
                     </div>
                     {totalPages != null && totalPages > 0 && (
-                      <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                      <span className="font-mono text-[10px] text-[hsl(var(--muted-foreground))] tabular-nums">
                         {ocrCachedCount ?? 0} / {totalPages}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/[0.03] p-0.5">
-                    {(["eng", "ara", "eng+ara"] as OcrLang[]).map((lang) => (
-                      <button
-                        key={lang}
-                        type="button"
-                        onClick={() => onOcrLangChange(lang)}
-                        className={`flex-1 cursor-pointer rounded px-2 py-1 text-[10px] font-medium ${
-                          ocrLang === lang
-                            ? "bg-white/12 text-white"
-                            : "text-zinc-400 hover:text-zinc-200"
-                        }`}
-                      >
-                        {OCR_LANG_LABELS[lang]}
-                      </button>
-                    ))}
-                  </div>
+                  <SegmentedTabs
+                    size="sm"
+                    fullWidth
+                    ariaLabel="OCR language"
+                    value={ocrLang}
+                    onChange={onOcrLangChange}
+                    items={(["eng", "ara", "eng+ara"] as OcrLang[]).map((lang) => ({
+                      id: lang,
+                      label: OCR_LANG_LABELS[lang],
+                    }))}
+                  />
 
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={onToggleOcrBook}
-                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.05] px-2.5 py-1.5 text-[11px] font-medium text-zinc-100 hover:bg-white/10"
+                      className="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.06)] px-2.5 py-1.5 text-[11px] font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--foreground)/0.1)]"
                     >
                       {ocrRunning ? (
                         <>
@@ -554,9 +622,8 @@ export function ReaderControlBar({
                       <button
                         type="button"
                         onClick={onClearOcrCache}
-                        title="Clear cached OCR text"
                         aria-label="Clear cached OCR text"
-                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-white/10 text-zinc-400 hover:bg-red-500/10 hover:text-red-400"
+                        className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:bg-red-500/10 hover:text-red-400"
                       >
                         <Trash2 className="h-3 w-3" />
                       </button>
@@ -571,7 +638,7 @@ export function ReaderControlBar({
                   setOptionsOpen(false);
                   onOpenExternal();
                 }}
-                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10 hover:text-white"
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.06)] px-3 py-1.5 text-xs font-medium text-[hsl(var(--foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))]"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 Open in default reader

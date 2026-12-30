@@ -1,23 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Loader2, ScanText } from "lucide-react";
 import type { PdfiumDocument } from "@/lib/reader/pdfiumEngine";
-import type { ReaderTheme } from "./ReaderToolbar";
+import type {
+  ReaderColumnWidth,
+  ReaderLineHeight,
+  ReaderTheme,
+} from "./ReaderToolbar";
 import {
   hasUsableEmbeddedText,
   normalizeEmbeddedText,
   type OcrLang,
 } from "@/lib/reader/ocrEngine";
 import { Button } from "@/components/ui/button";
-
-export type ReaderFontFamily = "sans" | "serif" | "mono";
-export type ReaderFontWeight = "regular" | "medium" | "bold";
+import { cssFontFamily } from "@/components/ui/font-picker";
 
 interface PdfReflowReaderProps {
   doc: PdfiumDocument;
   page: number;
   fontSize: number;
-  fontFamily: ReaderFontFamily;
-  fontWeight: ReaderFontWeight;
+  fontFamily: string;
+  bold: boolean;
+  lineHeight: ReaderLineHeight;
+  columnWidth: ReaderColumnWidth;
+  highlightQuery?: string;
   theme: ReaderTheme;
   ocrLang: OcrLang;
   ocrCache: Map<number, string>;
@@ -30,22 +35,30 @@ interface PdfReflowReaderProps {
 }
 
 const THEME_CLASSES: Record<ReaderTheme, string> = {
-  dark: "bg-zinc-950 text-zinc-100",
-  sepia: "bg-[#f4ecd8] text-[#3a2f22]",
-  light: "bg-white text-zinc-900",
+  dark: "bg-[hsl(var(--background))] text-[hsl(var(--foreground))]",
+  light: "bg-[hsl(var(--card))] text-[hsl(var(--foreground))]",
 };
 
-const FONT_CLASSES: Record<ReaderFontFamily, string> = {
-  sans: "font-sans",
-  serif: "font-serif",
-  mono: "font-mono",
+const LINE_HEIGHT_VALUES: Record<ReaderLineHeight, number> = {
+  compact: 1.5,
+  regular: 1.85,
+  airy: 2.2,
 };
 
-const WEIGHT_CLASSES: Record<ReaderFontWeight, string> = {
-  regular: "font-normal",
-  medium: "font-medium",
-  bold: "font-bold",
+const COLUMN_WIDTH_CLASSES: Record<ReaderColumnWidth, string> = {
+  narrow: "max-w-[56ch]",
+  normal: "max-w-[72ch]",
+  wide: "max-w-[92ch]",
 };
+
+const READER_FONT_FALLBACK = '"Noto Naskh Arabic", "Traditional Arabic", Georgia, "Times New Roman", serif';
+
+/** CSS font-family for the chosen system font, or the default serif stack. */
+function readerFontFamily(font: string): string {
+  return cssFontFamily(font, READER_FONT_FALLBACK) ?? READER_FONT_FALLBACK;
+}
+
+
 
 /**
  * Turn raw PDFium extracted text (CRLF line breaks) into clean paragraphs,
@@ -84,12 +97,42 @@ function splitSentences(paragraph: string): string[] {
   return matches ? matches.map((s) => s.trim()).filter(Boolean) : [paragraph];
 }
 
+/** Wrap case-insensitive search matches in <mark> for in-book highlighting. */
+function highlightText(text: string, query: string): ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const lower = text.toLowerCase();
+  const ql = q.toLowerCase();
+  if (!lower.includes(ql)) return text;
+  const out: ReactNode[] = [];
+  let from = 0;
+  let key = 0;
+  let idx = lower.indexOf(ql);
+  while (idx !== -1) {
+    if (idx > from) out.push(text.slice(from, idx));
+    out.push(
+      <mark
+        key={key++}
+        className="rounded-sm bg-[hsl(var(--primary)/0.28)] px-0 text-[hsl(var(--foreground))]"
+      >
+        {text.slice(idx, idx + ql.length)}
+      </mark>,
+    );
+    from = idx + ql.length;
+    idx = lower.indexOf(ql, from);
+  }
+  if (from < text.length) out.push(text.slice(from));
+  return out;
+}
+
 function ReflowPageBlock({
   doc,
   pageNumber,
   initialPage,
   scrollRoot,
-  theme,
+  lineHeight,
+  columnWidth,
+  highlightQuery,
   ocrLang,
   ocrText,
   isOcrActive,
@@ -102,7 +145,9 @@ function ReflowPageBlock({
   pageNumber: number;
   initialPage: number;
   scrollRoot: HTMLDivElement | null;
-  theme: ReaderTheme;
+  lineHeight: ReaderLineHeight;
+  columnWidth: ReaderColumnWidth;
+  highlightQuery: string;
   ocrLang: OcrLang;
   ocrText: string | undefined;
   isOcrActive: boolean;
@@ -164,18 +209,11 @@ function ReflowPageBlock({
   const paragraphs = embeddedUsable ? embeddedParas : ocrParas;
   const usedOcr = !embeddedUsable && ocrParas.length > 0;
 
-  const mutedClass =
-    theme === "dark"
-      ? "text-zinc-500 border-zinc-800"
-      : theme === "sepia"
-        ? "text-[#7a6953] border-[#e0d4b7]"
-        : "text-zinc-400 border-zinc-200";
-
   return (
     <section
       ref={ref}
       data-reflow-page={pageNumber}
-      className={`mx-auto flex min-h-[75vh] w-full max-w-[72ch] flex-col border-b pb-10 pt-2 ${mutedClass}`}
+      className={`mx-auto flex min-h-[75vh] w-full ${COLUMN_WIDTH_CLASSES[columnWidth]} flex-col border-b border-[hsl(var(--border))] pb-10 pt-2 text-[hsl(var(--muted-foreground))]`}
     >
       <div className="mb-4 flex items-center justify-between gap-2 text-[11px] font-medium opacity-75">
         <div className="flex items-center gap-2">
@@ -189,7 +227,7 @@ function ReflowPageBlock({
         <button
           type="button"
           onClick={() => onSwitchToPdf(pageNumber)}
-          title="View original PDF page"
+          aria-label={`View page ${pageNumber} in PDF`}
           className="inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[10px] hover:bg-current/10"
         >
           <FileText className="h-3 w-3" />
@@ -223,7 +261,7 @@ function ReflowPageBlock({
             </span>
           </div>
           {ocrError && (
-            <p className="rounded bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-400">
+            <p className="rounded bg-[hsl(var(--destructive)/0.1)] px-2.5 py-1.5 text-[11px] text-[hsl(var(--destructive))]">
               OCR error: {ocrError}
             </p>
           )}
@@ -252,7 +290,7 @@ function ReflowPageBlock({
           </div>
         </div>
       ) : (
-        <div className="space-y-4 leading-[1.85]">
+        <div className="space-y-4" style={{ lineHeight: LINE_HEIGHT_VALUES[lineHeight] }}>
           {paragraphs.map((para, pIdx) => (
             <p key={pIdx} dir="auto" className="m-0 text-start">
               {splitSentences(para).map((sentence, sIdx) => (
@@ -261,7 +299,7 @@ function ReflowPageBlock({
                   data-sentence-page={pageNumber}
                   className="cursor-pointer rounded px-0.5 transition-colors hover:bg-current/10"
                 >
-                  {sentence}{" "}
+                  {highlightText(sentence, highlightQuery)}{" "}
                 </span>
               ))}
             </p>
@@ -277,7 +315,10 @@ export function PdfReflowReader({
   page,
   fontSize,
   fontFamily,
-  fontWeight,
+  bold,
+  lineHeight,
+  columnWidth,
+  highlightQuery = "",
   theme,
   ocrLang,
   ocrCache,
@@ -347,8 +388,8 @@ export function PdfReflowReader({
     <div
       ref={setContainerRef}
       onScroll={handleScroll}
-      style={{ fontSize: `${fontSize}px` }}
-      className={`flex-1 space-y-8 overflow-auto px-8 py-10 ${THEME_CLASSES[theme]} ${FONT_CLASSES[fontFamily]} ${WEIGHT_CLASSES[fontWeight]}`}
+      style={{ fontSize: `${fontSize}px`, fontFamily: readerFontFamily(fontFamily) }}
+      className={`flex-1 space-y-8 overflow-auto px-8 py-10 ${THEME_CLASSES[theme]} ${bold ? "font-bold" : "font-normal"}`}
     >
       {Array.from({ length: totalPages }, (_, idx) => {
         const pageNum = idx + 1;
@@ -359,7 +400,9 @@ export function PdfReflowReader({
             pageNumber={pageNum}
             initialPage={initialPageRef.current}
             scrollRoot={scrollEl}
-            theme={theme}
+            lineHeight={lineHeight}
+            columnWidth={columnWidth}
+            highlightQuery={highlightQuery}
             ocrLang={ocrLang}
             ocrText={ocrCache.get(pageNum)}
             isOcrActive={ocrActivePage === pageNum}

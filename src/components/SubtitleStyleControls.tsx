@@ -1,7 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Check, ChevronDown, Italic, RotateCcw, Search } from "lucide-react";
-import { api } from "@/lib/api";
-import { rankTextOptions } from "@/lib/fuzzy";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { Italic, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   SUBTITLE_STYLE_DEFAULTS,
@@ -9,7 +7,7 @@ import {
   type SubtitleStyle,
 } from "@/lib/subtitles/style";
 import { ColorPicker } from "@/components/ui/color-picker";
-import { Popover } from "@/components/ui/popover";
+import { FontPicker, cssFontFamily } from "@/components/ui/font-picker";
 import { SegmentedTabs, type SegmentedTabItem } from "@/components/ui/segmented-tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Select } from "@/components/ui/select";
@@ -21,229 +19,12 @@ import { Select } from "@/components/ui/select";
  * preview drawn in the user's configured subtitle language(s).
  */
 
-let cachedFonts: string[] | null = null;
-let fontsPromise: Promise<string[]> | null = null;
-
-function useSystemFonts() {
-  const [fonts, setFonts] = useState<string[]>(cachedFonts ?? []);
-  const [loading, setLoading] = useState(cachedFonts === null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (cachedFonts) {
-      setFonts(cachedFonts);
-      setLoading(false);
-      return;
-    }
-    if (!fontsPromise) {
-      fontsPromise = api
-        .listSystemFonts()
-        .then((list) => {
-          cachedFonts = list;
-          return list;
-        })
-        .catch((err) => {
-          fontsPromise = null;
-          throw err;
-        });
-    }
-    let alive = true;
-    fontsPromise
-      .then((list) => {
-        if (!alive) return;
-        setFonts(list);
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setLoading(false);
-        setFailed(true);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return { fonts, loading, failed };
-}
-
-function cssFontFamily(name: string): string | undefined {
-  const clean = name.replace(/["\\]/g, "").trim();
-  if (!clean) return undefined;
-  return `"${clean}", sans-serif`;
-}
-
 function hexToRgba(hex: string, opacityPercent: number): string {
   const raw = hex.replace(/^#/, "");
   const r = parseInt(raw.slice(0, 2), 16) || 0;
   const g = parseInt(raw.slice(2, 4), 16) || 0;
   const b = parseInt(raw.slice(4, 6), 16) || 0;
   return `rgba(${r}, ${g}, ${b}, ${(opacityPercent / 100).toFixed(2)})`;
-}
-
-interface FontPickerProps {
-  value: string;
-  fonts: string[];
-  fontsLoading: boolean;
-  fontsFailed: boolean;
-  onChange: (font: string) => void;
-}
-
-/** Searchable font picker (Default + installed fonts) in an anchored popover. */
-function FontPicker({ value, fonts, fontsLoading, fontsFailed, onChange }: FontPickerProps) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => {
-    if (!open) setQuery("");
-  }, [open]);
-
-  const trimmedQuery = query.trim();
-  const filtered = useMemo(() => {
-    if (!trimmedQuery) return fonts;
-    return rankTextOptions(fonts, trimmedQuery, (name) => name);
-  }, [fonts, trimmedQuery]);
-  const exactMatch = filtered.some((name) => name.toLowerCase() === trimmedQuery.toLowerCase());
-  const canUseCustom = trimmedQuery.length > 0 && !exactMatch;
-
-  const choose = (name: string) => {
-    onChange(name);
-    setOpen(false);
-  };
-
-  return (
-    <div className="min-w-0">
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-label="Subtitle font"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="inline-flex h-8 w-full cursor-pointer items-center gap-2 rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--card))] px-2.5 text-xs text-zinc-100 transition-colors hover:bg-[hsl(var(--accent))] focus-visible:outline-none"
-      >
-        <span
-          className="min-w-0 flex-1 truncate text-left"
-          style={{ fontFamily: cssFontFamily(value) }}
-        >
-          {value || "Default (sans-serif)"}
-        </span>
-        <ChevronDown
-          className={cn(
-            "h-3.5 w-3.5 shrink-0 text-zinc-400 transition-transform",
-            open && "rotate-180",
-          )}
-          strokeWidth={1.75}
-        />
-      </button>
-
-      <Popover
-        open={open}
-        onClose={() => setOpen(false)}
-        anchorRef={triggerRef}
-        width="anchor"
-        ariaLabel="Subtitle font"
-        className="p-2"
-      >
-        <div className="space-y-1.5">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500"
-              strokeWidth={1.75}
-            />
-            <input
-              type="text"
-              value={query}
-              autoFocus
-              spellCheck={false}
-              placeholder="Search fonts…"
-              aria-label="Search subtitle fonts"
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && canUseCustom) {
-                  e.preventDefault();
-                  choose(trimmedQuery);
-                }
-              }}
-              className="h-8 w-full rounded-md border border-[hsl(var(--border))] bg-black/40 pl-7 pr-2 text-xs text-zinc-100 outline-none placeholder:text-zinc-500 focus:border-white/20"
-            />
-          </div>
-
-          <div
-            role="listbox"
-            aria-label="Fonts"
-            className="max-h-52 overflow-y-auto overscroll-contain rounded-md border border-white/5"
-          >
-            {!trimmedQuery && (
-              <button
-                type="button"
-                role="option"
-                aria-selected={value === ""}
-                onClick={() => choose("")}
-                className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-white/10",
-                  value === "" ? "bg-white/[0.08] text-emerald-300" : "text-zinc-200",
-                )}
-              >
-                <span className="truncate">Default (sans-serif)</span>
-                {value === "" && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />}
-              </button>
-            )}
-
-            {canUseCustom && (
-              <button
-                type="button"
-                role="option"
-                aria-selected={false}
-                onClick={() => choose(trimmedQuery)}
-                className="flex w-full cursor-pointer items-center justify-between gap-2 border-b border-white/5 px-2.5 py-1.5 text-left text-xs text-zinc-200 transition-colors hover:bg-white/10"
-              >
-                <span className="truncate">
-                  Use “<span className="font-medium">{trimmedQuery}</span>”
-                </span>
-              </button>
-            )}
-
-            {filtered.map((name) => {
-              const selected = value.toLowerCase() === name.toLowerCase();
-              return (
-                <button
-                  key={name}
-                  type="button"
-                  role="option"
-                  aria-selected={selected}
-                  onClick={() => choose(name)}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-white/10",
-                    selected ? "bg-white/[0.08] text-emerald-300" : "text-zinc-200",
-                  )}
-                >
-                  <span className="truncate" style={{ fontFamily: cssFontFamily(name) }}>
-                    {name}
-                  </span>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />}
-                </button>
-              );
-            })}
-
-            {filtered.length === 0 && !canUseCustom && (
-              <p className="px-2.5 py-2 text-[11px] text-zinc-500">
-                {fontsLoading
-                  ? "Loading fonts…"
-                  : fontsFailed
-                    ? "Could not read installed fonts. Type a font name and press Enter."
-                    : fonts.length === 0
-                      ? "No installed fonts found. Type a font name and press Enter."
-                      : "No matching fonts."}
-              </p>
-            )}
-          </div>
-          <p className="px-0.5 text-[10px] text-zinc-500">
-            {fontsLoading ? "Loading installed fonts…" : `${fonts.length} installed fonts`}
-          </p>
-        </div>
-      </Popover>
-    </div>
-  );
 }
 
 const WEIGHT_TABS: readonly SegmentedTabItem<"regular" | "bold">[] = [
@@ -297,7 +78,6 @@ export function SubtitleStyleControls({
   languageSetting,
   compact = false,
 }: SubtitleStyleControlsProps) {
-  const { fonts, loading: fontsLoading, failed: fontsFailed } = useSystemFonts();
   const languages = useMemo(
     () => previewLanguagesForSetting(languageSetting),
     [languageSetting],
@@ -416,10 +196,8 @@ export function SubtitleStyleControls({
           <span className="block text-xs font-medium">Font</span>
           <FontPicker
             value={value.font}
-            fonts={fonts}
-            fontsLoading={fontsLoading}
-            fontsFailed={fontsFailed}
             onChange={(font) => onChange({ font })}
+            ariaLabel="Subtitle font"
           />
         </div>
         <div className="min-w-0 space-y-1.5">

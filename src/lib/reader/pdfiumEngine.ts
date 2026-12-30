@@ -7,7 +7,6 @@ const FPDF_REVERSE_BYTE_ORDER = 0x10;
 const FPDF_BITMAP_BGRA = 4; // 4 bytes per pixel; with FPDF_REVERSE_BYTE_ORDER => RGBA
 
 let modulePromise: Promise<WrappedPdfiumModule> | null = null;
-let callQueue: Promise<unknown> = Promise.resolve();
 
 type PdfiumWithHeap = WrappedPdfiumModule["pdfium"] & { HEAPU8: Uint8Array };
 
@@ -15,11 +14,60 @@ function getHeapU8(mod: WrappedPdfiumModule): Uint8Array {
   return (mod.pdfium as PdfiumWithHeap).HEAPU8;
 }
 
-/** Serialize all PDFium WASM calls (PDFium is single-threaded per module). */
-function enqueue<T>(fn: () => T | Promise<T>): Promise<T> {
-  const next = callQueue.then(fn, fn);
-  callQueue = next.catch(() => {});
-  return next;
+interface PdfiumJob {
+  run: () => unknown;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+}
+
+const jobQueue: PdfiumJob[] = [];
+let pumping = false;
+let pumpScheduled = false;
+
+function pumpJobs(): void {
+  pumpScheduled = false;
+  if (pumping) return;
+  pumping = true;
+  void (async () => {
+    try {
+      while (jobQueue.length > 0) {
+        const job = jobQueue.shift()!;
+        try {
+          job.resolve(await job.run());
+        } catch (err) {
+          job.reject(err);
+        }
+      }
+    } finally {
+      pumping = false;
+      if (jobQueue.length > 0 && !pumpScheduled) {
+        pumpScheduled = true;
+        queueMicrotask(pumpJobs);
+      }
+    }
+  })();
+}
+
+/**
+ * Serialize all PDFium WASM calls (PDFium is single-threaded per module).
+ * Priority jobs (the page being navigated to) jump ahead of queued work.
+ * The pump starts in a microtask so synchronous callers, e.g. child render
+ * effects during one commit, can enqueue with priority before the first job runs.
+ */
+function enqueue<T>(fn: () => T | Promise<T>, priority = false): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const job: PdfiumJob = {
+      run: fn,
+      resolve: resolve as (value: unknown) => void,
+      reject,
+    };
+    if (priority) jobQueue.unshift(job);
+    else jobQueue.push(job);
+    if (!pumping && !pumpScheduled) {
+      pumpScheduled = true;
+      queueMicrotask(pumpJobs);
+    }
+  });
 }
 
 export function getPdfiumModule(): Promise<WrappedPdfiumModule> {
@@ -109,6 +157,7 @@ export class PdfiumDocument {
     pageIndex: number,
     scale: number,
     dpr: number,
+    priority = false,
   ): Promise<{ imageData: ImageData; cssWidth: number; cssHeight: number }> {
     return enqueue(() => {
       if (this.closed) {
@@ -174,7 +223,39 @@ export class PdfiumDocument {
       } finally {
         mod.FPDF_ClosePage(pagePtr);
       }
-    });
+    }, priority);
+  }
+
+  private pageSizesCache: PdfiumPageSize[] | null = null;
+
+  /**
+   * Real page sizes (in points) for every page, cached after the first call.
+   * Used for placeholder layout so page containers match rendered canvases
+   * exactly and scroll jumps never land off-target.
+   */
+  getPageSizes(priority = false): Promise<PdfiumPageSize[]> {
+    return enqueue(() => {
+      if (this.pageSizesCache) return this.pageSizesCache;
+      const sizes: PdfiumPageSize[] = [];
+      if (this.closed) return sizes;
+      for (let i = 0; i < this.pageCount; i++) {
+        const pagePtr = this.mod.FPDF_LoadPage(this.docPtr, i);
+        if (!pagePtr) {
+          sizes.push({ width: 612, height: 792 });
+          continue;
+        }
+        try {
+          sizes.push({
+            width: this.mod.FPDF_GetPageWidthF(pagePtr) || 612,
+            height: this.mod.FPDF_GetPageHeightF(pagePtr) || 792,
+          });
+        } finally {
+          this.mod.FPDF_ClosePage(pagePtr);
+        }
+      }
+      this.pageSizesCache = sizes;
+      return sizes;
+    }, priority);
   }
 
   /** Extract embedded text/OCR for a 0-indexed page as UTF-16LE string. */

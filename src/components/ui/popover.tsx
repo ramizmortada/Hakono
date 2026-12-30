@@ -32,6 +32,8 @@ export interface PopoverProps {
   gap?: number;
   ariaLabel?: string;
   className?: string;
+  /** Theme tokens for the portal (portals render outside any reader theme scope). */
+  theme?: "dark" | "light";
   children: ReactNode;
 }
 
@@ -55,6 +57,7 @@ export function Popover({
   gap = 6,
   ariaLabel,
   className,
+  theme,
   children,
 }: PopoverProps) {
   const popRef = useRef<HTMLDivElement | null>(null);
@@ -171,6 +174,7 @@ export function Popover({
       ref={popRef}
       role="dialog"
       aria-label={ariaLabel}
+      data-reader-theme={theme}
       style={{
         position: "fixed",
         left: placement?.left ?? 0,
@@ -180,7 +184,7 @@ export function Popover({
         visibility: placement ? "visible" : "hidden",
       }}
       className={cn(
-        "z-[100] overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-[#1a1a1d] p-2 text-zinc-100 shadow-[0_12px_32px_rgba(0,0,0,0.6)]",
+        "z-[100] overflow-y-auto overscroll-contain rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-2 text-[hsl(var(--foreground))] shadow-[0_12px_32px_rgba(0,0,0,0.45)]",
         className,
       )}
     >

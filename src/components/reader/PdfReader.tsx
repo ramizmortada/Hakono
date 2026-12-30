@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import type { PdfiumDocument } from "@/lib/reader/pdfiumEngine";
+import type { PdfiumDocument, PdfiumPageSize } from "@/lib/reader/pdfiumEngine";
 
 interface PdfReaderProps {
   doc: PdfiumDocument;
@@ -10,6 +10,31 @@ interface PdfReaderProps {
   onPageChange: (page: number) => void;
 }
 
+/**
+ * Fetch all page sizes, preferring the batched priority probe. Falls back to
+ * the older per-page getPageSize() so documents opened before getPageSizes
+ * existed (kept alive across a dev hot reload) still lay out correctly.
+ */
+async function loadPageSizes(doc: PdfiumDocument): Promise<PdfiumPageSize[]> {
+  const batched = (
+    doc as PdfiumDocument & {
+      getPageSizes?: (priority?: boolean) => Promise<PdfiumPageSize[]>;
+    }
+  ).getPageSizes;
+  if (typeof batched === "function") {
+    return batched.call(doc, true);
+  }
+  const sizes: PdfiumPageSize[] = [];
+  for (let i = 0; i < doc.pageCount; i++) {
+    try {
+      sizes.push(await doc.getPageSize(i));
+    } catch {
+      sizes.push({ width: 612, height: 792 });
+    }
+  }
+  return sizes;
+}
+
 interface PageCanvasProps {
   doc: PdfiumDocument;
   pageNumber: number;
@@ -17,6 +42,8 @@ interface PageCanvasProps {
   zoom: number;
   aspectRatio: number;
   scrollRoot: HTMLDivElement | null;
+  size: PdfiumPageSize | null;
+  priority: boolean;
 }
 
 function PdfPageCanvas({
@@ -26,6 +53,8 @@ function PdfPageCanvas({
   zoom,
   aspectRatio,
   scrollRoot,
+  size,
+  priority,
 }: PageCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -59,7 +88,7 @@ function PdfPageCanvas({
     const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
 
     doc
-      .renderPageToCanvas(pageNumber - 1, zoom, dpr)
+      .renderPageToCanvas(pageNumber - 1, zoom, dpr, priority)
       .then(({ imageData, cssWidth, cssHeight }) => {
         if (cancelled) return;
         const target = canvasRef.current;
@@ -83,10 +112,17 @@ function PdfPageCanvas({
     return () => {
       cancelled = true;
     };
-  }, [visible, doc, pageNumber, zoom]);
+  }, [visible, doc, pageNumber, zoom, priority]);
 
-  const baseWidth = Math.round(612 * zoom);
-  const estHeight = Math.round(baseWidth * aspectRatio);
+  // Container size comes from the real PDF page size so placeholders and
+  // rendered canvases match exactly (no layout shift while pages load).
+  const fallbackWidth = Math.round(612 * zoom);
+  const styleWidth = size
+    ? Math.max(1, Math.round(size.width * zoom))
+    : (renderedSize?.w ?? fallbackWidth);
+  const styleHeight = size
+    ? Math.max(1, Math.round(size.height * zoom))
+    : (renderedSize?.h ?? Math.round(fallbackWidth * aspectRatio));
 
   return (
     <div
@@ -94,8 +130,8 @@ function PdfPageCanvas({
       data-pdf-page={pageNumber}
       className="mx-auto flex shrink-0 flex-col items-center"
       style={{
-        width: `${renderedSize?.w ?? baseWidth}px`,
-        height: `${renderedSize?.h ?? estHeight}px`,
+        width: `${styleWidth}px`,
+        height: `${styleHeight}px`,
       }}
     >
       <canvas
@@ -103,7 +139,7 @@ function PdfPageCanvas({
         className="block rounded-md bg-white shadow-[0_12px_36px_rgba(0,0,0,0.45)]"
       />
       {pageError && (
-        <p className="mt-2 max-w-md rounded bg-red-500/10 px-2.5 py-1 text-center text-[11px] text-red-400">
+        <p className="mt-2 max-w-md rounded bg-[hsl(var(--destructive)/0.1)] px-2.5 py-1 text-center text-[11px] text-[hsl(var(--destructive))]">
           Page {pageNumber}: {pageError}
         </p>
       )}
@@ -123,36 +159,73 @@ export function PdfReader({
   const initialPageRef = useRef(page);
   const initialJumpDoneRef = useRef(false);
   const userScrollingRef = useRef(false);
+  const jumpingRef = useRef(false);
+  const jumpRafRef = useRef(0);
   const lastReportedPageRef = useRef(page);
   const totalPages = doc.pageCount;
+
+  // Real page sizes for accurate placeholder layout; the jump waits for them.
+  const [pageSizes, setPageSizes] = useState<PdfiumPageSize[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    loadPageSizes(doc)
+      .then((sizes) => {
+        if (!cancelled) setPageSizes(sizes);
+      })
+      .catch(() => {
+        if (!cancelled) setPageSizes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [doc]);
 
   const setContainerRef = useCallback((node: HTMLDivElement | null) => {
     scrollRef.current = node;
     setScrollEl(node);
   }, []);
 
-  // Restore saved page position on initial load, or jump when toolbar page changes
-  useEffect(() => {
-    if (totalPages === 0 || !scrollRef.current) return;
+  // Position the scroll container so the requested page's top edge sits at the
+  // top of the viewport. Runs after layout (before paint) and waits for real
+  // page sizes so mixed-size PDFs land on the exact page. Always instant.
+  useLayoutEffect(() => {
+    if (totalPages === 0 || !scrollRef.current || !pageSizes) return;
+    const root = scrollRef.current;
     if (initialJumpDoneRef.current && userScrollingRef.current) {
       userScrollingRef.current = false;
       return;
     }
-    const targetEl = scrollRef.current.querySelector<HTMLElement>(
-      `[data-pdf-page="${Math.max(1, Math.min(totalPages, page))}"]`,
+    const targetPage = Math.max(1, Math.min(totalPages, page));
+    const targetEl = root.querySelector<HTMLElement>(
+      `[data-pdf-page="${targetPage}"]`,
     );
-    if (targetEl) {
-      targetEl.scrollIntoView({
-        behavior: initialJumpDoneRef.current ? "smooth" : "auto",
-        block: "start",
+    if (!targetEl) return;
+    const rootRect = root.getBoundingClientRect();
+    const elRect = targetEl.getBoundingClientRect();
+    const topPadding = parseFloat(getComputedStyle(root).paddingTop) || 0;
+    const nextTop = root.scrollTop + (elRect.top - rootRect.top) - topPadding;
+    jumpingRef.current = true;
+    root.scrollTop = Math.max(0, nextTop);
+    lastReportedPageRef.current = targetPage;
+    initialJumpDoneRef.current = true;
+    if (jumpRafRef.current) cancelAnimationFrame(jumpRafRef.current);
+    jumpRafRef.current = requestAnimationFrame(() => {
+      jumpRafRef.current = requestAnimationFrame(() => {
+        jumpingRef.current = false;
       });
-      lastReportedPageRef.current = page;
-      initialJumpDoneRef.current = true;
-    }
-  }, [doc, totalPages, page]);
+    });
+  }, [doc, totalPages, page, pageSizes]);
+
+  useEffect(() => {
+    return () => {
+      if (jumpRafRef.current) cancelAnimationFrame(jumpRafRef.current);
+    };
+  }, []);
 
   // Update active page number as the user scrolls continuously through pages
   const handleScroll = useCallback(() => {
+    // Ignore scroll events fired by programmatic page jumps.
+    if (jumpingRef.current) return;
     const root = scrollRef.current;
     if (!root || totalPages === 0) return;
     const rootRect = root.getBoundingClientRect();
@@ -175,21 +248,6 @@ export function PdfReader({
     }
   }, [totalPages, onPageChange]);
 
-  useEffect(() => {
-    if (totalPages === 0) return;
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA") return;
-      if (e.key === "ArrowRight") {
-        if (page < totalPages) onPageChange(page + 1);
-      } else if (e.key === "ArrowLeft") {
-        if (page > 1) onPageChange(page - 1);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [page, totalPages, onPageChange]);
-
   if (totalPages === 0) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 text-sm text-[hsl(var(--muted-foreground))]">
@@ -203,19 +261,24 @@ export function PdfReader({
     <div
       ref={setContainerRef}
       onScroll={handleScroll}
-      className="flex-1 space-y-4 overflow-auto bg-zinc-950/70 p-6"
+      className="flex-1 space-y-4 overflow-auto bg-[hsl(var(--muted))] p-6"
     >
-      {Array.from({ length: totalPages }, (_, idx) => (
-        <PdfPageCanvas
-          key={idx + 1}
-          doc={doc}
-          pageNumber={idx + 1}
-          initialPage={initialPageRef.current}
-          zoom={zoom}
-          aspectRatio={aspectRatio}
-          scrollRoot={scrollEl}
-        />
-      ))}
+      {Array.from({ length: totalPages }, (_, idx) => {
+        const pageNumber = idx + 1;
+        return (
+          <PdfPageCanvas
+            key={pageNumber}
+            doc={doc}
+            pageNumber={pageNumber}
+            initialPage={initialPageRef.current}
+            zoom={zoom}
+            aspectRatio={aspectRatio}
+            scrollRoot={scrollEl}
+            size={pageSizes?.[idx] ?? null}
+            priority={pageNumber === initialPageRef.current}
+          />
+        );
+      })}
     </div>
   );
 }

@@ -23,6 +23,8 @@ export interface SegmentedTabsProps<T extends string> {
   className?: string;
   /** `sm` matches the compact 32px Select/Input filters; `md` is the default. */
   size?: "sm" | "md";
+  /** Wrap icon-only tabs in tooltips (default true). Title still feeds aria-label. */
+  tooltips?: boolean;
 }
 
 export function SegmentedTabs<T extends string>({
@@ -34,6 +36,7 @@ export function SegmentedTabs<T extends string>({
   ariaLabel,
   className,
   size = "md",
+  tooltips = true,
 }: SegmentedTabsProps<T>) {
   const compact = size === "sm";
   return (
@@ -84,7 +87,7 @@ export function SegmentedTabs<T extends string>({
             )}
           </button>
         );
-        return iconOnly ? (
+        return iconOnly && tooltips ? (
           <Tooltip key={id} content={tip} side="bottom" className={cn(fullWidth && "flex-1 min-w-0")}>
             {button}
           </Tooltip>

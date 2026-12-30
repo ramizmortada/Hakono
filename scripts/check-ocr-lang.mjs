@@ -187,6 +187,119 @@ ok(
   "clear OCR cache is scoped to the current language",
 );
 
+// ----- reader UI: single bold toggle + exact PDF page jumps -----------------
+
+ok(!view.includes("ReaderFontWeight"), "font weight is a boolean bold toggle");
+ok(view.includes("bold={format === \"PDF\" && viewMode === \"reader\" ? bold : undefined}"), "toolbar receives bold toggle");
+const toolbar = read("src/components/reader/ReaderToolbar.tsx");
+ok(toolbar.includes("onBoldChange?.(!bold)"), "toolbar has one bold toggle button");
+ok(!toolbar.includes("onFontWeightChange"), "three-state weight control removed");
+ok(toolbar.includes("grid-cols-[1fr_auto_1fr]"), "footer uses centered three-column grid");
+ok(toolbar.includes("pointer-events-none invisible"), "mode-specific controls keep their space as placeholders");
+
+const pdfReader = read("src/components/reader/PdfReader.tsx");
+ok(!pdfReader.includes("scrollIntoView"), "PDF jump no longer uses scrollIntoView");
+ok(pdfReader.includes("batched.call(doc, true)"), "jump waits for priority page-size probe");
+ok(pdfReader.includes("typeof batched === \"function\""), "page sizes fall back to getPageSize for stale doc instances");
+ok(pdfReader.includes("useLayoutEffect"), "jump runs in layout effect before paint");
+ok(pdfReader.includes("jumpingRef"), "programmatic jumps suppress scroll-driven page changes");
+ok(pdfReader.includes("size={pageSizes?.[idx] ?? null}"), "page containers size from real PDF page sizes");
+ok(pdfReader.includes("priority={pageNumber === initialPageRef.current}"), "target page renders first");
+const engineTs = read("src/lib/reader/pdfiumEngine.ts");
+ok(engineTs.includes("getPageSizes("), "pdfium engine exposes getPageSizes");
+ok(engineTs.includes("jobQueue.unshift"), "PDFium queue supports priority jobs");
+
+// ----- reader themes: light + dark from app tokens ---------------------------
+
+const css = read("src/index.css");
+ok(css.includes('[data-reader-theme="light"]'), "light reader theme tokens exist");
+ok(css.includes('[data-reader-theme="dark"]'), "dark reader theme tokens exist");
+ok(toolbar.includes('export type ReaderTheme = "dark" | "light"'), "only dark and light themes are supported");
+ok(!toolbar.includes("sepia"), "sepia theme control removed");
+ok(!/zinc-|#0b0b0c|#141416|white\//.test(toolbar), "toolbar uses theme tokens, not hardcoded colors");
+ok(view.includes("data-reader-theme={theme}"), "reader root exposes the active theme");
+ok(view.includes("theme={theme}\n        onThemeChange={handleThemeChange}"), "theme control works in PDF and reader modes");
+ok(read("src/components/reader/PdfReader.tsx").includes("bg-[hsl(var(--muted))]"), "PDF view backdrop follows the theme");
+ok(!read("src/components/reader/PdfReflowReader.tsx").includes("sepia"), "reflow uses only light and dark themes");
+
+// ----- shared font picker (subtitles + reader) ------------------------------
+
+const fontPicker = read("src/components/ui/font-picker.tsx");
+ok(fontPicker.includes("listSystemFonts"), "shared font picker loads installed system fonts");
+ok(fontPicker.includes("rankTextOptions"), "shared font picker has search ranking");
+ok(fontPicker.includes("data-reader-theme={theme}") || read("src/components/ui/popover.tsx").includes("data-reader-theme={theme}"), "font popover portal follows reader theme");
+const subtitleControls = read("src/components/SubtitleStyleControls.tsx");
+ok(subtitleControls.includes('from "@/components/ui/font-picker"'), "subtitle controls reuse shared font picker");
+ok(!subtitleControls.includes("function FontPicker"), "subtitle controls no longer own the font picker");
+ok(toolbar.includes('from "@/components/ui/font-picker"'), "reader toolbar reuses shared font picker");
+ok(read("src/components/reader/PdfReflowReader.tsx").includes("readerFontFamily(fontFamily)"), "reader applies the chosen system font family");
+
+// ----- reader tabs use the shared SegmentedTabs component -------------------
+
+ok(toolbar.includes('from "@/components/ui/segmented-tabs"'), "reader toolbar imports SegmentedTabs");
+ok(toolbar.includes('ariaLabel="View mode"'), "PDF/Reader switch uses SegmentedTabs");
+ok(toolbar.includes('ariaLabel="OCR language"'), "OCR language switch uses SegmentedTabs");
+ok(toolbar.includes('ariaLabel="Reader theme"'), "theme switch uses SegmentedTabs");
+ok(!toolbar.includes("Saving…"), "saving indicator removed from footer");
+ok(!toolbar.includes("transition-all"), "no catch-all transitions on reader chrome");
+ok(view.includes("theme-switching"), "theme swaps disable transitions for one frame");
+ok(view.includes("onThemeChange={handleThemeChange}"), "reader uses the guarded theme handler");
+ok(read("src/components/ui/segmented-tabs.tsx").includes("tooltips?: boolean"), "SegmentedTabs can suppress tooltips");
+ok(toolbar.includes("tooltips={false}"), "reader theme tabs have no tooltips");
+ok(!toolbar.includes('title="'), "reader buttons have no native title tooltips");
+ok(view.includes("EDGE_ZONE"), "fullscreen chrome is edge-triggered");
+ok(view.includes("setHeaderVisible(y <= EDGE_ZONE)"), "fullscreen header reveals only at top edge");
+ok(view.includes("setFooterVisible(y >= window.innerHeight - EDGE_ZONE)"), "fullscreen footer reveals only at bottom edge");
+ok(!view.includes("chromeVisible"), "fullscreen bars no longer show on interior cursor movement");
+ok(!toolbar.includes('onClick={() => onViewModeChange("pdf")}'), "hand-rolled view mode tabs removed");
+
+// ----- reader typography controls --------------------------------------------
+
+ok(toolbar.includes('ariaLabel="Line height"'), "line height control uses SegmentedTabs");
+ok(toolbar.includes('ariaLabel="Column width"'), "column width control uses SegmentedTabs");
+const reflowTs = read("src/components/reader/PdfReflowReader.tsx");
+ok(reflowTs.includes("LINE_HEIGHT_VALUES") && reflowTs.includes("LINE_HEIGHT_VALUES[lineHeight]"), "reflow applies the chosen line height");
+ok(reflowTs.includes("COLUMN_WIDTH_CLASSES[columnWidth]"), "reflow applies the chosen column width");
+ok(!reflowTs.includes("leading-[1.85]"), "reflow line height is no longer hardcoded");
+ok(view.includes("lineHeight: ReaderLineHeight") && view.includes("columnWidth: ReaderColumnWidth"), "line height and column width persist in reader prefs");
+
+// ----- reader keyboard shortcuts, page input & search (Phase 4) -------------
+
+ok(toolbar.includes("function PageNumberInput"), "page number input buffers its draft before committing");
+ok(toolbar.includes('aria-label="Page number"') && toolbar.includes('inputMode="numeric"'), "page input is a numeric text field with hidden spinners");
+ok(!toolbar.includes("max={totalPages ?? undefined}"), "page input no longer uses the old clamping number input");
+ok(toolbar.includes("editingRef") && toolbar.includes('e.key === "Escape"'), "page input commits on Enter/blur and reverts on Escape");
+ok(toolbar.includes("onOpenSearch") && toolbar.includes('"Search in book"'), "header exposes a search button");
+
+const pdfReaderPhase4 = read("src/components/reader/PdfReader.tsx");
+ok(!pdfReaderPhase4.includes("ArrowRight"), "duplicate arrow-key navigation removed from PdfReader");
+ok(view.includes('e.key === "f" || e.key === "F"'), "Ctrl/Cmd+F opens in-book search");
+ok(view.includes('e.key === "ArrowRight" || e.key === "PageDown"') && view.includes('e.key === "ArrowLeft" || e.key === "PageUp"'), "arrow and PageUp/PageDown keys navigate pages");
+ok(view.includes('e.key === "b" || e.key === "B"') && view.includes("setBold((b) => !b)"), "B toggles bold in reader mode");
+ok(view.includes('e.key === "+" || e.key === "="') && view.includes('e.key === "-" || e.key === "_"'), "+/- changes font size in reflow");
+ok(view.includes("isContentEditable"), "single-key shortcuts are ignored while typing");
+ok(view.includes("extractPageText(p - 1)") && view.includes("ocrCacheRef.current.get(p)"), "search scans embedded text then falls back to OCR");
+ok(view.includes("MAX_HITS = 120"), "search results are capped");
+ok(view.includes("const searchIdRef = useRef(0)"), "search effects are cancellable");
+
+const searchPanel = read("src/components/reader/ReaderSearchSidebar.tsx");
+ok(searchPanel.includes("<aside") && searchPanel.includes('aria-label="Search in book"'), "search is a docked sidebar that does not overlay the page");
+ok(searchPanel.includes("border-l") && !searchPanel.includes("border-r border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))]\""), "search sidebar docks on the right, leaving the left for chapters");
+ok(view.indexOf("<PdfReflowReader") < view.indexOf("<ReaderSearchSidebar") && view.indexOf(") : bytes ? (") < view.indexOf("<ReaderSearchSidebar"), "search sidebar renders after the reading pane");
+ok(view.includes("const toggleSearch = useCallback") && view.includes("onOpenSearch={format === \"PDF\" && pdfDoc ? toggleSearch : undefined}"), "header search button toggles the sidebar");
+ok(toolbar.includes('aria-pressed={searchActive}'), "header search button reflects the toggle state");
+ok(searchPanel.includes('aria-label="Previous match"') && searchPanel.includes('aria-label="Next match"'), "search sidebar has previous/next match buttons");
+ok(searchPanel.includes("e.shiftKey") && searchPanel.includes("onNext()"), "Enter steps to next match, Shift+Enter to previous");
+ok(searchPanel.includes('e.key === "Escape"'), "Escape closes search");
+ok(view.includes("const openSearch = useCallback") && view.includes("if (searchOpen) setSearchFocusSignal"), "Ctrl+F and the header button share one search opener");
+ok(view.includes("ReaderSearchSidebar") && !view.includes("ReaderSearchPanel"), "reader renders the search sidebar");
+ok(view.includes("stepSearchHit") && view.includes("(searchActiveIndex + delta + len) % len"), "search result navigation wraps through all hits");
+ok(reflowTs.includes("function highlightText") && reflowTs.includes("highlightQuery"), "reflow highlights search matches");
+
+const booksRs = read("src-tauri/src/commands/books.rs");
+ok(booksRs.includes("SetAreBrowserAcceleratorKeysEnabled(false)"), "reader window disables WebView2's native Ctrl+F find bar");
+ok(read("src-tauri/Cargo.toml").includes('webview2-com = "0.39"'), "webview2-com dependency present for the reader accelerator fix");
+
 const migrations = read("src-tauri/src/db/migrations.rs");
 ok(migrations.includes("cache_version"), "page_ocr_cache has a cache_version column");
 const dbBooks = read("src-tauri/src/db/books.rs");

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -13,14 +13,13 @@ import {
   ReaderControlBar,
   ReaderHeader,
   type PdfViewMode,
+  type ReaderColumnWidth,
+  type ReaderLineHeight,
   type ReaderTheme,
 } from "./ReaderToolbar";
 import { PdfReader } from "./PdfReader";
-import {
-  PdfReflowReader,
-  type ReaderFontFamily,
-  type ReaderFontWeight,
-} from "./PdfReflowReader";
+import { PdfReflowReader } from "./PdfReflowReader";
+import { ReaderSearchSidebar, type ReaderSearchHit } from "./ReaderSearchSidebar";
 import { EpubReader } from "./EpubReader";
 import { TxtReader } from "./TxtReader";
 
@@ -41,8 +40,10 @@ const PREFS_KEY = "watchflow_reader_prefs_v1";
 interface ReaderPrefs {
   theme: ReaderTheme;
   fontSize: number;
-  fontFamily: ReaderFontFamily;
-  fontWeight: ReaderFontWeight;
+  fontFamily: string;
+  bold: boolean;
+  lineHeight: ReaderLineHeight;
+  columnWidth: ReaderColumnWidth;
   viewMode: PdfViewMode;
   ocrLang: OcrLang;
 }
@@ -53,20 +54,34 @@ function loadPrefs(): ReaderPrefs {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<ReaderPrefs>;
       return {
+        // Legacy "sepia" prefs map to the light theme.
         theme:
-          parsed.theme === "sepia" || parsed.theme === "light" ? parsed.theme : "dark",
+          parsed.theme === "light" || (parsed.theme as string | undefined) === "sepia"
+            ? "light"
+            : "dark",
         fontSize:
           typeof parsed.fontSize === "number" && parsed.fontSize >= 12 && parsed.fontSize <= 32
             ? parsed.fontSize
             : 18,
+        // Legacy sans/serif/mono presets and missing values use the default serif.
         fontFamily:
-          parsed.fontFamily === "sans" || parsed.fontFamily === "mono"
+          typeof parsed.fontFamily === "string" &&
+          parsed.fontFamily.trim() !== "" &&
+          !["sans", "serif", "mono"].includes(parsed.fontFamily)
             ? parsed.fontFamily
-            : "serif",
-        fontWeight:
-          parsed.fontWeight === "medium" || parsed.fontWeight === "bold"
-            ? parsed.fontWeight
+            : "",
+        // Accept the short-lived fontWeight pref ("bold") from earlier builds.
+        bold:
+          parsed.bold === true ||
+          (parsed as { fontWeight?: string }).fontWeight === "bold",
+        lineHeight:
+          parsed.lineHeight === "compact" || parsed.lineHeight === "airy"
+            ? parsed.lineHeight
             : "regular",
+        columnWidth:
+          parsed.columnWidth === "narrow" || parsed.columnWidth === "wide"
+            ? parsed.columnWidth
+            : "normal",
         viewMode: parsed.viewMode === "reader" ? "reader" : "pdf",
         ocrLang:
           parsed.ocrLang === "ara" || parsed.ocrLang === "eng+ara"
@@ -80,8 +95,10 @@ function loadPrefs(): ReaderPrefs {
   return {
     theme: "dark",
     fontSize: 18,
-    fontFamily: "serif",
-    fontWeight: "regular",
+    fontFamily: "",
+    bold: false,
+    lineHeight: "regular",
+    columnWidth: "normal",
     viewMode: "pdf",
     ocrLang: "eng",
   };
@@ -118,9 +135,31 @@ export function BookReaderView({
   const [pdfOffset, setPdfOffset] = useState(0);
   const [zoom, setZoom] = useState(1.25);
   const [fontSize, setFontSize] = useState(initialPrefs.fontSize);
-  const [fontFamily, setFontFamily] = useState<ReaderFontFamily>(initialPrefs.fontFamily);
-  const [fontWeight, setFontWeight] = useState<ReaderFontWeight>(initialPrefs.fontWeight);
+  const [fontFamily, setFontFamily] = useState<string>(initialPrefs.fontFamily);
+  const [bold, setBold] = useState(initialPrefs.bold);
+  const [lineHeight, setLineHeight] = useState<ReaderLineHeight>(initialPrefs.lineHeight);
+  const [columnWidth, setColumnWidth] = useState<ReaderColumnWidth>(initialPrefs.columnWidth);
   const [theme, setTheme] = useState<ReaderTheme>(initialPrefs.theme);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const themeRafRef = useRef(0);
+  // Swap themes in a single frame: briefly disable transitions so controls
+  // with transition-colors don't lag behind the instant token change.
+  const handleThemeChange = useCallback((next: ReaderTheme) => {
+    rootRef.current?.classList.add("theme-switching");
+    setTheme(next);
+    if (themeRafRef.current) cancelAnimationFrame(themeRafRef.current);
+    themeRafRef.current = requestAnimationFrame(() => {
+      themeRafRef.current = requestAnimationFrame(() => {
+        rootRef.current?.classList.remove("theme-switching");
+        themeRafRef.current = 0;
+      });
+    });
+  }, []);
+  useEffect(() => {
+    return () => {
+      if (themeRafRef.current) cancelAnimationFrame(themeRafRef.current);
+    };
+  }, []);
   const [viewMode, setViewMode] = useState<PdfViewMode>(initialPrefs.viewMode);
   const [ocrLang, setOcrLang] = useState<OcrLang>(initialPrefs.ocrLang);
   const [ocrCache, setOcrCache] = useState<Map<number, string>>(() => new Map());
@@ -145,12 +184,23 @@ export function BookReaderView({
   pageRef.current = page;
   ocrLangRef.current = ocrLang;
   ocrCacheRef.current = ocrCache;
-  const [saving, setSaving] = useState(false);
+
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchHits, setSearchHits] = useState<ReaderSearchHit[]>([]);
+  const [searchSearching, setSearchSearching] = useState(false);
+  const [searchProgress, setSearchProgress] = useState<{ page: number; total: number } | null>(null);
+  const [searchLimitReached, setSearchLimitReached] = useState(false);
+  const [searchActiveIndex, setSearchActiveIndex] = useState(-1);
+  const [searchFocusSignal, setSearchFocusSignal] = useState(0);
+  const searchIdRef = useRef(0);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
-  const [chromeVisible, setChromeVisible] = useState(true);
-  const hideTimerRef = useRef<number | null>(null);
+  // Fullscreen chrome is edge-triggered: the header reveals only at the top
+  // edge and the footer only at the bottom edge, independent of each other.
+  const [headerVisible, setHeaderVisible] = useState(true);
+  const [footerVisible, setFooterVisible] = useState(true);
 
   useEffect(() => {
     try {
@@ -158,7 +208,9 @@ export function BookReaderView({
         theme,
         fontSize,
         fontFamily,
-        fontWeight,
+        bold,
+        lineHeight,
+        columnWidth,
         viewMode,
         ocrLang,
       };
@@ -166,7 +218,7 @@ export function BookReaderView({
     } catch {
       // ignore storage errors
     }
-  }, [theme, fontSize, fontFamily, fontWeight, viewMode, ocrLang]);
+  }, [theme, fontSize, fontFamily, bold, lineHeight, columnWidth, viewMode, ocrLang]);
 
   // Load cached OCR pages for the current PDF and language
   useEffect(() => {
@@ -512,37 +564,27 @@ export function BookReaderView({
     return () => unlisten?.();
   }, [appWindow]);
 
-  const scheduleHideChrome = useCallback(() => {
-    if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    hideTimerRef.current = window.setTimeout(() => {
-      setChromeVisible(false);
-    }, 2200);
-  }, []);
-
-  // Auto-hide chrome in fullscreen when mouse isn't near top/bottom edge
-  useEffect(() => {
+  // In fullscreen both bars start hidden. Moving the cursor to the top edge
+  // shows only the header, the bottom edge shows only the footer; moving or
+  // clicking anywhere in the content keeps them hidden. Layout effect avoids
+  // a one-frame flash of the chrome when entering fullscreen.
+  useLayoutEffect(() => {
     if (!isFullscreen) {
-      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-      setChromeVisible(true);
+      setHeaderVisible(true);
+      setFooterVisible(true);
       return;
     }
-    scheduleHideChrome();
+    const EDGE_ZONE = 64;
+    setHeaderVisible(false);
+    setFooterVisible(false);
     const onMove = (e: MouseEvent) => {
-      const nearEdge = e.clientY <= 64 || e.clientY >= window.innerHeight - 68;
-      if (nearEdge) {
-        if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-        setChromeVisible(true);
-      } else {
-        setChromeVisible(true);
-        scheduleHideChrome();
-      }
+      const y = e.clientY;
+      setHeaderVisible(y <= EDGE_ZONE);
+      setFooterVisible(y >= window.innerHeight - EDGE_ZONE);
     };
     window.addEventListener("mousemove", onMove, { passive: true });
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
-    };
-  }, [isFullscreen, scheduleHideChrome]);
+    return () => window.removeEventListener("mousemove", onMove);
+  }, [isFullscreen]);
 
   const toggleFullscreen = useCallback(async () => {
     try {
@@ -569,7 +611,6 @@ export function BookReaderView({
 
   const flushSave = useCallback(async () => {
     const snap = latestRef.current;
-    setSaving(true);
     try {
       await api.saveReadingProgress({
         media_item_id: target.mediaId,
@@ -581,8 +622,6 @@ export function BookReaderView({
       onProgressSaved?.();
     } catch {
       // silent during unload/debounce
-    } finally {
-      setSaving(false);
     }
   }, [target.mediaId, target.filePath, onProgressSaved]);
 
@@ -660,39 +699,237 @@ export function BookReaderView({
     onClose();
   }, [flushSave, onClose]);
 
+  // Reset search state whenever the panel closes
+  useEffect(() => {
+    if (searchOpen) return;
+    searchIdRef.current++;
+    setSearchQuery("");
+    setSearchHits([]);
+    setSearchSearching(false);
+    setSearchProgress(null);
+    setSearchLimitReached(false);
+    setSearchActiveIndex(-1);
+  }, [searchOpen]);
+
+  // A new query starts without a selected match; if the hit list shrinks,
+  // drop a selection that no longer exists.
+  useEffect(() => {
+    setSearchActiveIndex(-1);
+  }, [searchQuery]);
+  useEffect(() => {
+    setSearchActiveIndex((i) => (i >= searchHits.length ? -1 : i));
+  }, [searchHits]);
+
+  // Single entry point shared by Ctrl/Cmd+F and the header button: opens the
+  // search sidebar, or refocuses the query field if it is already open.
+  const openSearch = useCallback(() => {
+    if (searchOpen) setSearchFocusSignal((n) => n + 1);
+    else setSearchOpen(true);
+  }, [searchOpen]);
+
+  // The header button toggles the sidebar; Ctrl/Cmd+F always opens/refocuses.
+  const toggleSearch = useCallback(() => {
+    if (searchOpen) setSearchOpen(false);
+    else {
+      setSearchOpen(true);
+      setSearchFocusSignal((n) => n + 1);
+    }
+  }, [searchOpen]);
+
+  const selectSearchHit = useCallback((hit: ReaderSearchHit, index: number) => {
+    setSearchActiveIndex(index);
+    setPage(hit.page);
+  }, []);
+
+  const stepSearchHit = (delta: number) => {
+    const len = searchHits.length;
+    if (len === 0) return;
+    const next =
+      searchActiveIndex < 0
+        ? delta > 0
+          ? 0
+          : len - 1
+        : (searchActiveIndex + delta + len) % len;
+    setSearchActiveIndex(next);
+    setPage(searchHits[next].page);
+  };
+
+  // In-book search across embedded + OCR text (debounced, cancellable)
+  useEffect(() => {
+    if (!searchOpen || format !== "PDF" || !pdfDoc) return;
+    const q = searchQuery.trim();
+    const requestId = ++searchIdRef.current;
+    if (!q) {
+      setSearchHits([]);
+      setSearchSearching(false);
+      setSearchProgress(null);
+      setSearchLimitReached(false);
+      return;
+    }
+    setSearchHits([]);
+    setSearchLimitReached(false);
+    setSearchSearching(true);
+    const total = pdfDoc.pageCount;
+    setSearchProgress({ page: 0, total });
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const ql = q.toLowerCase();
+        const hits: ReaderSearchHit[] = [];
+        let hitId = 1;
+        let limitReached = false;
+        const CONTEXT_BEFORE = 44;
+        const CONTEXT_AFTER = 56;
+        const MAX_HITS = 120;
+        try {
+          for (let p = 1; p <= total; p++) {
+            if (cancelled || searchIdRef.current !== requestId) return;
+            setSearchProgress({ page: p, total });
+            let text = "";
+            try {
+              const embedded = await pdfDoc.extractPageText(p - 1);
+              const normalized = embedded.replace(/\s+/g, " ").trim();
+              if (normalized && hasUsableEmbeddedText(normalized, ocrLangRef.current)) {
+                text = normalized;
+              }
+            } catch {
+              // treat unreadable embedded text as absent and fall back to OCR
+            }
+            if (!text) {
+              const ocr = ocrCacheRef.current.get(p);
+              if (ocr) text = ocr.replace(/\s+/g, " ").trim();
+            }
+            if (!text) continue;
+            const lower = text.toLowerCase();
+            let idx = lower.indexOf(ql);
+            while (idx !== -1) {
+              const start = Math.max(0, idx - CONTEXT_BEFORE);
+              const end = Math.min(text.length, idx + q.length + CONTEXT_AFTER);
+              const snippet = `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
+              hits.push({ id: hitId++, page: p, snippet });
+              idx = lower.indexOf(ql, idx + ql.length);
+              if (hits.length >= MAX_HITS) {
+                limitReached = true;
+                break;
+              }
+            }
+            if (limitReached) break;
+          }
+        } finally {
+          if (!cancelled && searchIdRef.current === requestId) {
+            setSearchHits(hits);
+            setSearchSearching(false);
+            setSearchProgress(null);
+            setSearchLimitReached(limitReached);
+          }
+        }
+      })();
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [searchOpen, searchQuery, pdfDoc, format, ocrLang, ocrCache]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      const typing = el?.tagName === "INPUT" || el?.tagName === "TEXTAREA";
+      const tag = el?.tagName ?? "";
+      const typing =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        !!el?.isContentEditable;
+      const mod = e.ctrlKey || e.metaKey;
+      const noMods = !mod && !e.altKey;
+
+      if (mod && !e.altKey && (e.key === "f" || e.key === "F")) {
+        if (format === "PDF" && pdfDoc) {
+          e.preventDefault();
+          openSearch();
+        }
+        return;
+      }
       if (e.key === "F11") {
         e.preventDefault();
         void toggleFullscreen();
-      } else if (!typing && (e.key === "v" || e.key === "V") && format === "PDF") {
-        e.preventDefault();
-        setViewMode((m) => (m === "pdf" ? "reader" : "pdf"));
-      } else if (e.key === "Escape") {
-        if (isFullscreen) {
+        return;
+      }
+      if (typing) return;
+
+      if (e.key === "Escape") {
+        if (searchOpen) {
+          e.preventDefault();
+          setSearchOpen(false);
+        } else if (isFullscreen) {
           void toggleFullscreen();
         } else {
           void handleClose();
+        }
+        return;
+      }
+
+      if (noMods && (e.key === "v" || e.key === "V") && format === "PDF") {
+        e.preventDefault();
+        setViewMode((m) => (m === "pdf" ? "reader" : "pdf"));
+        return;
+      }
+
+      if (format === "PDF" && pdfDoc) {
+        if (e.key === "ArrowRight" || e.key === "PageDown") {
+          e.preventDefault();
+          const max = totalPages ?? pdfDoc.pageCount;
+          setPage((p) => Math.min(max, p + 1));
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          setPage((p) => Math.max(1, p - 1));
+        } else if (noMods && viewMode === "reader" && (e.key === "b" || e.key === "B")) {
+          e.preventDefault();
+          setBold((b) => !b);
+        }
+      }
+
+      if ((format !== "PDF" || viewMode === "reader") && noMods) {
+        if (e.key === "+" || e.key === "=") {
+          e.preventDefault();
+          setFontSize((f) => Math.min(30, f + 2));
+        } else if (e.key === "-" || e.key === "_") {
+          e.preventDefault();
+          setFontSize((f) => Math.max(12, f - 2));
         }
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [handleClose, isFullscreen, toggleFullscreen, format]);
+  }, [
+    handleClose,
+    isFullscreen,
+    toggleFullscreen,
+    format,
+    pdfDoc,
+    searchOpen,
+    viewMode,
+    totalPages,
+    openSearch,
+  ]);
 
   const isReflowText = format !== "PDF" || viewMode === "reader";
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-[hsl(var(--background))]">
+    <div
+      ref={rootRef}
+      data-reader-theme={theme}
+      className="fixed inset-0 z-50 flex flex-col bg-[hsl(var(--background))] text-[hsl(var(--foreground))]"
+    >
       <ReaderHeader
         title={target.title}
         format={format}
-        visible={!isFullscreen || chromeVisible}
+        visible={!isFullscreen || headerVisible}
         overlay={isFullscreen}
         isFullscreen={isFullscreen}
         isMaximized={isMaximized}
+        onOpenSearch={format === "PDF" && pdfDoc ? toggleSearch : undefined}
+        searchActive={searchOpen}
         onOpenExternal={() => void api.openBookExternally(target.filePath)}
         onToggleFullscreen={() => void toggleFullscreen()}
         onMinimize={() => void appWindow.minimize().catch(() => {})}
@@ -700,13 +937,15 @@ export function BookReaderView({
         onClose={() => void handleClose()}
       />
 
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {loading ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-sm text-[hsl(var(--muted-foreground))]">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading book…
         </div>
       ) : error ? (
-        <div className="flex flex-1 items-center justify-center p-6 text-sm text-red-400">
+        <div className="flex flex-1 items-center justify-center p-6 text-sm text-[hsl(var(--destructive))]">
           {error}
         </div>
       ) : format === "PDF" && pdfDoc ? (
@@ -716,7 +955,10 @@ export function BookReaderView({
             page={page}
             fontSize={fontSize}
             fontFamily={fontFamily}
-            fontWeight={fontWeight}
+            bold={bold}
+            lineHeight={lineHeight}
+            columnWidth={columnWidth}
+            highlightQuery={searchOpen ? searchQuery : ""}
             theme={theme}
             ocrLang={ocrLang}
             ocrCache={ocrCache}
@@ -757,11 +999,29 @@ export function BookReaderView({
           onLoaded={setTotalPages}
         />
       ) : null}
+        </div>
+        {searchOpen && format === "PDF" && pdfDoc && (
+          <ReaderSearchSidebar
+            query={searchQuery}
+            onQueryChange={setSearchQuery}
+            hits={searchHits}
+            activeIndex={searchActiveIndex}
+            searching={searchSearching}
+            progress={searchProgress}
+            limitReached={searchLimitReached}
+            focusSignal={searchFocusSignal}
+            onSelect={selectSearchHit}
+            onNext={() => stepSearchHit(1)}
+            onPrev={() => stepSearchHit(-1)}
+            onClose={() => setSearchOpen(false)}
+          />
+        )}
+      </div>
 
       <ReaderControlBar
         fileName={baseName(target.filePath)}
         format={format}
-        visible={!isFullscreen || chromeVisible}
+        visible={!isFullscreen || footerVisible}
         overlay={isFullscreen}
         viewMode={format === "PDF" ? viewMode : undefined}
         onViewModeChange={format === "PDF" ? setViewMode : undefined}
@@ -779,21 +1039,26 @@ export function BookReaderView({
             ? setFontSize((f) => Math.max(12, f - 2))
             : setZoom((z) => Math.max(0.6, Math.round((z - 0.15) * 100) / 100))
         }
-        theme={isReflowText ? theme : undefined}
-        onThemeChange={isReflowText ? setTheme : undefined}
+        theme={theme}
+        onThemeChange={handleThemeChange}
         fontFamily={format === "PDF" && viewMode === "reader" ? fontFamily : undefined}
         onFontFamilyChange={
           format === "PDF" && viewMode === "reader" ? setFontFamily : undefined
         }
-        fontWeight={format === "PDF" && viewMode === "reader" ? fontWeight : undefined}
-        onFontWeightChange={
-          format === "PDF" && viewMode === "reader" ? setFontWeight : undefined
+        bold={format === "PDF" && viewMode === "reader" ? bold : undefined}
+        onBoldChange={format === "PDF" && viewMode === "reader" ? setBold : undefined}
+        lineHeight={format === "PDF" && viewMode === "reader" ? lineHeight : undefined}
+        onLineHeightChange={
+          format === "PDF" && viewMode === "reader" ? setLineHeight : undefined
+        }
+        columnWidth={format === "PDF" && viewMode === "reader" ? columnWidth : undefined}
+        onColumnWidthChange={
+          format === "PDF" && viewMode === "reader" ? setColumnWidth : undefined
         }
         pdfOffset={format === "PDF" && viewMode === "pdf" ? pdfOffset : undefined}
         onPdfOffsetChange={
           format === "PDF" && viewMode === "pdf" ? setPdfOffset : undefined
         }
-        saving={saving}
         onOpenExternal={() => void api.openBookExternally(target.filePath)}
         ocrLang={format === "PDF" ? ocrLang : undefined}
         onOcrLangChange={format === "PDF" ? handleOcrLangChange : undefined}

@@ -13,9 +13,8 @@ interface EpubReaderProps {
 }
 
 const THEME_CLASSES: Record<ReaderTheme, string> = {
-  dark: "bg-zinc-950 text-zinc-200",
-  sepia: "bg-[#f4ecd8] text-[#3a2f21]",
-  light: "bg-white text-zinc-900",
+  dark: "bg-[hsl(var(--background))] text-[hsl(var(--foreground))]",
+  light: "bg-[hsl(var(--card))] text-[hsl(var(--foreground))]",
 };
 
 function resolveZipPath(baseDir: string, href: string): string {
@@ -131,7 +130,7 @@ export function EpubReader({
   }
   if (error) {
     return (
-      <div className="flex flex-1 items-center justify-center p-6 text-sm text-red-400">
+      <div className="flex flex-1 items-center justify-center p-6 text-sm text-[hsl(var(--destructive))]">
         Could not open EPUB: {error}
       </div>
     );
