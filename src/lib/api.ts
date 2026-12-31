@@ -27,8 +27,11 @@ import type {
   LibraryStats,
   ListMediaInput,
   AddBookChapterBookmarkInput,
+  BookAudioMetadata,
+  BookAudioProgress,
   BookChapterBookmark,
   BookDuplicateInfo,
+  SaveBookAudioProgressInput,
   MergeDuplicateBooksResult,
   ReadingProgress,
   OcrPageRecord,
@@ -86,6 +89,14 @@ import type {
   WantToDownloadItem,
   WatchedFolder,
 } from "@/types";
+
+/**
+ * Streamable URL for a file the backend allow-listed through the asset
+ * protocol (audiobook files after `prepare_book_audio_file`).
+ */
+export function assetUrl(path: string): string {
+  return convertFileSrc(path);
+}
 
 export function localImageUrl(path: string | null): string | null {
   if (!path) return null;
@@ -150,6 +161,21 @@ export const api = {
     invoke<ReadingProgress[]>("list_reading_progress_for_media", { mediaId }),
   saveReadingProgress: (input: SaveReadingProgressInput) =>
     invoke<ReadingProgress>("save_reading_progress", { input }),
+  prepareBookAudioFile: (mediaId: number, filePath: string) =>
+    invoke<void>("prepare_book_audio_file", { mediaId, filePath }),
+  probeBookAudioFile: (filePath: string) =>
+    invoke<BookAudioMetadata>("probe_book_audio_file", { filePath }),
+  getBookAudioProgress: (mediaId: number, filePath: string) =>
+    invoke<BookAudioProgress | null>("get_book_audio_progress", {
+      mediaId,
+      filePath,
+    }),
+  getBookAudioResumePosition: (mediaId: number, filePath: string) =>
+    invoke<number>("get_book_audio_resume_position", { mediaId, filePath }),
+  listBookAudioProgress: (mediaId: number) =>
+    invoke<BookAudioProgress[]>("list_book_audio_progress", { mediaId }),
+  saveBookAudioProgress: (input: SaveBookAudioProgressInput) =>
+    invoke<BookAudioProgress>("save_book_audio_progress", { input }),
   listBookChapterBookmarks: (mediaId: number, filePath: string) =>
     invoke<BookChapterBookmark[]>("list_book_chapter_bookmarks", {
       mediaId,

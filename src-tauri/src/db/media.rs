@@ -291,6 +291,19 @@ pub(crate) fn merge_media_item_conn(
         params![target_id, source_id],
     )
     .map_err(map_err)?;
+    conn.execute(
+        "INSERT OR IGNORE INTO book_audio_progress
+            (media_item_id, file_path, position_secs, duration_secs, playback_rate, finished, updated_at)
+         SELECT ?1, file_path, position_secs, duration_secs, playback_rate, finished, updated_at
+         FROM book_audio_progress WHERE media_item_id = ?2",
+        params![target_id, source_id],
+    )
+    .map_err(map_err)?;
+    conn.execute(
+        "DELETE FROM book_audio_progress WHERE media_item_id = ?1",
+        params![source_id],
+    )
+    .map_err(map_err)?;
 
     // A local wishlist row keyed to the source title follows it to the target
     // unless the target already has one.

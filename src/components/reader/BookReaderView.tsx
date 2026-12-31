@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { PdfiumDocument } from "@/lib/reader/pdfiumEngine";
@@ -30,6 +31,15 @@ import { ReaderSearchSidebar, type ReaderSearchHit } from "./ReaderSearchSidebar
 import { ReaderChaptersSidebar } from "./ReaderChaptersSidebar";
 import { EpubReader } from "./EpubReader";
 import { TxtReader } from "./TxtReader";
+import { fileExtension, isAudiobookPath, splitBookFiles } from "@/lib/reader/audio/sources";
+import type { PlaylistPart } from "@/lib/reader/audio/types";
+import { useAudioBookSource } from "./audio/useAudioBookSource";
+import { ReaderAudioDock } from "./audio/ReaderAudioDock";
+import { AudioSourceSelect, type AudioSourceDocument } from "./audio/AudioSourceSelect";
+import { AudioChapterMenu } from "./audio/AudioChapterMenu";
+import { AudioChaptersSidebar } from "./audio/AudioChaptersSidebar";
+import { AudioListenPane } from "./AudioListenPane";
+import { useReaderMediaSession } from "./audio/useReaderMediaSession";
 
 export interface BookReaderTarget {
   mediaId: number;
@@ -52,6 +62,10 @@ interface ReaderPrefs {
   lineHeight: ReaderLineHeight;
   columnWidth: ReaderColumnWidth;
   viewMode: PdfViewMode;
+  /** null until the user collapses/expands the audio dock once. */
+  audioDockCollapsed: boolean | null;
+  audioVolume: number;
+  audioMuted: boolean;
 }
 
 function loadPrefs(): ReaderPrefs {
@@ -89,6 +103,13 @@ function loadPrefs(): ReaderPrefs {
             ? parsed.columnWidth
             : "normal",
         viewMode: parsed.viewMode === "reader" ? "reader" : "pdf",
+        audioDockCollapsed:
+          typeof parsed.audioDockCollapsed === "boolean" ? parsed.audioDockCollapsed : null,
+        audioVolume:
+          typeof parsed.audioVolume === "number" && parsed.audioVolume >= 0 && parsed.audioVolume <= 1
+            ? parsed.audioVolume
+            : 1,
+        audioMuted: parsed.audioMuted === true,
       };
     }
   } catch {
@@ -102,8 +123,13 @@ function loadPrefs(): ReaderPrefs {
     lineHeight: "regular",
     columnWidth: "normal",
     viewMode: "pdf",
+    audioDockCollapsed: null,
+    audioVolume: 1,
+    audioMuted: false,
   };
 }
+
+const READABLE_DOC_EXTS = new Set(["pdf", "epub", "txt"]);
 
 function detectFormat(path: string): "PDF" | "EPUB" | "TXT" {
   const lower = path.toLowerCase();
@@ -122,9 +148,33 @@ export function BookReaderView({
   onClose,
   onProgressSaved,
 }: BookReaderViewProps) {
-  const format = detectFormat(target.filePath);
+  const targetIsAudio = isAudiobookPath(target.filePath);
   const appWindow = useRef(getCurrentWindow()).current;
   const initialPrefs = useRef(loadPrefs()).current;
+
+  // Text document shown in the reader pane. null = Listen mode (audio only).
+  const [activeDocumentPath, setActiveDocumentPath] = useState<string | null>(() =>
+    targetIsAudio ? null : target.filePath,
+  );
+  const hasDocument = activeDocumentPath != null;
+  const format = activeDocumentPath ? detectFormat(activeDocumentPath) : "PDF";
+
+  const [audioParts, setAudioParts] = useState<PlaylistPart[]>([]);
+  const [documentFiles, setDocumentFiles] = useState<AudioSourceDocument[]>([]);
+  const [bookFilesLoaded, setBookFilesLoaded] = useState(false);
+  // Collapsed by default when the window opened on a text file that has audio.
+  const [dockCollapsed, setDockCollapsed] = useState<boolean>(
+    initialPrefs.audioDockCollapsed ?? !targetIsAudio,
+  );
+
+  const engine = useAudioBookSource({
+    mediaId: target.mediaId,
+    parts: audioParts,
+    preferredPartPath: targetIsAudio ? target.filePath : null,
+    onProgressSaved,
+  });
+  const hasAudio = audioParts.length > 0;
+  const listenMode = !hasDocument && hasAudio;
 
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PdfiumDocument | null>(null);
@@ -202,12 +252,83 @@ export function BookReaderView({
         lineHeight,
         columnWidth,
         viewMode,
+        audioDockCollapsed: dockCollapsed,
+        audioVolume: engine.source.volume,
+        audioMuted: engine.source.muted,
       };
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
     } catch {
       // ignore storage errors
     }
-  }, [theme, fontSize, fontFamily, bold, lineHeight, columnWidth, viewMode]);
+  }, [
+    theme,
+    fontSize,
+    fontFamily,
+    bold,
+    lineHeight,
+    columnWidth,
+    viewMode,
+    dockCollapsed,
+    engine.source.volume,
+    engine.source.muted,
+  ]);
+
+  // Restore saved audio volume/mute UI prefs once (not durable playback state).
+  const audioPrefsRestoredRef = useRef(false);
+  useEffect(() => {
+    if (audioPrefsRestoredRef.current) return;
+    audioPrefsRestoredRef.current = true;
+    if (initialPrefs.audioVolume !== 1) engine.source.setVolume(initialPrefs.audioVolume);
+    if (initialPrefs.audioMuted) engine.source.toggleMute();
+  }, [engine.source, initialPrefs.audioMuted, initialPrefs.audioVolume]);
+
+  // Load the book's attached files once: audio parts drive the dock/engine.
+  useEffect(() => {
+    let cancelled = false;
+    setBookFilesLoaded(false);
+    setAudioParts([]);
+    setDocumentFiles([]);
+    api
+      .getMediaDetail(target.mediaId)
+      .then((detail) => {
+        if (cancelled) return;
+        const { audioFiles, documentFiles: rawDocuments } = splitBookFiles(detail.files);
+        setAudioParts(
+          audioFiles.map((f) => ({
+            filePath: f.file_path,
+            fileName: f.file_name,
+            durationSecs: f.duration_secs ?? null,
+          })),
+        );
+        setDocumentFiles(
+          rawDocuments
+            .filter((f) => READABLE_DOC_EXTS.has(fileExtension(f.file_path)))
+            .map((f) => ({ filePath: f.file_path, fileName: f.file_name })),
+        );
+        setBookFilesLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAudioParts([]);
+        setDocumentFiles([]);
+        setBookFilesLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [target.mediaId]);
+
+  const audioPartNames = useMemo(() => {
+    const names: Record<number, string> = {};
+    audioParts.forEach((part, index) => {
+      names[index] = part.fileName;
+    });
+    return names;
+  }, [audioParts]);
+  const activeAudioPart =
+    engine.activePartIndex >= 0 ? audioParts[engine.activePartIndex] : undefined;
+  const activeAudioChapter =
+    engine.activeChapterIndex >= 0 ? engine.chapters[engine.activeChapterIndex] : null;
 
   // Keep maximize/fullscreen state synced with native window state
   useEffect(() => {
@@ -272,11 +393,12 @@ export function BookReaderView({
   const saveTimerRef = useRef<number | null>(null);
 
   const flushSave = useCallback(async () => {
+    if (!activeDocumentPath) return;
     const snap = latestRef.current;
     try {
       await api.saveReadingProgress({
         media_item_id: target.mediaId,
-        file_path: target.filePath,
+        file_path: activeDocumentPath,
         current_page: snap.page,
         total_pages: snap.totalPages,
         pdf_page_offset: snap.pdfOffset,
@@ -285,22 +407,35 @@ export function BookReaderView({
     } catch {
       // silent during unload/debounce
     }
-  }, [target.mediaId, target.filePath, onProgressSaved]);
+  }, [target.mediaId, activeDocumentPath, onProgressSaved]);
 
   useEffect(() => {
     let cancelled = false;
     let openedDoc: PdfiumDocument | null = null;
+    if (!activeDocumentPath) {
+      // Listen mode: no document is loaded until the user picks a text source.
+      setLoading(false);
+      setError(null);
+      setPdfDoc(null);
+      setBytes(null);
+      setPdfKind(null);
+      setTotalPages(null);
+      setOutline([]);
+      return;
+    }
     setLoading(true);
     setError(null);
     setPdfDoc(null);
     setBytes(null);
     setPdfKind(null);
+    setPdfOffset(0);
+    setPage(1);
 
     (async () => {
       try {
         const [rawBytes, saved] = await Promise.all([
-          api.readLocalBookBytes(target.filePath),
-          api.getReadingProgress(target.mediaId, target.filePath).catch(() => null),
+          api.readLocalBookBytes(activeDocumentPath),
+          api.getReadingProgress(target.mediaId, activeDocumentPath).catch(() => null),
         ]);
         if (cancelled) return;
         const data = new Uint8Array(rawBytes);
@@ -349,11 +484,11 @@ export function BookReaderView({
         void openedDoc.close();
       }
     };
-  }, [target.mediaId, target.filePath, format]);
+  }, [target.mediaId, activeDocumentPath, format]);
 
   // Debounced auto-save when page or offset changes
   useEffect(() => {
-    if (loading || (format === "PDF" ? !pdfDoc : !bytes)) return;
+    if (!activeDocumentPath || loading || (format === "PDF" ? !pdfDoc : !bytes)) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
       void flushSave();
@@ -361,13 +496,75 @@ export function BookReaderView({
     return () => {
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [page, totalPages, pdfOffset, loading, format, pdfDoc, bytes, flushSave]);
+  }, [activeDocumentPath, page, totalPages, pdfOffset, loading, format, pdfDoc, bytes, flushSave]);
+
+  const flushSaveRef = useRef(flushSave);
+  flushSaveRef.current = flushSave;
+
+  // Keep the engine's flush/toggle callbacks in refs so reader-level effects
+  // (keyboard, close handling) stay stable while playback position ticks.
+  const audioFlushRef = useRef(engine.flushSave);
+  audioFlushRef.current = engine.flushSave;
+  const audioToggleRef = useRef<(() => void) | null>(null);
+  audioToggleRef.current =
+    hasAudio && bookFilesLoaded && !engine.source.error ? engine.source.toggle : null;
 
   const handleClose = useCallback(async () => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    await flushSave();
+    await Promise.all([flushSave(), audioFlushRef.current()]);
     onClose();
   }, [flushSave, onClose]);
+
+  // Media keys / OS media controls: best-effort MediaSession metadata + actions.
+  useReaderMediaSession({
+    enabled: hasAudio && bookFilesLoaded,
+    title: target.title,
+    album:
+      activeAudioPart || activeAudioChapter
+        ? [activeAudioPart?.fileName, activeAudioChapter?.title].filter(Boolean).join(" - ")
+        : null,
+    playing: engine.source.playing,
+    position: engine.source.position,
+    duration: engine.source.duration,
+    rate: engine.source.rate,
+    onPlay: () => engine.source.play(),
+    onPause: () => engine.source.pause(),
+    onSeekTo: (seconds) => engine.source.seek(seconds),
+    onSeekBy: (delta) => engine.source.seekBy(delta),
+  });
+
+  // Closing from the window chrome (Alt+F4, title bar): flush reading + audio
+  // progress before letting the window go.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: UnlistenFn | undefined;
+    let allowClose = false;
+    appWindow
+      .onCloseRequested((event) => {
+        if (allowClose) return;
+        event.preventDefault();
+        void (async () => {
+          try {
+            if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+            await Promise.all([flushSaveRef.current(), audioFlushRef.current()]);
+          } catch {
+            // best-effort: never block closing on a failed save
+          }
+          if (disposed) return;
+          allowClose = true;
+          void appWindow.close();
+        })();
+      })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [appWindow]);
 
   // Reset search state whenever the panel closes
   useEffect(() => {
@@ -502,8 +699,9 @@ export function BookReaderView({
   useEffect(() => {
     let cancelled = false;
     setBookmarks([]);
+    if (!activeDocumentPath) return;
     api
-      .listBookChapterBookmarks(target.mediaId, target.filePath)
+      .listBookChapterBookmarks(target.mediaId, activeDocumentPath)
       .then((list) => {
         if (!cancelled) setBookmarks(list);
       })
@@ -513,7 +711,7 @@ export function BookReaderView({
     return () => {
       cancelled = true;
     };
-  }, [target.mediaId, target.filePath]);
+  }, [target.mediaId, activeDocumentPath]);
 
   // Extract the embedded PDF outline once per opened document.
   useEffect(() => {
@@ -596,9 +794,10 @@ export function BookReaderView({
 
   const addBookmark = useCallback(
     async (input: { page: number; title: string }) => {
+      if (!activeDocumentPath) throw new Error("No document is open.");
       const created = await api.addBookChapterBookmark({
         media_item_id: target.mediaId,
-        file_path: target.filePath,
+        file_path: activeDocumentPath,
         page: input.page,
         title: input.title,
       });
@@ -609,7 +808,7 @@ export function BookReaderView({
         return next;
       });
     },
-    [target.mediaId, target.filePath],
+    [target.mediaId, activeDocumentPath],
   );
 
   const renameBookmark = useCallback(async (id: number, title: string) => {
@@ -654,6 +853,15 @@ export function BookReaderView({
         void toggleFullscreen();
         return;
       }
+      // Global audio toggle: works even while a control has focus.
+      if (e.ctrlKey && e.altKey && (e.code === "Space" || e.key === " ")) {
+        const toggleAudio = audioToggleRef.current;
+        if (toggleAudio) {
+          e.preventDefault();
+          toggleAudio();
+        }
+        return;
+      }
       if (typing) return;
 
       if (e.key === "Escape") {
@@ -696,7 +904,7 @@ export function BookReaderView({
         }
       }
 
-      if ((format !== "PDF" || viewMode === "reader") && noMods) {
+      if (hasDocument && (format !== "PDF" || viewMode === "reader") && noMods) {
         if (
           e.key === "+" ||
           e.key === "=" ||
@@ -722,6 +930,7 @@ export function BookReaderView({
     handleClose,
     isFullscreen,
     toggleFullscreen,
+    hasDocument,
     format,
     pdfDoc,
     searchOpen,
@@ -739,18 +948,24 @@ export function BookReaderView({
     <div
       ref={rootRef}
       data-reader-theme={theme}
-      className="fixed inset-0 z-50 flex flex-col bg-[hsl(var(--background))] text-[hsl(var(--foreground))]"
+      /* In fullscreen the control bar is a fixed bottom overlay; reserve its
+         strip so the in-flow audio dock stays visible above it. */
+      className={`fixed inset-0 z-50 flex flex-col bg-[hsl(var(--background))] text-[hsl(var(--foreground))]${
+        isFullscreen && hasAudio && bookFilesLoaded ? " pb-[52px]" : ""
+      }`}
     >
       <ReaderHeader
         title={target.title}
-        format={format}
+        format={hasDocument ? format : "AUDIO"}
         visible={!isFullscreen || headerVisible}
         overlay={isFullscreen}
         isFullscreen={isFullscreen}
         isMaximized={isMaximized}
-        onOpenSearch={format === "PDF" && pdfDoc ? toggleSearch : undefined}
+        onOpenSearch={hasDocument && format === "PDF" && pdfDoc ? toggleSearch : undefined}
         searchActive={searchOpen}
-        onOpenExternal={() => void api.openBookExternally(target.filePath)}
+        onOpenExternal={() =>
+          void api.openBookExternally(activeDocumentPath ?? target.filePath)
+        }
         onToggleFullscreen={() => void toggleFullscreen()}
         onMinimize={() => void appWindow.minimize().catch(() => {})}
         onToggleMaximize={() => void toggleMaximize()}
@@ -758,7 +973,17 @@ export function BookReaderView({
       />
 
       <div className="flex min-h-0 flex-1">
-        {chaptersOpen && format === "PDF" && pdfDoc && (
+        {chaptersOpen && listenMode && (
+          <AudioChaptersSidebar
+            chapters={engine.chapters}
+            activeIndex={engine.activeChapterIndex}
+            partNames={audioPartNames}
+            partCount={audioParts.length}
+            onSelect={(chapter) => engine.source.seek(chapter.startSecs)}
+            onClose={() => setChaptersOpen(false)}
+          />
+        )}
+        {chaptersOpen && hasDocument && format === "PDF" && pdfDoc && (
           <ReaderChaptersSidebar
             outline={outline}
             outlineLoading={outlineLoading}
@@ -776,7 +1001,34 @@ export function BookReaderView({
           />
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {loading ? (
+      {!hasDocument ? (
+        listenMode ? (
+          <AudioListenPane
+            bookTitle={target.title}
+            partName={activeAudioPart?.fileName ?? null}
+            chapterTitle={activeAudioChapter?.title ?? null}
+            position={engine.source.position}
+            duration={engine.source.duration}
+            playing={engine.source.playing}
+            loading={engine.source.loading || !bookFilesLoaded}
+            finished={engine.finished}
+            error={engine.source.error}
+          />
+        ) : !bookFilesLoaded || loading ? (
+          <div className="flex flex-1 items-center justify-center gap-2 text-sm text-[hsl(var(--muted-foreground))]">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            Loading book…
+          </div>
+        ) : error ? (
+          <div className="flex flex-1 items-center justify-center p-6 text-sm text-[hsl(var(--destructive))]">
+            {error}
+          </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center p-6 text-center text-sm text-[hsl(var(--muted-foreground))]">
+            This book has no playable audio files or readable documents attached.
+          </div>
+        )
+      ) : loading ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-sm text-[hsl(var(--muted-foreground))]">
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading book…
@@ -831,7 +1083,7 @@ export function BookReaderView({
         />
       ) : null}
         </div>
-        {searchOpen && format === "PDF" && pdfDoc && (
+        {hasDocument && searchOpen && format === "PDF" && pdfDoc && (
           <ReaderSearchSidebar
             query={searchQuery}
             onQueryChange={setSearchQuery}
@@ -849,12 +1101,74 @@ export function BookReaderView({
         )}
       </div>
 
+      {hasAudio && bookFilesLoaded && (
+        <ReaderAudioDock
+          source={engine.source}
+          collapsed={dockCollapsed}
+          onCollapsedChange={setDockCollapsed}
+          identity={
+            audioParts.length > 1 || documentFiles.length > 0 ? (
+              <AudioSourceSelect
+                audioParts={audioParts}
+                activePartIndex={engine.activePartIndex}
+                onSelectPart={engine.selectPart}
+                documentFiles={documentFiles}
+                activeDocumentPath={activeDocumentPath}
+                onSelectDocument={(path) => {
+                  if (path === activeDocumentPath) return;
+                  // Persist the outgoing document's reading progress before
+                  // switching; the audio engine keeps playing untouched.
+                  if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+                  void flushSave();
+                  setSearchOpen(false);
+                  setActiveDocumentPath(path);
+                }}
+                onListenOnly={() => {
+                  if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+                  void flushSave();
+                  setSearchOpen(false);
+                  setActiveDocumentPath(null);
+                }}
+              />
+            ) : undefined
+          }
+          chapterControl={
+            engine.chapters.length > 1 ? (
+              <AudioChapterMenu
+                chapters={engine.chapters}
+                activeIndex={engine.activeChapterIndex}
+                partNames={audioPartNames}
+                partCount={audioParts.length}
+                onSelect={(chapter) => engine.source.seek(chapter.startSecs)}
+              />
+            ) : activeAudioChapter ? (
+              <span className="truncate text-xs text-[hsl(var(--muted-foreground))]">
+                {activeAudioChapter.title}
+              </span>
+            ) : undefined
+          }
+          finished={engine.finished}
+          onRetry={engine.retry}
+        />
+      )}
+
       <ReaderControlBar
-        fileName={baseName(target.filePath)}
-        format={format}
+        fileName={
+          hasDocument
+            ? baseName(activeDocumentPath as string)
+            : (activeAudioPart?.fileName ?? baseName(target.filePath))
+        }
+        format={hasDocument ? format : "AUDIO"}
+        listenMode={listenMode}
         visible={!isFullscreen || footerVisible}
         overlay={isFullscreen}
-        onOpenChapters={format === "PDF" && pdfDoc ? toggleChapters : undefined}
+        onOpenChapters={
+          listenMode && hasAudio
+            ? toggleChapters
+            : hasDocument && format === "PDF" && pdfDoc
+              ? toggleChapters
+              : undefined
+        }
         chaptersActive={chaptersOpen}
         viewMode={format === "PDF" ? viewMode : undefined}
         onViewModeChange={
@@ -900,7 +1214,9 @@ export function BookReaderView({
         onPdfOffsetChange={
           format === "PDF" && viewMode === "pdf" ? setPdfOffset : undefined
         }
-        onOpenExternal={() => void api.openBookExternally(target.filePath)}
+        onOpenExternal={() =>
+          void api.openBookExternally(activeDocumentPath ?? target.filePath)
+        }
       />
 
     </div>

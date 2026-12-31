@@ -32,7 +32,7 @@ const headerIconButton =
 
 interface ReaderHeaderProps {
   title: string;
-  format: "PDF" | "EPUB" | "TXT";
+  format: "PDF" | "EPUB" | "TXT" | "AUDIO";
   visible: boolean;
   overlay: boolean;
   isFullscreen: boolean;
@@ -238,7 +238,9 @@ function PageNumberInput({
 
 interface ReaderControlBarProps {
   fileName: string;
-  format: "PDF" | "EPUB" | "TXT";
+  format: "PDF" | "EPUB" | "TXT" | "AUDIO";
+  /** Listen mode (audio only, no text document): hides page/typography controls. */
+  listenMode?: boolean;
   visible: boolean;
   overlay: boolean;
   viewMode?: PdfViewMode;
@@ -272,6 +274,7 @@ interface ReaderControlBarProps {
 export function ReaderControlBar({
   fileName,
   format,
+  listenMode = false,
   visible,
   overlay,
   viewMode,
@@ -329,20 +332,44 @@ export function ReaderControlBar({
       }`}
     >
       {/* Slim reading progress bar along the top edge (mirrors player seek bar) */}
-      <div className="h-[2px] w-full bg-[hsl(var(--foreground)/0.06)]">
-        <div
-          className="h-full bg-[hsl(var(--primary))] transition-[width] duration-300"
-          style={{ width: `${progressPct}%` }}
-        />
-      </div>
+      {!listenMode && (
+        <div className="h-[2px] w-full bg-[hsl(var(--foreground)/0.06)]">
+          <div
+            className="h-full bg-[hsl(var(--primary))] transition-[width] duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      )}
 
       {/* Three-column grid: the center group is always centered, and the
           mode-specific controls keep their space in both modes (invisible
           placeholders) so switching PDF <-> Reader never shifts any button. */}
       <div className="grid h-12 grid-cols-[1fr_auto_1fr] items-center gap-4 px-4">
-        {/* Left: Chapters toggle, page navigation & percentage */}
+        {/* Left: Chapters toggle, page navigation & percentage (file name in Listen mode) */}
         <div className="flex min-w-0 items-center gap-2">
-          {onOpenChapters && (
+          {listenMode && (
+            <>
+              {onOpenChapters && (
+                <button
+                  type="button"
+                  onClick={onOpenChapters}
+                  aria-label={chaptersActive ? "Close chapters" : "Open chapters"}
+                  aria-pressed={chaptersActive}
+                  className={`inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors focus-visible:outline-none ${
+                    chaptersActive
+                      ? "bg-[hsl(var(--foreground)/0.12)] text-[hsl(var(--foreground))]"
+                      : "text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))]"
+                  }`}
+                >
+                  <BookMarked className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              )}
+              <span className="min-w-0 truncate text-xs text-[hsl(var(--muted-foreground))]">
+                {fileName}
+              </span>
+            </>
+          )}
+          {!listenMode && onOpenChapters && (
             <button
               type="button"
               onClick={onOpenChapters}
@@ -357,6 +384,7 @@ export function ReaderControlBar({
               <BookMarked className="h-4 w-4" strokeWidth={1.75} />
             </button>
           )}
+          {!listenMode && (
           <div className="flex items-center gap-1">
             <button
               type="button"
@@ -391,17 +419,18 @@ export function ReaderControlBar({
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
+          )}
 
-          {totalPages != null && totalPages > 0 && (
+          {!listenMode && totalPages != null && totalPages > 0 && (
             <span className="hidden font-mono text-[11px] text-[hsl(var(--muted-foreground))] tabular-nums sm:inline">
               {progressPct}%
             </span>
           )}
         </div>
 
-        {/* Center: View mode toggle + zoom / typography */}
+        {/* Center: View mode toggle + zoom / typography (document mode) + theme */}
         <div className="flex shrink-0 items-center justify-self-center gap-2.5">
-          {format === "PDF" && viewMode && onViewModeChange && (
+          {!listenMode && format === "PDF" && viewMode && onViewModeChange && (
             <SegmentedTabs
               size="sm"
               ariaLabel="View mode"
@@ -414,6 +443,7 @@ export function ReaderControlBar({
             />
           )}
 
+          {!listenMode && (
           <div className="flex items-center gap-1 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.04)] p-0.5">
             <button
               type="button"
@@ -435,9 +465,11 @@ export function ReaderControlBar({
               <Plus className="h-3.5 w-3.5" />
             </button>
           </div>
+          )}
 
           {/* Typography controls stay mounted in both modes; when inactive the
               group is invisible but still occupies the same width. */}
+          {!listenMode && (
           <div
             aria-hidden={!onFontFamilyChange}
             className={`hidden sm:block ${
@@ -454,7 +486,9 @@ export function ReaderControlBar({
               triggerClassName="h-7 w-32 rounded-lg border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.04)] px-2 text-[11px] hover:bg-[hsl(var(--foreground)/0.08)]"
             />
           </div>
+          )}
 
+          {!listenMode && (
           <div
             aria-hidden={!onBoldChange}
             className={`hidden items-center gap-0.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.04)] p-0.5 sm:flex ${
@@ -473,6 +507,7 @@ export function ReaderControlBar({
               B
             </button>
           </div>
+          )}
 
           <div
             aria-hidden={!onThemeChange}

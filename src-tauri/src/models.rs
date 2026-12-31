@@ -1842,6 +1842,46 @@ pub struct SaveReadingProgressInput {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookAudioProgress {
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub position_secs: f64,
+    pub duration_secs: Option<f64>,
+    pub playback_rate: f64,
+    pub finished: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveBookAudioProgressInput {
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub position_secs: f64,
+    pub duration_secs: Option<f64>,
+    pub playback_rate: f64,
+    /// Set by the client when the file reached its end (last part finished).
+    /// The backend also flags rows saved inside the end tail.
+    pub finished: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BookAudioChapter {
+    pub title: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookAudioMetadata {
+    pub file_path: String,
+    pub duration_ms: Option<i64>,
+    pub chapters: Vec<BookAudioChapter>,
+    /// Set when ffmpeg could not read the file; playback still works with the
+    /// <audio> element's own duration and part-only chapters.
+    pub probe_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BookChapterBookmark {
     pub id: i64,
     pub media_item_id: i64,

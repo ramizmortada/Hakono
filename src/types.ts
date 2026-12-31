@@ -794,6 +794,38 @@ export interface SaveReadingProgressInput {
   sync_to_media?: boolean | null;
 }
 
+export interface BookAudioChapter {
+  title: string;
+  start_ms: number;
+  end_ms: number;
+}
+
+export interface BookAudioMetadata {
+  file_path: string;
+  duration_ms: number | null;
+  chapters: BookAudioChapter[];
+  probe_error: string | null;
+}
+
+export interface BookAudioProgress {
+  media_item_id: number;
+  file_path: string;
+  position_secs: number;
+  duration_secs: number | null;
+  playback_rate: number;
+  finished: boolean;
+  updated_at: string;
+}
+
+export interface SaveBookAudioProgressInput {
+  media_item_id: number;
+  file_path: string;
+  position_secs: number;
+  duration_secs?: number | null;
+  playback_rate: number;
+  finished?: boolean | null;
+}
+
 export interface BookChapterBookmark {
   id: number;
   media_item_id: number;

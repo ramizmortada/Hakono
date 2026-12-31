@@ -15,6 +15,7 @@
     "check:fuzzy": "node --experimental-strip-types scripts/check-fuzzy.mjs",
     "check:recents": "node --experimental-strip-types scripts/check-command-recents.mjs",
     "check:ocr-lang": "node --experimental-strip-types scripts/check-ocr-lang.mjs",
+    "check:reader-audio": "node --experimental-strip-types scripts/check-reader-audio.mjs",
     "check:filters": "node --experimental-strip-types scripts/check-downloads-filters.mjs",
     "check:downloads": "node --experimental-strip-types scripts/check-downloads-selector.mjs",
     "check:listprefs": "node --experimental-strip-types scripts/check-list-prefs.mjs",

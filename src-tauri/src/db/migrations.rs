@@ -1261,6 +1261,36 @@ impl Database {
             )
             .map_err(|e| e.to_string())?;
         }
+
+        // Reader audio dock (Phase 1): per-file audiobook playback position and
+        // cached ffmpeg metadata (duration + embedded chapters).
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS book_audio_progress (
+                media_item_id INTEGER NOT NULL,
+                file_path TEXT NOT NULL,
+                position_secs REAL NOT NULL DEFAULT 0,
+                duration_secs REAL,
+                playback_rate REAL NOT NULL DEFAULT 1.0,
+                finished INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (media_item_id, file_path),
+                FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS book_audio_metadata (
+                file_path TEXT PRIMARY KEY,
+                duration_ms INTEGER,
+                chapters_json TEXT NOT NULL DEFAULT '[]',
+                file_size INTEGER,
+                file_mtime INTEGER,
+                probed_at TEXT NOT NULL,
+                probe_error TEXT
+            );
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+
         Ok(conn)
     }
 

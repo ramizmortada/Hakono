@@ -2099,6 +2099,13 @@ mod tests {
                 params![dup],
             )
             .unwrap();
+            conn.execute(
+                "INSERT INTO book_audio_progress
+                    (media_item_id, file_path, position_secs, duration_secs, playback_rate, finished, updated_at)
+                 VALUES (?1, '/books/dune.mp3', 1234.5, 7200.0, 1.25, 0, '2026-01-01T00:00:00Z')",
+                params![dup],
+            )
+            .unwrap();
         }
 
         let result = t.db.merge_duplicate_books().unwrap();
@@ -2142,6 +2149,32 @@ mod tests {
             )
             .unwrap();
         assert_eq!(source_progress, 0);
+        let audio_owner: i64 = conn
+            .query_row(
+                "SELECT media_item_id FROM book_audio_progress
+                 WHERE file_path = '/books/dune.mp3'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(audio_owner, real, "audiobook progress follows the survivor");
+        let (audio_pos, audio_rate): (f64, f64) = conn
+            .query_row(
+                "SELECT position_secs, playback_rate FROM book_audio_progress
+                 WHERE media_item_id = ?1 AND file_path = '/books/dune.mp3'",
+                params![real],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((audio_pos, audio_rate), (1234.5, 1.25));
+        let source_audio: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM book_audio_progress WHERE media_item_id = ?1",
+                params![dup],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(source_audio, 0);
         }
 
         // A second run is a no-op.
