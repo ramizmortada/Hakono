@@ -1135,6 +1135,10 @@ impl Database {
                 ON media_items(work_id, media_type)
                 WHERE work_id IS NOT NULL;
 
+            CREATE INDEX IF NOT EXISTS idx_media_book_isbn
+                ON media_items(isbn, media_type)
+                WHERE isbn IS NOT NULL;
+
             CREATE TABLE IF NOT EXISTS reading_progress (
                 media_item_id INTEGER NOT NULL,
                 file_path TEXT NOT NULL DEFAULT '',

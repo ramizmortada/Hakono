@@ -32,6 +32,7 @@ import { searchBooks, type BookItem } from "@/lib/books/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { BookDuplicateInfo } from "@/types";
 
 type RowStatus = "pending" | "matching" | "matched" | "unmatched" | "custom";
 
@@ -40,6 +41,8 @@ interface GoodreadsRow {
   book: ParsedGoodreadsBook;
   status: RowStatus;
   match: GoodreadsBookMatch | null;
+  /** Existing library row this book will update instead of adding. */
+  existing?: BookDuplicateInfo | null;
   error?: string;
   committed?: boolean;
 }
@@ -47,7 +50,10 @@ interface GoodreadsRow {
 type Phase = "idle" | "ready" | "matching" | "matched" | "committing" | "done";
 
 interface CommitSummary {
+  /** New library rows created. */
   imported: number;
+  /** Existing library rows updated in place. */
+  updated: number;
   diaryEntries: number;
   listsUpdated: number;
   failed: number;
@@ -131,6 +137,31 @@ export function GoodreadsImportPlan({
     );
   };
 
+  const lookupDuplicate = async (
+    book: ParsedGoodreadsBook,
+    match: GoodreadsBookMatch
+  ): Promise<BookDuplicateInfo | null> => {
+    try {
+      return await api.findBookDuplicate(toTrackBookInput(book, match));
+    } catch {
+      return null;
+    }
+  };
+
+  // Apply a duplicate-lookup result only while the row still holds the same
+  // match, so an in-flight lookup can't overwrite a newer manual choice.
+  const patchRowExisting = (
+    index: number,
+    match: GoodreadsBookMatch,
+    existing: BookDuplicateInfo | null
+  ) => {
+    setRows((prev) =>
+      prev.map((row) =>
+        row.index === index && row.match === match ? { ...row, existing } : row
+      )
+    );
+  };
+
   const stats = useMemo(() => {
     let matched = 0;
     let custom = 0;
@@ -139,6 +170,8 @@ export function GoodreadsImportPlan({
     let matchingCount = 0;
     let committed = 0;
     let eligible = 0;
+    let existingCount = 0;
+    let updatedReady = 0;
     for (const row of rows) {
       if (row.status === "matched") matched++;
       else if (row.status === "custom") custom++;
@@ -146,6 +179,9 @@ export function GoodreadsImportPlan({
       else if (row.status === "matching") matchingCount++;
       else pending++;
       if (row.committed) committed++;
+      if (row.existing && row.match && row.status !== "unmatched" && row.status !== "pending" && row.status !== "matching") {
+        existingCount++;
+      }
       if (
         row.match &&
         !row.committed &&
@@ -154,9 +190,20 @@ export function GoodreadsImportPlan({
         row.status !== "matching"
       ) {
         eligible++;
+        if (row.existing) updatedReady++;
       }
     }
-    return { matched, custom, unmatched, pending, matchingCount, committed, eligible };
+    return {
+      matched,
+      custom,
+      unmatched,
+      pending,
+      matchingCount,
+      committed,
+      eligible,
+      existingCount,
+      updatedReady,
+    };
   }, [rows]);
 
   const resetAll = () => {
@@ -228,7 +275,7 @@ export function GoodreadsImportPlan({
     setRows((prev) =>
       prev.map((row) =>
         indexSet.has(row.index)
-          ? { ...row, status: "pending", match: null, error: undefined }
+          ? { ...row, status: "pending", match: null, existing: null, error: undefined }
           : row
       )
     );
@@ -252,9 +299,11 @@ export function GoodreadsImportPlan({
           const match = await matchGoodreadsBook(book);
           if (abortRef.current || runIdRef.current !== runId) break;
           if (match) {
-            patchRow(index, { status: "matched", match, error: undefined });
+            const existing = await lookupDuplicate(book, match);
+            if (abortRef.current || runIdRef.current !== runId) break;
+            patchRow(index, { status: "matched", match, existing, error: undefined });
           } else {
-            patchRow(index, { status: "unmatched", match: null });
+            patchRow(index, { status: "unmatched", match: null, existing: null });
           }
         } catch (err) {
           if (abortRef.current || runIdRef.current !== runId) break;
@@ -320,17 +369,21 @@ export function GoodreadsImportPlan({
     onNotify?.("Goodreads matching cancelled — progress saved");
   };
 
-  const handleUseCustom = (index: number) => {
+  const handleUseCustom = async (index: number) => {
     const book = parsed?.items[index];
     if (!book) return;
+    const match = customMatchForBook(book, index);
     patchRow(index, {
       status: "custom",
-      match: customMatchForBook(book, index),
+      match,
+      existing: null,
       error: undefined,
       committed: false,
     });
     setOverrideIndex(null);
     if (phase === "done" || phase === "idle") setPhase("matched");
+    const existing = await lookupDuplicate(book, match);
+    patchRowExisting(index, match, existing);
   };
 
   const openOverride = (index: number) => {
@@ -365,15 +418,22 @@ export function GoodreadsImportPlan({
     }
   };
 
-  const handlePickOverride = (index: number, bookItem: BookItem) => {
+  const handlePickOverride = async (index: number, bookItem: BookItem) => {
+    const match = bookItemToGoodreadsMatch(bookItem, 2);
     patchRow(index, {
       status: "matched",
-      match: bookItemToGoodreadsMatch(bookItem, 2),
+      match,
+      existing: null,
       error: undefined,
       committed: false,
     });
     setOverrideIndex(null);
     if (phase === "done") setPhase("matched");
+    const book = parsed?.items[index];
+    if (book) {
+      const existing = await lookupDuplicate(book, match);
+      patchRowExisting(index, match, existing);
+    }
   };
 
   const handleCommit = async () => {
@@ -395,6 +455,7 @@ export function GoodreadsImportPlan({
 
     const summary: CommitSummary = {
       imported: 0,
+      updated: 0,
       diaryEntries: 0,
       listsUpdated: 0,
       failed: 0,
@@ -415,7 +476,8 @@ export function GoodreadsImportPlan({
           );
           mediaByIndex.set(row.index, mediaId);
           patchRow(row.index, { committed: true });
-          summary.imported++;
+          if (row.existing) summary.updated++;
+          else summary.imported++;
 
           if (includeDiary) {
             const entry = toSaveEntryInput(mediaId, row.book);
@@ -527,9 +589,12 @@ export function GoodreadsImportPlan({
     setResult(summary);
     setPhase("done");
     setProgress(null);
-    if (summary.imported > 0) {
+    const totalImported = summary.imported + summary.updated;
+    if (totalImported > 0) {
       onNotify?.(
-        `Imported ${summary.imported} book${summary.imported === 1 ? "" : "s"} from Goodreads`
+        summary.updated > 0
+          ? `Imported ${totalImported} book${totalImported === 1 ? "" : "s"} from Goodreads - ${summary.updated} already in library, updated`
+          : `Imported ${summary.imported} book${summary.imported === 1 ? "" : "s"} from Goodreads`
       );
     }
   };
@@ -624,8 +689,13 @@ export function GoodreadsImportPlan({
             <span>{parsed.currentlyReadingCount} reading</span>
             <span>{parsed.toReadCount} to read</span>
             <span>{parsed.ratedCount} rated</span>
+            {stats.existingCount > 0 && (
+              <span className="ml-auto text-emerald-300">
+                {stats.existingCount} already in library
+              </span>
+            )}
             {rows.length > 0 && (
-              <span className="ml-auto">
+              <span className={stats.existingCount > 0 ? undefined : "ml-auto"}>
                 {stats.matched + stats.custom} ready · {stats.unmatched} unmatched ·{" "}
                 {stats.pending + stats.matchingCount} pending
               </span>
@@ -744,7 +814,9 @@ export function GoodreadsImportPlan({
                 )}
                 {committing
                   ? "Importing..."
-                  : `Import ${stats.eligible} book${stats.eligible === 1 ? "" : "s"}`}
+                  : stats.updatedReady > 0
+                    ? `Import ${stats.eligible} book${stats.eligible === 1 ? "" : "s"} (${stats.updatedReady} update${stats.updatedReady === 1 ? "" : "s"})`
+                    : `Import ${stats.eligible} book${stats.eligible === 1 ? "" : "s"}`}
               </Button>
             )}
 
@@ -761,7 +833,10 @@ export function GoodreadsImportPlan({
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[hsl(var(--foreground))]">
                 <span className="flex items-center gap-1.5 font-medium text-emerald-300">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  {result.imported} book{result.imported === 1 ? "" : "s"} imported
+                  {result.imported} new book{result.imported === 1 ? "" : "s"}
+                  {result.updated > 0
+                    ? `, ${result.updated} existing book${result.updated === 1 ? "" : "s"} updated`
+                    : ""}
                 </span>
                 {includeDiary && <span>{result.diaryEntries} diary entries</span>}
                 {createShelfLists && <span>{result.listsUpdated} lists updated</span>}
@@ -847,6 +922,16 @@ export function GoodreadsImportPlan({
                             <Badge variant="secondary" className="text-[10px]">
                               {tierLabel}
                             </Badge>
+                            {row.existing && (
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px] text-emerald-300"
+                              >
+                                {row.committed
+                                  ? "Updated in library"
+                                  : "In library - will update"}
+                              </Badge>
+                            )}
                             {match.source !== "custom" && (
                               <span className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">
                                 {match.title}
@@ -890,7 +975,7 @@ export function GoodreadsImportPlan({
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => handleUseCustom(row.index)}
+                            onClick={() => void handleUseCustom(row.index)}
                             className="h-7 px-2 text-[11px]"
                           >
                             Import as Custom Book
@@ -1000,9 +1085,11 @@ export function GoodreadsImportPlan({
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() =>
-                        overrideIndex != null && handlePickOverride(overrideIndex, item)
-                      }
+                      onClick={() => {
+                        if (overrideIndex != null) {
+                          void handlePickOverride(overrideIndex, item);
+                        }
+                      }}
                       className="h-7 shrink-0 px-2 text-[11px]"
                     >
                       Use Match
@@ -1018,7 +1105,9 @@ export function GoodreadsImportPlan({
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => overrideIndex != null && handleUseCustom(overrideIndex)}
+                  onClick={() => {
+                    if (overrideIndex != null) void handleUseCustom(overrideIndex);
+                  }}
                   className="h-7 shrink-0 px-2.5 text-[11px]"
                 >
                   Import as Custom Book

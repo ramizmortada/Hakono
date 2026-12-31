@@ -271,6 +271,27 @@ pub(crate) fn merge_media_item_conn(
     )
     .map_err(map_err)?;
 
+    // Per-book reading state: progress rows are keyed by (media_item_id,
+    // file_path) so copy-then-delete keeps the target's row when both exist.
+    conn.execute(
+        "INSERT OR IGNORE INTO reading_progress
+            (media_item_id, file_path, current_page, total_pages, scroll_top, last_sentence_index, pdf_page_offset, is_primary, updated_at)
+         SELECT ?1, file_path, current_page, total_pages, scroll_top, last_sentence_index, pdf_page_offset, is_primary, updated_at
+         FROM reading_progress WHERE media_item_id = ?2",
+        params![target_id, source_id],
+    )
+    .map_err(map_err)?;
+    conn.execute(
+        "DELETE FROM reading_progress WHERE media_item_id = ?1",
+        params![source_id],
+    )
+    .map_err(map_err)?;
+    conn.execute(
+        "UPDATE book_chapter_bookmarks SET media_item_id = ?1 WHERE media_item_id = ?2",
+        params![target_id, source_id],
+    )
+    .map_err(map_err)?;
+
     // A local wishlist row keyed to the source title follows it to the target
     // unless the target already has one.
     conn.execute(

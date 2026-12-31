@@ -1,7 +1,8 @@
 use crate::metadata::provider::download_and_cache_image;
 use crate::models::{
-    AddBookChapterBookmarkInput, BookChapterBookmark, MediaItem, ReadingProgress,
-    SaveReadingProgressInput, SwitchBookEditionInput, TrackBookInput, UpdateBookProgressInput,
+    AddBookChapterBookmarkInput, BookChapterBookmark, BookDuplicateInfo, MediaItem,
+    MergeDuplicateBooksResult, ReadingProgress, SaveReadingProgressInput, SwitchBookEditionInput,
+    TrackBookInput, UpdateBookProgressInput,
 };
 use crate::AppState;
 use serde::{Deserialize, Serialize};
@@ -620,6 +621,30 @@ pub(crate) async fn apply_book_metadata_match(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Check whether tracking this book would update an existing library row.
+#[tauri::command]
+pub(crate) async fn find_book_duplicate(
+    state: State<'_, AppState>,
+    input: TrackBookInput,
+) -> Result<Option<BookDuplicateInfo>, String> {
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || db.find_book_duplicate(&input))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Merge existing duplicate book rows in the library using the same safe
+/// matching rules as tracking (provider id, ISBN, guarded title/author).
+#[tauri::command]
+pub(crate) async fn merge_duplicate_books(
+    state: State<'_, AppState>,
+) -> Result<MergeDuplicateBooksResult, String> {
+    let db = state.db.clone();
+    tokio::task::spawn_blocking(move || db.merge_duplicate_books())
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

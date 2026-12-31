@@ -754,6 +754,16 @@ export interface TrackBookInput {
   current_page?: number | null;
 }
 
+export interface BookDuplicateInfo {
+  id: number;
+  title: string;
+  matched_by: "work_id" | "isbn" | "title_author";
+}
+
+export interface MergeDuplicateBooksResult {
+  merged: number;
+}
+
 export interface UpdateBookProgressInput {
   media_id: number;
   current_page: number;

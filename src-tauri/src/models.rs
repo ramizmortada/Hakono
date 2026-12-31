@@ -1776,6 +1776,22 @@ pub struct TrackBookInput {
     pub current_page: Option<i32>,
 }
 
+/// An existing library book that an import/track would update instead of
+/// inserting as a new row.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BookDuplicateInfo {
+    pub id: i64,
+    pub title: String,
+    /// "work_id", "isbn", or "title_author".
+    pub matched_by: String,
+}
+
+/// Outcome of merging duplicate book rows in the library.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MergeDuplicateBooksResult {
+    pub merged: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateBookProgressInput {
     pub media_id: i64,

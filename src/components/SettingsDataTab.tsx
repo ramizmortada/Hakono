@@ -32,6 +32,7 @@ import {
 import { parseTraktFile, type ParsedTraktFile } from "@/lib/trakt";
 import { LetterboxdImportPlan } from "@/components/settings/LetterboxdImportPlan";
 import { GoodreadsImportPlan } from "@/components/settings/GoodreadsImportPlan";
+import { BookDuplicatesAction } from "@/components/settings/BookDuplicatesAction";
 import type { MediaItem, PlannedPriority, Tier, TrackStatus } from "@/types";
 
 type ExportScope = "all" | "movie" | "tv";
@@ -1305,6 +1306,8 @@ export function SettingsDataTab({ onNotify }: SettingsDataTabProps) {
           </>
         )}
       </section>
+
+      <BookDuplicatesAction onNotify={onNotify} />
     </div>
   );
 }

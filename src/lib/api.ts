@@ -28,6 +28,8 @@ import type {
   ListMediaInput,
   AddBookChapterBookmarkInput,
   BookChapterBookmark,
+  BookDuplicateInfo,
+  MergeDuplicateBooksResult,
   ReadingProgress,
   OcrPageRecord,
   SaveOcrPageInput,
@@ -138,6 +140,10 @@ export const api = {
     invoke<number>("track_book", { input }),
   applyBookMetadataMatch: (mediaId: number, input: TrackBookInput) =>
     invoke<number>("apply_book_metadata_match", { mediaId, input }),
+  findBookDuplicate: (input: TrackBookInput) =>
+    invoke<BookDuplicateInfo | null>("find_book_duplicate", { input }),
+  mergeDuplicateBooks: () =>
+    invoke<MergeDuplicateBooksResult>("merge_duplicate_books"),
   getReadingProgress: (mediaId: number, filePath: string) =>
     invoke<ReadingProgress | null>("get_reading_progress", { mediaId, filePath }),
   listReadingProgressForMedia: (mediaId: number) =>

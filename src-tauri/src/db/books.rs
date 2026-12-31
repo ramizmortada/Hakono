@@ -1,10 +1,12 @@
 use super::Database;
 use crate::models::{
-    AddBookChapterBookmarkInput, BookChapterBookmark, MediaItem, ReadingProgress,
-    SaveReadingProgressInput, SwitchBookEditionInput, TrackBookInput, UpdateBookProgressInput,
+    AddBookChapterBookmarkInput, BookChapterBookmark, BookDuplicateInfo, MediaItem,
+    MergeDuplicateBooksResult, ReadingProgress, SaveReadingProgressInput, SwitchBookEditionInput,
+    TrackBookInput, UpdateBookProgressInput,
 };
 use chrono::Utc;
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::HashSet;
 
 /// Bump when the OCR pipeline changes in a way that invalidates cached text
 /// (language handling, cleanup/normalization). Rows with older versions are
@@ -23,7 +25,470 @@ fn normalize_bookmark_title(raw: &str, page: i32) -> String {
     }
 }
 
+/// How an incoming tracked book matched an existing library row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BookTrackMatch {
+    WorkId,
+    Isbn,
+    TitleAuthor,
+}
+
+/// True when a book's `work_id` comes from a real provider (e.g. an Open
+/// Library work key) rather than a synthetic Goodreads/custom fallback id.
+pub(crate) fn is_real_book_work_id(work_id: &str) -> bool {
+    let w = work_id.trim();
+    !w.is_empty() && !w.starts_with("goodreads") && !w.starts_with("custom:")
+}
+
+/// Normalize an ISBN-10/ISBN-13 (hyphens and spaces ignored) to ISBN-13 form
+/// so both forms compare equal.
+fn normalize_isbn_key(raw: &str) -> Option<String> {
+    let compact: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    match compact.len() {
+        13 if compact.chars().all(|c| c.is_ascii_digit()) => Some(compact),
+        10 => {
+            let first_nine = &compact[..9];
+            let check = compact[9..].chars().next()?;
+            if !first_nine.chars().all(|c| c.is_ascii_digit())
+                || !(check.is_ascii_digit() || check == 'X')
+            {
+                return None;
+            }
+            let body = format!("978{first_nine}");
+            let sum: u32 = body
+                .chars()
+                .enumerate()
+                .map(|(i, c)| c.to_digit(10).unwrap_or(0) * if i % 2 == 0 { 1 } else { 3 })
+                .sum();
+            Some(format!("{body}{}", (10 - (sum % 10)) % 10))
+        }
+        _ => None,
+    }
+}
+
+/// Normalized primary-author key (first author only, lowercase, Arabic
+/// diacritics removed, punctuation collapsed to single spaces).
+fn normalize_author_key(raw: &str) -> String {
+    let primary = raw.split(',').next().unwrap_or("").trim();
+    let cleaned: String = primary
+        .chars()
+        .filter(|c| !matches!(*c, '\u{064B}'..='\u{0652}' | '\u{0670}' | '\u{0640}'))
+        .flat_map(|c| c.to_lowercase())
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn author_keys_compatible(a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let ta: Vec<&str> = a.split_whitespace().collect();
+    let tb: Vec<&str> = b.split_whitespace().collect();
+    if ta.is_empty() || tb.is_empty() {
+        return false;
+    }
+    // Same surname when both names have a given name + surname.
+    if ta.len() >= 2 && tb.len() >= 2 && ta.last() == tb.last() {
+        return true;
+    }
+    let (shorter, longer) = if ta.len() <= tb.len() {
+        (&ta, &tb)
+    } else {
+        (&tb, &ta)
+    };
+    let short_key = shorter.join(" ");
+    short_key.chars().count() >= 3 && longer.join(" ").contains(&short_key)
+}
+
+fn normalize_title_key(raw: &str) -> String {
+    crate::parser::normalize_book_title_tokens(raw).join(" ")
+}
+
+/// True when a multi-word shorter title is the complete leading phrase of the
+/// longer one (e.g. "Atomic Habits" vs "Atomic Habits: An Easy & Proven Way").
+/// Only used for title/author merging, where the author already matched and no
+/// two distinct provider work ids compete.
+fn title_prefix_compatible(a: &str, b: &str) -> bool {
+    let ta: Vec<&str> = a.split_whitespace().collect();
+    let tb: Vec<&str> = b.split_whitespace().collect();
+    let (shorter, longer) = if ta.len() <= tb.len() {
+        (&ta, &tb)
+    } else {
+        (&tb, &ta)
+    };
+    shorter.len() >= 2 && longer.len() > shorter.len() && longer.starts_with(shorter)
+}
+
+struct BookTrackCandidate {
+    id: i64,
+    work_id: Option<String>,
+    external_id: Option<String>,
+    title: String,
+    author: Option<String>,
+    isbn: Option<String>,
+}
+
+fn load_book_track_candidates(
+    conn: &Connection,
+    exclude_id: Option<i64>,
+) -> Result<Vec<BookTrackCandidate>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, work_id, external_id, title, director, isbn
+             FROM media_items WHERE media_type = 'book' ORDER BY id",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(BookTrackCandidate {
+                id: r.get(0)?,
+                work_id: r.get(1)?,
+                external_id: r.get(2)?,
+                title: r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                author: r.get(4)?,
+                isbn: r.get(5)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        let c = row.map_err(|e| e.to_string())?;
+        if Some(c.id) != exclude_id {
+            out.push(c);
+        }
+    }
+    Ok(out)
+}
+
+/// Find the existing book row a tracked/imported book belongs to, so tracking
+/// updates or merges instead of creating a duplicate. Resolution order:
+/// exact provider id, then normalized ISBN, then title + author (only when at
+/// least one side has no real Open Library work id, so distinct provider works
+/// that happen to share a title are never conflated).
+pub(crate) fn find_book_track_target(
+    conn: &Connection,
+    work_id: &str,
+    isbn: Option<&str>,
+    title: &str,
+    author: Option<&str>,
+    exclude_id: Option<i64>,
+) -> Result<Option<(i64, BookTrackMatch)>, String> {
+    let work_id = work_id.trim();
+    let candidates = load_book_track_candidates(conn, exclude_id)?;
+
+    // 1. Exact provider/work id (or a legacy row whose external_id holds it).
+    if !work_id.is_empty() {
+        if let Some(c) = candidates.iter().find(|c| {
+            c.work_id.as_deref().map(str::trim) == Some(work_id)
+                || c.external_id.as_deref().map(str::trim) == Some(work_id)
+        }) {
+            return Ok(Some((c.id, BookTrackMatch::WorkId)));
+        }
+    }
+
+    // 2. Same ISBN-13 after normalizing 10-digit forms.
+    if let Some(incoming_isbn) = isbn.and_then(normalize_isbn_key) {
+        let mut matches: Vec<&BookTrackCandidate> = candidates
+            .iter()
+            .filter(|c| {
+                c.isbn
+                    .as_deref()
+                    .and_then(normalize_isbn_key)
+                    .as_deref()
+                    == Some(incoming_isbn.as_str())
+            })
+            .collect();
+        if !matches.is_empty() {
+            // Prefer the row that already has real provider metadata.
+            matches.sort_by_key(|c| {
+                (
+                    !c.work_id
+                        .as_deref()
+                        .map(is_real_book_work_id)
+                        .unwrap_or(false),
+                    c.id,
+                )
+            });
+            return Ok(Some((matches[0].id, BookTrackMatch::Isbn)));
+        }
+    }
+
+    // 3. Compatible title + author, guarded against merging two distinct
+    //    real provider works.
+    let incoming_title = normalize_title_key(title);
+    if incoming_title.is_empty() {
+        return Ok(None);
+    }
+    let incoming_author = author
+        .map(normalize_author_key)
+        .filter(|a| !a.is_empty());
+    let incoming_real = is_real_book_work_id(work_id);
+
+    let mut best: Option<(bool, bool, i64)> = None;
+    for c in &candidates {
+        let c_work = c.work_id.as_deref().unwrap_or("").trim();
+        let c_real = is_real_book_work_id(c_work);
+        if incoming_real && c_real && c_work != work_id {
+            continue;
+        }
+        let c_title = normalize_title_key(&c.title);
+        if c_title.is_empty() {
+            continue;
+        }
+        let exact_title = c_title == incoming_title;
+        if !exact_title
+            && !crate::parser::book_group_keys_compatible(&c_title, &incoming_title)
+            && !title_prefix_compatible(&c_title, &incoming_title)
+        {
+            continue;
+        }
+        let c_author = c
+            .author
+            .as_deref()
+            .map(normalize_author_key)
+            .filter(|a| !a.is_empty());
+        match (&incoming_author, &c_author) {
+            (Some(a), Some(b)) => {
+                if !author_keys_compatible(a, b) {
+                    continue;
+                }
+            }
+            // Missing author on either side: only an exact title match merges.
+            _ => {
+                if !exact_title {
+                    continue;
+                }
+            }
+        }
+        let key = (!c_real, !exact_title, c.id);
+        if best.map(|b| key < b).unwrap_or(true) {
+            best = Some(key);
+        }
+    }
+    Ok(best.map(|(_, _, id)| (id, BookTrackMatch::TitleAuthor)))
+}
+
+/// After merging a duplicate row into its survivor, let the survivor inherit
+/// the removed row's identity when it is equal or stronger: a real provider
+/// work id always wins over a synthetic/empty one, an empty work id takes any
+/// incoming id, and a missing ISBN is filled in.
+fn upgrade_merged_book_identity(
+    conn: &Connection,
+    survivor_id: i64,
+    source_work: Option<&str>,
+    source_external: Option<&str>,
+    source_isbn: Option<&str>,
+    now: &str,
+) -> Result<(), String> {
+    let row: Option<(Option<String>, Option<String>, Option<String>)> = conn
+        .query_row(
+            "SELECT work_id, external_id, isbn FROM media_items WHERE id = ?1",
+            params![survivor_id],
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let Some((survivor_work, survivor_external, survivor_isbn)) = row else {
+        return Ok(());
+    };
+    let survivor_work_trim = survivor_work.as_deref().unwrap_or("").trim().to_string();
+    let survivor_real = is_real_book_work_id(&survivor_work_trim);
+    let source_work_trim = source_work.unwrap_or("").trim();
+    let source_real = is_real_book_work_id(source_work_trim);
+    let source_external_trim = source_external.unwrap_or("").trim();
+
+    let mut new_work: Option<String> = None;
+    let mut new_external: Option<String> = None;
+    if !source_work_trim.is_empty()
+        && (survivor_work_trim.is_empty() || (source_real && !survivor_real))
+    {
+        new_work = Some(source_work_trim.to_string());
+        let survivor_ext = survivor_external.as_deref().unwrap_or("").trim();
+        if survivor_ext.is_empty() || survivor_ext == survivor_work_trim {
+            new_external = Some(if !source_external_trim.is_empty() {
+                source_external_trim.to_string()
+            } else {
+                source_work_trim.to_string()
+            });
+        }
+    }
+    let new_isbn = if survivor_isbn.as_deref().unwrap_or("").trim().is_empty() {
+        source_isbn
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    } else {
+        None
+    };
+
+    if new_work.is_none() && new_external.is_none() && new_isbn.is_none() {
+        return Ok(());
+    }
+    conn.execute(
+        "UPDATE media_items SET
+            work_id = COALESCE(?1, work_id),
+            external_id = COALESCE(?2, external_id),
+            isbn = COALESCE(?3, isbn),
+            updated_at = ?4
+         WHERE id = ?5",
+        params![new_work, new_external, new_isbn, now, survivor_id],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 impl Database {
+    /// Report whether tracking `input` would update an existing library row.
+    pub fn find_book_duplicate(
+        &self,
+        input: &TrackBookInput,
+    ) -> Result<Option<BookDuplicateInfo>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let Some((id, matched)) = find_book_track_target(
+            &conn,
+            &input.work_id,
+            input.isbn.as_deref(),
+            &input.title,
+            input.authors.first().map(String::as_str),
+            None,
+        )?
+        else {
+            return Ok(None);
+        };
+        let title: Option<String> = conn
+            .query_row(
+                "SELECT title FROM media_items WHERE id = ?1",
+                params![id],
+                |r| r.get::<_, Option<String>>(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten();
+        Ok(Some(BookDuplicateInfo {
+            id,
+            title: title.unwrap_or_default(),
+            matched_by: match matched {
+                BookTrackMatch::WorkId => "work_id",
+                BookTrackMatch::Isbn => "isbn",
+                BookTrackMatch::TitleAuthor => "title_author",
+            }
+            .to_string(),
+        }))
+    }
+
+    /// Merge existing duplicate book rows using the same safe rules as
+    /// tracking: exact provider id, normalized ISBN, or guarded title/author
+    /// (never two distinct real provider works). Files, diary entries, lists,
+    /// reading progress, and chapter bookmarks follow the survivor.
+    pub fn merge_duplicate_books(&self) -> Result<MergeDuplicateBooksResult, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now = Utc::now().to_rfc3339();
+        let candidates = load_book_track_candidates(&conn, None)?;
+        let mut order: Vec<&BookTrackCandidate> = candidates.iter().collect();
+        // Fold weaker rows into stronger ones: rows without a real provider id
+        // first, and higher ids before lower ones, so the survivor (real id,
+        // then lowest id) is matched last against whatever remains.
+        order.sort_by_key(|c| {
+            let real = c
+                .work_id
+                .as_deref()
+                .map(is_real_book_work_id)
+                .unwrap_or(false);
+            (real, std::cmp::Reverse(c.id))
+        });
+
+        let mut merged = 0usize;
+        let mut removed: HashSet<i64> = HashSet::new();
+        for c in order {
+            if removed.contains(&c.id) {
+                continue;
+            }
+            let Some((other_id, _)) = find_book_track_target(
+                &conn,
+                c.work_id.as_deref().unwrap_or(""),
+                c.isbn.as_deref(),
+                &c.title,
+                c.author.as_deref(),
+                Some(c.id),
+            )?
+            else {
+                continue;
+            };
+            if other_id == c.id || removed.contains(&other_id) {
+                continue;
+            }
+            let work_of = |id: i64| -> Result<Option<String>, String> {
+                Ok(conn
+                    .query_row(
+                        "SELECT work_id FROM media_items WHERE id = ?1",
+                        params![id],
+                        |r| r.get::<_, Option<String>>(0),
+                    )
+                    .optional()
+                    .map_err(|e| e.to_string())?
+                    .flatten())
+            };
+            let c_work = work_of(c.id)?;
+            let other_work = work_of(other_id)?;
+            let c_real = c_work
+                .as_deref()
+                .map(is_real_book_work_id)
+                .unwrap_or(false);
+            let other_real = other_work
+                .as_deref()
+                .map(is_real_book_work_id)
+                .unwrap_or(false);
+            let (survivor, source) = if c_real && !other_real {
+                (c.id, other_id)
+            } else if !c_real && other_real {
+                (other_id, c.id)
+            } else {
+                (c.id.min(other_id), c.id.max(other_id))
+            };
+
+            let source_identity: Option<(Option<String>, Option<String>, Option<String>)> = conn
+                .query_row(
+                    "SELECT work_id, external_id, isbn FROM media_items WHERE id = ?1",
+                    params![source],
+                    |r| {
+                        Ok((
+                            r.get::<_, Option<String>>(0)?,
+                            r.get::<_, Option<String>>(1)?,
+                            r.get::<_, Option<String>>(2)?,
+                        ))
+                    },
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            let Some((source_work, source_external, source_isbn)) = source_identity else {
+                continue;
+            };
+            super::media::merge_media_item_conn(&conn, source, survivor, &now)?;
+            upgrade_merged_book_identity(
+                &conn,
+                survivor,
+                source_work.as_deref(),
+                source_external.as_deref(),
+                source_isbn.as_deref(),
+                &now,
+            )?;
+            removed.insert(source);
+            merged += 1;
+        }
+        Ok(MergeDuplicateBooksResult { merged })
+    }
+
     pub fn find_book_by_work_id(&self, work_id: &str) -> Result<Option<i64>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.query_row(
@@ -53,14 +518,17 @@ impl Database {
 
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let now = Utc::now().to_rfc3339();
-        let existing_id: Option<i64> = conn
-            .query_row(
-                "SELECT id FROM media_items WHERE work_id = ?1 AND media_type = 'book' LIMIT 1",
-                params![work_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())?;
+        // Resolve the existing row by provider id, ISBN, or title/author so a
+        // re-import or a scanned book never turns into a duplicate row.
+        let existing_id: Option<i64> = find_book_track_target(
+            &conn,
+            work_id,
+            input.isbn.as_deref(),
+            &input.title,
+            input.authors.first().map(String::as_str),
+            None,
+        )?
+        .map(|(id, _)| id);
 
         let authors_str = input
             .authors
@@ -189,6 +657,38 @@ impl Database {
             conn.last_insert_rowid()
         };
 
+        // Merging through ISBN/title can attach a real provider id (e.g. OL…W)
+        // to a row that only had a synthetic Goodreads/custom id. Upgrade it so
+        // future lookups and re-imports hit the same row.
+        if existing_id.is_some() && is_real_book_work_id(work_id) {
+            let survivor_work: Option<String> = conn
+                .query_row(
+                    "SELECT work_id FROM media_items WHERE id = ?1",
+                    params![media_id],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?
+                .flatten();
+            let survivor_real = survivor_work
+                .as_deref()
+                .map(is_real_book_work_id)
+                .unwrap_or(false);
+            if !survivor_real {
+                conn.execute(
+                    "UPDATE media_items SET
+                        work_id = ?1,
+                        external_id = CASE
+                            WHEN external_id IS NULL OR external_id = '' OR external_id = work_id
+                            THEN ?1 ELSE external_id END,
+                        updated_at = ?2
+                     WHERE id = ?3",
+                    params![work_id, now, media_id],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
+
         // Upsert authors into unified `people` + `credits` tables without duplicating existing people.
         for (pos, raw_author) in input.authors.iter().enumerate() {
             let author_name = raw_author
@@ -296,17 +796,19 @@ impl Database {
         }
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let now = Utc::now().to_rfc3339();
-        // If another book row already owns this work_id (e.g. a scanned local
-        // PDF matching an already-tracked Goodreads book), merge files, entries,
-        // lists, and tracking state into the existing row instead of duplicating.
-        let existing_id: Option<i64> = conn
-            .query_row(
-                "SELECT id FROM media_items WHERE work_id = ?1 AND media_type = 'book' AND id != ?2 LIMIT 1",
-                params![work_id, media_id],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())?;
+        // If another book row already owns this work_id, ISBN, or title/author
+        // (e.g. a scanned local PDF matching an already-tracked Goodreads book),
+        // merge files, entries, lists, and tracking state into the existing row
+        // instead of duplicating.
+        let existing_id: Option<i64> = find_book_track_target(
+            &conn,
+            work_id,
+            input.isbn.as_deref(),
+            &input.title,
+            input.authors.first().map(String::as_str),
+            Some(media_id),
+        )?
+        .map(|(id, _)| id);
         let target_id = if let Some(eid) = existing_id {
             super::media::merge_media_item_conn(&conn, media_id, eid, &now)?;
             eid
@@ -1236,3 +1738,479 @@ impl Database {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::TrackBookInput;
+
+    struct TestDb {
+        db: Database,
+        dir: std::path::PathBuf,
+    }
+
+    impl Drop for TestDb {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    fn test_db(name: &str) -> TestDb {
+        let dir = std::env::temp_dir().join(format!(
+            "watchflow_book_dedupe_{}_{}_{}",
+            name,
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::init(dir.join("test.db")).unwrap();
+        TestDb { db, dir }
+    }
+
+    fn input(work_id: &str, title: &str, author: &str, isbn: Option<&str>) -> TrackBookInput {
+        TrackBookInput {
+            work_id: work_id.to_string(),
+            title: title.to_string(),
+            authors: if author.is_empty() {
+                vec![]
+            } else {
+                vec![author.to_string()]
+            },
+            author_ids: None,
+            year: None,
+            overview: None,
+            genres: vec!["Fiction".to_string()],
+            themes: vec![],
+            rating: None,
+            cover_url: None,
+            edition_id: None,
+            isbn: isbn.map(str::to_string),
+            book_format: None,
+            edition_title: None,
+            page_count: None,
+            publishers: vec![],
+            publish_date: None,
+            status: Some("planned".to_string()),
+            want_to_watch: Some(true),
+            planned_priority: None,
+            tier: None,
+            current_page: None,
+        }
+    }
+
+    fn book_count(db: &Database) -> i64 {
+        let conn = db.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT COUNT(*) FROM media_items WHERE media_type = 'book'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    }
+
+    fn book_row(db: &Database, id: i64) -> (Option<String>, Option<String>, Option<String>) {
+        let conn = db.conn.lock().unwrap();
+        conn.query_row(
+            "SELECT work_id, external_id, isbn FROM media_items WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .unwrap()
+    }
+
+    fn insert_scanned_row(db: &Database, title: &str, author: Option<&str>, isbn: Option<&str>) -> i64 {
+        let conn = db.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO media_items (media_type, title, director, isbn, added_at)
+             VALUES ('book', ?1, ?2, ?3, '2026-01-01T00:00:00Z')",
+            params![title, author, isbn],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn track_book_same_work_id_updates_in_place() {
+        let t = test_db("same_work");
+        let first = t.db.track_book(&input("OL1W", "The Alchemist", "Paulo Coelho", None), None).unwrap();
+        let second = t.db.track_book(&input("OL1W", "The Alchemist", "Paulo Coelho", None), None).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(book_count(&t.db), 1);
+    }
+
+    #[test]
+    fn track_book_merges_isbn_10_and_13_across_work_ids_and_upgrades_work() {
+        let t = test_db("isbn");
+        let first = t
+            .db
+            .track_book(
+                &input("goodreads-work:1", "The Alchemist", "Paulo Coelho", Some("0143127748")),
+                None,
+            )
+            .unwrap();
+        let second = t
+            .db
+            .track_book(
+                &input("OL9W", "The Alchemist", "Paulo Coelho", Some("978-0-14-312774-1")),
+                None,
+            )
+            .unwrap();
+        assert_eq!(first, second, "ISBN match merges into the existing row");
+        assert_eq!(book_count(&t.db), 1);
+        let (work, external, _) = book_row(&t.db, first);
+        assert_eq!(work.as_deref(), Some("OL9W"), "merged row upgrades to the real work id");
+        assert_eq!(external.as_deref(), Some("OL9W"));
+    }
+
+    #[test]
+    fn track_book_does_not_overwrite_a_real_work_id_with_a_synthetic_one() {
+        let t = test_db("upgrade_real");
+        let first = t
+            .db
+            .track_book(&input("OL2W", "The Alchemist", "Paulo Coelho", Some("9780143127741")), None)
+            .unwrap();
+        let second = t
+            .db
+            .track_book(
+                &input("goodreads-work:2", "The Alchemist", "Paulo Coelho", Some("9780143127741")),
+                None,
+            )
+            .unwrap();
+        assert_eq!(first, second);
+        assert_eq!(book_count(&t.db), 1);
+        let (work, _, _) = book_row(&t.db, first);
+        assert_eq!(work.as_deref(), Some("OL2W"));
+    }
+
+    #[test]
+    fn track_book_merges_scanned_row_without_work_id_by_title_author() {
+        let t = test_db("scanned");
+        let scanned = insert_scanned_row(&t.db, "Atomic Habits", Some("James Clear"), None);
+        let tracked = t
+            .db
+            .track_book(&input("OL3W", "Atomic Habits", "James Clear", None), None)
+            .unwrap();
+        assert_eq!(scanned, tracked, "tracking reuses the scanned row");
+        assert_eq!(book_count(&t.db), 1);
+        let (work, external, _) = book_row(&t.db, tracked);
+        assert_eq!(work.as_deref(), Some("OL3W"));
+        assert_eq!(external.as_deref(), Some("OL3W"));
+    }
+
+    #[test]
+    fn track_book_merges_scanned_row_with_subtitle_variant() {
+        let t = test_db("subtitle");
+        let scanned = insert_scanned_row(&t.db, "Atomic Habits", Some("James Clear"), None);
+        let tracked = t
+            .db
+            .track_book(
+                &input("OL4W", "Atomic Habits: An Easy & Proven Way to Build Good Habits", "James Clear", None),
+                None,
+            )
+            .unwrap();
+        assert_eq!(scanned, tracked);
+        assert_eq!(book_count(&t.db), 1);
+    }
+
+    #[test]
+    fn track_book_does_not_merge_two_distinct_open_library_works() {
+        let t = test_db("two_real");
+        let a = t.db.track_book(&input("OL10W", "The Alchemist", "Paulo Coelho", None), None).unwrap();
+        let b = t.db.track_book(&input("OL11W", "The Alchemist", "Paulo Coelho", None), None).unwrap();
+        assert_ne!(a, b, "two different real provider works stay separate");
+        assert_eq!(book_count(&t.db), 2);
+    }
+
+    #[test]
+    fn track_book_merges_synthetic_work_id_into_existing_real_work() {
+        let t = test_db("synthetic_into_real");
+        let real = t.db.track_book(&input("OL12W", "The Alchemist", "Paulo Coelho", None), None).unwrap();
+        let synthetic = t
+            .db
+            .track_book(&input("goodreads-work:12", "The Alchemist", "Paulo Coelho", None), None)
+            .unwrap();
+        assert_eq!(real, synthetic);
+        assert_eq!(book_count(&t.db), 1);
+        let (work, _, _) = book_row(&t.db, real);
+        assert_eq!(work.as_deref(), Some("OL12W"));
+    }
+
+    #[test]
+    fn track_book_does_not_merge_different_titles_or_authors() {
+        let t = test_db("different");
+        let a = t.db.track_book(&input("OL20W", "The Alchemist", "Paulo Coelho", None), None).unwrap();
+        let b = t.db.track_book(&input("goodreads-work:20", "The Pilgrimage", "Paulo Coelho", None), None).unwrap();
+        let c = t.db.track_book(&input("custom:goodreads:3", "The Alchemist", "Someone Else", None), None).unwrap();
+        assert_ne!(a, b);
+        assert_ne!(a, c);
+        assert_eq!(book_count(&t.db), 3);
+    }
+
+    #[test]
+    fn track_book_merges_custom_row_without_author_only_on_exact_title() {
+        let t = test_db("no_author");
+        let custom = insert_scanned_row(&t.db, "1984", None, None);
+        let tracked = t
+            .db
+            .track_book(&input("OL30W", "1984", "George Orwell", None), None)
+            .unwrap();
+        assert_eq!(custom, tracked);
+        // A different title with the same missing author must not merge.
+        let other = t
+            .db
+            .track_book(&input("custom:goodreads:31", "Animal Farm", "George Orwell", None), None)
+            .unwrap();
+        assert_ne!(custom, other);
+        assert_eq!(book_count(&t.db), 2);
+    }
+
+    #[test]
+    fn apply_book_metadata_match_merges_by_isbn_into_existing_row() {
+        let t = test_db("apply_match");
+        let existing = t
+            .db
+            .track_book(&input("OL40W", "The Alchemist", "Paulo Coelho", Some("9780143127741")), None)
+            .unwrap();
+        let scanned = insert_scanned_row(&t.db, "Alchemist scan", Some("Paulo Coelho"), Some("0143127748"));
+        let mut matched = input("OL40W", "The Alchemist", "Paulo Coelho", Some("0143127748"));
+        matched.status = None;
+        matched.want_to_watch = None;
+        let result = t.db.apply_book_metadata_match(scanned, &matched, None).unwrap();
+        assert_eq!(result, existing);
+        assert_eq!(book_count(&t.db), 1, "the scanned row was merged into the tracked row");
+    }
+
+    fn insert_book_row(
+        db: &Database,
+        work_id: Option<&str>,
+        external_id: Option<&str>,
+        title: &str,
+        author: Option<&str>,
+        isbn: Option<&str>,
+    ) -> i64 {
+        let conn = db.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO media_items (media_type, work_id, external_id, title, director, isbn, added_at)
+             VALUES ('book', ?1, ?2, ?3, ?4, ?5, '2026-01-01T00:00:00Z')",
+            params![work_id, external_id, title, author, isbn],
+        )
+        .unwrap();
+        conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn find_book_duplicate_reports_existing_row_and_match_kind() {
+        let t = test_db("find_dup");
+        let existing = t
+            .db
+            .track_book(
+                &input("OL50W", "Dune", "Frank Herbert", Some("9780441172719")),
+                None,
+            )
+            .unwrap();
+
+        let by_work = t
+            .db
+            .find_book_duplicate(&input("OL50W", "Dune", "Frank Herbert", None))
+            .unwrap()
+            .expect("work id match");
+        assert_eq!(by_work.id, existing);
+        assert_eq!(by_work.matched_by, "work_id");
+        assert_eq!(by_work.title, "Dune");
+
+        let by_isbn = t
+            .db
+            .find_book_duplicate(&input(
+                "goodreads-work:50",
+                "Dune",
+                "Frank Herbert",
+                Some("978-0-441-17271-9"),
+            ))
+            .unwrap()
+            .expect("isbn match");
+        assert_eq!(by_isbn.id, existing);
+        assert_eq!(by_isbn.matched_by, "isbn");
+
+        let by_title = t
+            .db
+            .find_book_duplicate(&input("goodreads-work:51", "Dune", "Frank Herbert", None))
+            .unwrap()
+            .expect("title/author match");
+        assert_eq!(by_title.id, existing);
+        assert_eq!(by_title.matched_by, "title_author");
+
+        let fresh = t
+            .db
+            .find_book_duplicate(&input("OL99W", "Neuromancer", "William Gibson", None))
+            .unwrap();
+        assert!(fresh.is_none(), "a new book is not reported as a duplicate");
+    }
+
+    #[test]
+    fn merge_duplicate_books_moves_reading_state_and_keeps_distinct_works() {
+        let t = test_db("merge_state");
+        let real = t
+            .db
+            .track_book(
+                &input("OL60W", "Dune", "Frank Herbert", Some("9780441172719")),
+                None,
+            )
+            .unwrap();
+        let dup = insert_book_row(
+            &t.db,
+            Some("goodreads-work:60"),
+            None,
+            "Dune",
+            Some("Frank Herbert"),
+            None,
+        );
+        // A different real provider work with the same title must survive.
+        let other_real = insert_book_row(
+            &t.db,
+            Some("OL61W"),
+            Some("OL61W"),
+            "Dune",
+            Some("Frank Herbert"),
+            None,
+        );
+        assert_ne!(real, other_real);
+
+        {
+            let conn = t.db.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO reading_progress
+                    (media_item_id, file_path, current_page, total_pages, scroll_top,
+                     last_sentence_index, pdf_page_offset, is_primary, updated_at)
+                 VALUES (?1, '/books/dune.epub', 42, 500, 0, 0, 0, 1, '2026-01-01T00:00:00Z')",
+                params![dup],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO book_chapter_bookmarks
+                    (media_item_id, file_path, page, title, created_at, updated_at)
+                 VALUES (?1, '/books/dune.epub', 12, 'Chapter 12', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+                params![dup],
+            )
+            .unwrap();
+        }
+
+        let result = t.db.merge_duplicate_books().unwrap();
+        assert_eq!(result.merged, 1);
+        assert_eq!(book_count(&t.db), 2, "duplicate merged; distinct work kept");
+        let (work, _, _) = book_row(&t.db, real);
+        assert_eq!(work.as_deref(), Some("OL60W"));
+
+        {
+        let conn = t.db.conn.lock().unwrap();
+        let dup_left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM media_items WHERE id = ?1",
+                params![dup],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(dup_left, 0, "source row removed");
+        let (page, total): (i32, Option<i32>) = conn
+            .query_row(
+                "SELECT current_page, total_pages FROM reading_progress
+                 WHERE media_item_id = ?1 AND file_path = '/books/dune.epub'",
+                params![real],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((page, total), (42, Some(500)));
+        let bookmark_owner: i64 = conn
+            .query_row(
+                "SELECT media_item_id FROM book_chapter_bookmarks WHERE title = 'Chapter 12'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(bookmark_owner, real, "chapter bookmark follows the survivor");
+        let source_progress: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM reading_progress WHERE media_item_id = ?1",
+                params![dup],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(source_progress, 0);
+        }
+
+        // A second run is a no-op.
+        assert_eq!(t.db.merge_duplicate_books().unwrap().merged, 0);
+    }
+
+    #[test]
+    fn merge_duplicate_books_keeps_real_work_id_even_when_its_row_is_newer() {
+        let t = test_db("merge_upgrade");
+        let synthetic = insert_book_row(
+            &t.db,
+            Some("goodreads-work:70"),
+            Some("goodreads-work:70"),
+            "Dune",
+            Some("Frank Herbert"),
+            Some("9780441172719"),
+        );
+        let real = insert_book_row(
+            &t.db,
+            Some("OL70W"),
+            Some("OL70W"),
+            "Dune",
+            Some("Frank Herbert"),
+            None,
+        );
+        assert!(real > synthetic);
+
+        let result = t.db.merge_duplicate_books().unwrap();
+        assert_eq!(result.merged, 1);
+        assert_eq!(book_count(&t.db), 1);
+        let (work, external, isbn) = book_row(&t.db, real);
+        assert_eq!(work.as_deref(), Some("OL70W"), "real row survives");
+        assert_eq!(external.as_deref(), Some("OL70W"));
+        assert_eq!(isbn.as_deref(), Some("9780441172719"), "missing ISBN filled in");
+
+        let conn = t.db.conn.lock().unwrap();
+        let synthetic_left: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM media_items WHERE id = ?1",
+                params![synthetic],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(synthetic_left, 0);
+    }
+
+    #[test]
+    fn merge_duplicate_books_refuses_two_distinct_real_works() {
+        let t = test_db("merge_distinct");
+        insert_book_row(
+            &t.db,
+            Some("OL80W"),
+            Some("OL80W"),
+            "The Alchemist",
+            Some("Paulo Coelho"),
+            None,
+        );
+        insert_book_row(
+            &t.db,
+            Some("OL81W"),
+            Some("OL81W"),
+            "The Alchemist",
+            Some("Paulo Coelho"),
+            None,
+        );
+        let result = t.db.merge_duplicate_books().unwrap();
+        assert_eq!(result.merged, 0);
+        assert_eq!(book_count(&t.db), 2);
+    }
+}
+
+

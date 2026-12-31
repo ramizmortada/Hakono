@@ -461,6 +461,8 @@ pub fn run() {
             commands::books::fetch_goodreads_book_metadata,
             commands::books::track_book,
             commands::books::apply_book_metadata_match,
+            commands::books::find_book_duplicate,
+            commands::books::merge_duplicate_books,
             commands::books::get_reading_progress,
             commands::books::list_reading_progress_for_media,
             commands::books::save_reading_progress,
