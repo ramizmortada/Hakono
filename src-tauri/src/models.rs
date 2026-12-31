@@ -1914,6 +1914,104 @@ pub struct OcrPageRecord {
     pub cache_version: i64,
 }
 
+/// Runtime download status for the local TTS engine.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsRuntimeStatus {
+    pub installed: bool,
+    pub version: String,
+    pub zip_bytes: u64,
+    pub installed_bytes: u64,
+}
+
+/// One catalog voice annotated with its local install state.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsVoiceStatus {
+    pub id: String,
+    pub name: String,
+    pub language_tag: String,
+    pub language_name: String,
+    pub accent: String,
+    pub gender: String,
+    pub quality: String,
+    pub sample_rate: u32,
+    pub download_bytes: u64,
+    pub installed: bool,
+    pub installed_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsStatus {
+    pub runtime: TtsRuntimeStatus,
+    pub voices: Vec<TtsVoiceStatus>,
+    pub cache_bytes: i64,
+    pub cache_limit_bytes: i64,
+}
+
+/// One estimated word timing inside a synthesized sentence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsWordTiming {
+    pub text: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// Result of `tts_synthesize`: cached WAV path plus timing metadata.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsAudio {
+    pub key: String,
+    pub file_path: String,
+    pub duration_ms: i64,
+    pub word_timings: Vec<TtsWordTiming>,
+    pub cached: bool,
+    pub size_bytes: i64,
+}
+
+/// One sentence audio cache row (`tts_cache`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TtsCacheEntry {
+    pub key: String,
+    pub text_hash: String,
+    pub lang: String,
+    pub voice_id: String,
+    pub engine: String,
+    pub engine_version: String,
+    pub file_path: String,
+    pub duration_ms: i64,
+    pub word_timings_json: String,
+    pub size_bytes: i64,
+    pub last_used_at: String,
+    pub pinned: bool,
+}
+
+/// Per-document TTS resume anchor (`book_tts_progress`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BookTtsProgress {
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub page: i32,
+    pub sentence_index: i64,
+    pub sentence_text_hash: String,
+    pub voice_id: Option<String>,
+    pub engine: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveBookTtsProgressInput {
+    pub media_item_id: i64,
+    pub file_path: String,
+    pub page: i32,
+    pub sentence_index: i64,
+    pub sentence_text_hash: String,
+    pub voice_id: Option<String>,
+    pub engine: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveOcrPageInput {
     pub file_path: String,

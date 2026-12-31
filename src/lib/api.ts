@@ -1,4 +1,5 @@
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { GoodreadsBookMetadata } from "@/lib/goodreadsImport";
 import type {
   AiChatMessage,
@@ -31,7 +32,12 @@ import type {
   BookAudioProgress,
   BookChapterBookmark,
   BookDuplicateInfo,
+  BookTtsProgress,
   SaveBookAudioProgressInput,
+  SaveBookTtsProgressInput,
+  TtsAudio,
+  TtsComponentProgress,
+  TtsStatus,
   MergeDuplicateBooksResult,
   ReadingProgress,
   OcrPageRecord,
@@ -96,6 +102,15 @@ import type {
  */
 export function assetUrl(path: string): string {
   return convertFileSrc(path);
+}
+
+/** Subscribe to runtime/voice download progress events. */
+export function listenTtsComponentProgress(
+  handler: (progress: TtsComponentProgress) => void,
+): Promise<UnlistenFn> {
+  return listen<TtsComponentProgress>("tts-component-progress", (event) =>
+    handler(event.payload),
+  );
 }
 
 export function localImageUrl(path: string | null): string | null {
@@ -176,6 +191,22 @@ export const api = {
     invoke<BookAudioProgress[]>("list_book_audio_progress", { mediaId }),
   saveBookAudioProgress: (input: SaveBookAudioProgressInput) =>
     invoke<BookAudioProgress>("save_book_audio_progress", { input }),
+  ttsGetStatus: () => invoke<TtsStatus>("tts_get_status"),
+  ttsPrepareRuntime: () => invoke<TtsStatus>("tts_prepare_runtime"),
+  ttsDownloadVoice: (voiceId: string) =>
+    invoke<TtsStatus>("tts_download_voice", { voiceId }),
+  ttsRemoveVoice: (voiceId: string) =>
+    invoke<TtsStatus>("tts_remove_voice", { voiceId }),
+  ttsClearCache: () => invoke<TtsStatus>("tts_clear_cache"),
+  ttsSynthesize: (text: string, lang: string, voiceId: string) =>
+    invoke<TtsAudio>("tts_synthesize", { text, lang, voiceId }),
+  getBookTtsProgress: (mediaId: number, filePath: string) =>
+    invoke<BookTtsProgress | null>("get_book_tts_progress", {
+      mediaId,
+      filePath,
+    }),
+  saveBookTtsProgress: (input: SaveBookTtsProgressInput) =>
+    invoke<void>("save_book_tts_progress", { input }),
   listBookChapterBookmarks: (mediaId: number, filePath: string) =>
     invoke<BookChapterBookmark[]>("list_book_chapter_bookmarks", {
       mediaId,

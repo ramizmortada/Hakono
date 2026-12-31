@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import JSZip from "jszip";
 import { Loader2 } from "lucide-react";
 import type { ReaderTheme } from "./ReaderToolbar";
+import { loadEpubChapters } from "@/lib/reader/epubText";
 
 interface EpubReaderProps {
   bytes: Uint8Array;
@@ -10,6 +10,8 @@ interface EpubReaderProps {
   theme: ReaderTheme;
   onLoaded: (totalChapters: number) => void;
   onChapterChange: (chapter: number) => void;
+  /** Called with the cleaned chapter HTML once the EPUB has loaded. */
+  onChaptersLoaded?: (chapters: string[]) => void;
 }
 
 const THEME_CLASSES: Record<ReaderTheme, string> = {
@@ -17,32 +19,13 @@ const THEME_CLASSES: Record<ReaderTheme, string> = {
   light: "bg-[hsl(var(--card))] text-[hsl(var(--foreground))]",
 };
 
-function resolveZipPath(baseDir: string, href: string): string {
-  const cleanHref = decodeURIComponent(href.split("#")[0]);
-  if (!baseDir) return cleanHref.replace(/^\//, "");
-  const parts = `${baseDir}/${cleanHref}`.split("/");
-  const out: string[] = [];
-  for (const part of parts) {
-    if (!part || part === ".") continue;
-    if (part === "..") out.pop();
-    else out.push(part);
-  }
-  return out.join("/");
-}
-
-function extractReadableHtml(rawXhtml: string): string {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(rawXhtml, "text/html");
-  doc.querySelectorAll("script, style, iframe, object, embed, link").forEach((n) => n.remove());
-  return doc.body?.innerHTML || rawXhtml;
-}
-
 export function EpubReader({
   bytes,
   chapterIndex,
   fontSize,
   theme,
   onLoaded,
+  onChaptersLoaded,
 }: EpubReaderProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [chapters, setChapters] = useState<string[]>([]);
@@ -56,51 +39,12 @@ export function EpubReader({
 
     (async () => {
       try {
-        const zip = await JSZip.loadAsync(bytes);
-        const containerXml = await zip.file("META-INF/container.xml")?.async("string");
-        if (!containerXml) throw new Error("Missing META-INF/container.xml");
-        const parser = new DOMParser();
-        const containerDoc = parser.parseFromString(containerXml, "application/xml");
-        const rootfilePath = containerDoc
-          .querySelector("rootfile")
-          ?.getAttribute("full-path");
-        if (!rootfilePath) throw new Error("Missing OPF rootfile path");
-        const opfDir = rootfilePath.includes("/")
-          ? rootfilePath.slice(0, rootfilePath.lastIndexOf("/"))
-          : "";
-        const opfXml = await zip.file(rootfilePath)?.async("string");
-        if (!opfXml) throw new Error(`Missing OPF file: ${rootfilePath}`);
-        const opfDoc = parser.parseFromString(opfXml, "application/xml");
-
-        const manifest = new Map<string, string>();
-        opfDoc.querySelectorAll("manifest > item").forEach((item) => {
-          const id = item.getAttribute("id");
-          const href = item.getAttribute("href");
-          if (id && href) manifest.set(id, resolveZipPath(opfDir, href));
-        });
-
-        const spineIds: string[] = [];
-        opfDoc.querySelectorAll("spine > itemref").forEach((ref) => {
-          const idref = ref.getAttribute("idref");
-          if (idref) spineIds.push(idref);
-        });
-
-        const loaded: string[] = [];
-        for (const id of spineIds) {
-          const path = manifest.get(id);
-          if (!path) continue;
-          const file = zip.file(path);
-          if (!file) continue;
-          const html = await file.async("string");
-          const clean = extractReadableHtml(html);
-          if (clean.replace(/<[^>]+>/g, "").trim().length > 0) {
-            loaded.push(clean);
-          }
-        }
+        const loaded = await loadEpubChapters(bytes);
         if (loaded.length === 0) throw new Error("No readable chapters found in EPUB");
         if (!cancelled) {
           setChapters(loaded);
           onLoaded(loaded.length);
+          onChaptersLoaded?.(loaded);
           setLoading(false);
         }
       } catch (err) {
@@ -141,6 +85,7 @@ export function EpubReader({
     <div ref={scrollRef} className={`flex-1 overflow-y-auto px-6 py-10 ${THEME_CLASSES[theme]}`}>
       <article
         dir="auto"
+        data-reader-surface="epub"
         className="mx-auto max-w-2xl space-y-4 leading-relaxed [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:text-xl [&_h2]:font-semibold [&_img]:mx-auto [&_img]:max-w-full [&_p]:mb-4"
         style={{ fontSize: `${fontSize}px` }}
         dangerouslySetInnerHTML={{ __html: chapters[safeIdx] ?? "" }}

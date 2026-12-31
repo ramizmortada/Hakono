@@ -42,6 +42,8 @@ export interface ReaderAudioDockProps {
   finished?: boolean;
   /** Row-1 identity controls (source / part pickers) supplied by the reader. */
   identity?: ReactNode;
+  /** Read-aloud voice control shown next to the speed menu. */
+  voiceControl?: ReactNode;
   onRetry?: () => void;
 }
 
@@ -121,6 +123,7 @@ export function ReaderAudioDock({
   chapterControl,
   finished = false,
   identity,
+  voiceControl,
   onRetry,
 }: ReaderAudioDockProps) {
   // Local scrub value keeps the thumb steady while the source keeps playing.
@@ -374,6 +377,7 @@ export function ReaderAudioDock({
 
           <div className="flex shrink-0 items-center gap-0.5">
             <SpeedMenu source={source} />
+            {voiceControl}
             <button
               type="button"
               onClick={source.toggleMute}

@@ -1,0 +1,92 @@
+{
+  "runtime": {
+    "id": "piper",
+    "version": "2023.11.14-2",
+    "url": "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_windows_amd64.zip",
+    "sha256": "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea",
+    "zipBytes": 22477236,
+    "installedBytes": 38846222
+  },
+  "voices": [
+    {
+      "id": "en_US-lessac-medium",
+      "name": "Lessac",
+      "languageTag": "en-US",
+      "languageName": "English",
+      "accent": "United States",
+      "gender": "female",
+      "quality": "medium",
+      "sampleRate": 22050,
+      "onnxUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx",
+      "onnxSha256": "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f",
+      "onnxBytes": 63201294,
+      "configUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json",
+      "configSha256": "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0",
+      "configBytes": 4885
+    },
+    {
+      "id": "en_US-amy-medium",
+      "name": "Amy",
+      "languageTag": "en-US",
+      "languageName": "English",
+      "accent": "United States",
+      "gender": "female",
+      "quality": "medium",
+      "sampleRate": 22050,
+      "onnxUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx",
+      "onnxSha256": "cf9ccdec59f05adee47173f6fb4d89e8b0c5f30c178748d2572fe4efd1d2724c",
+      "onnxBytes": 63221984,
+      "configUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/amy/medium/en_US-amy-medium.onnx.json",
+      "configSha256": "27490c2197e3e7b566b051fc0b1dae21200e72b44c209731419effdbbe0789e5",
+      "configBytes": 6289
+    },
+    {
+      "id": "en_US-hfc_female-medium",
+      "name": "HFC Female",
+      "languageTag": "en-US",
+      "languageName": "English",
+      "accent": "United States",
+      "gender": "female",
+      "quality": "medium",
+      "sampleRate": 22050,
+      "onnxUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx",
+      "onnxSha256": "5b3d6e36a33a1eb0e50b54900c229127e3059400885eb5e8f128ff04b31cd73c",
+      "onnxBytes": 63221984,
+      "configUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/hfc_female/medium/en_US-hfc_female-medium.onnx.json",
+      "configSha256": "8c7ed7408e7a37602ad6aff4785f44ecb69616b0153ec6a23e920713eba51fac",
+      "configBytes": 6385
+    },
+    {
+      "id": "en_GB-alba-medium",
+      "name": "Alba",
+      "languageTag": "en-GB",
+      "languageName": "English",
+      "accent": "Scotland",
+      "gender": "female",
+      "quality": "medium",
+      "sampleRate": 22050,
+      "onnxUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+      "onnxSha256": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
+      "onnxBytes": 63221984,
+      "configUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alba/medium/en_GB-alba-medium.onnx.json",
+      "configSha256": "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b",
+      "configBytes": 6295
+    },
+    {
+      "id": "en_US-ryan-high",
+      "name": "Ryan",
+      "languageTag": "en-US",
+      "languageName": "English",
+      "accent": "United States",
+      "gender": "male",
+      "quality": "high",
+      "sampleRate": 22050,
+      "onnxUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx",
+      "onnxSha256": "b3990d7606e183ec8dbfba70a4607074f162de1a0c412e0180d1ff60bb154eca",
+      "onnxBytes": 120786792,
+      "configUrl": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx.json",
+      "configSha256": "c6d3b98f08315cb4bebf0d49d50fc4ff491b503c64b940cd3d5ca28543b48011",
+      "configBytes": 4166
+    }
+  ]
+}

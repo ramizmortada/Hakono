@@ -826,6 +826,81 @@ export interface SaveBookAudioProgressInput {
   finished?: boolean | null;
 }
 
+export interface TtsRuntimeStatus {
+  installed: boolean;
+  version: string;
+  zipBytes: number;
+  installedBytes: number;
+}
+
+export interface TtsVoiceStatus {
+  id: string;
+  name: string;
+  languageTag: string;
+  languageName: string;
+  accent: string;
+  gender: string;
+  quality: string;
+  sampleRate: number;
+  downloadBytes: number;
+  installed: boolean;
+  installedBytes: number;
+}
+
+export interface TtsStatus {
+  runtime: TtsRuntimeStatus;
+  voices: TtsVoiceStatus[];
+  cacheBytes: number;
+  cacheLimitBytes: number;
+}
+
+export interface TtsWordTiming {
+  text: string;
+  startMs: number;
+  endMs: number;
+}
+
+export interface TtsAudio {
+  key: string;
+  filePath: string;
+  durationMs: number;
+  wordTimings: TtsWordTiming[];
+  cached: boolean;
+  sizeBytes: number;
+}
+
+/** Payload of the `tts-component-progress` event during runtime/voice installs. */
+export interface TtsComponentProgress {
+  kind: "runtime" | "voice";
+  id: string;
+  phase: "downloading" | "extracting" | "done" | "error";
+  downloadedBytes: number;
+  totalBytes: number;
+  error?: string | null;
+}
+
+export interface BookTtsProgress {
+  mediaItemId: number;
+  filePath: string;
+  page: number;
+  sentenceIndex: number;
+  sentenceTextHash: string;
+  voiceId: string | null;
+  engine: string;
+  updatedAt: string;
+}
+
+/** Rust `SaveBookTtsProgressInput` has no serde rename: keys are snake_case. */
+export interface SaveBookTtsProgressInput {
+  media_item_id: number;
+  file_path: string;
+  page: number;
+  sentence_index: number;
+  sentence_text_hash: string;
+  voice_id?: string | null;
+  engine?: string | null;
+}
+
 export interface BookChapterBookmark {
   id: number;
   media_item_id: number;

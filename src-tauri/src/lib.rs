@@ -20,6 +20,7 @@ mod torrent_engine;
 mod torrent_enrichment;
 mod torznab;
 mod commands;
+mod tts;
 
 use db::Database;
 use notify::RecommendedWatcher;
@@ -277,6 +278,7 @@ pub fn run() {
                 let _ = win.set_focus();
             }
             app.manage(state);
+            app.manage(tts::TtsState::default());
 
             // Backfill original language / origin country for existing titles in background
             {
@@ -472,6 +474,14 @@ pub fn run() {
             commands::book_audio::save_book_audio_progress,
             commands::book_audio::probe_book_audio_file,
             commands::book_audio::prepare_book_audio_file,
+            commands::tts::tts_get_status,
+            commands::tts::tts_prepare_runtime,
+            commands::tts::tts_download_voice,
+            commands::tts::tts_remove_voice,
+            commands::tts::tts_clear_cache,
+            commands::tts::tts_synthesize,
+            commands::tts::get_book_tts_progress,
+            commands::tts::save_book_tts_progress,
             commands::books::list_book_chapter_bookmarks,
             commands::books::add_book_chapter_bookmark,
             commands::books::rename_book_chapter_bookmark,
@@ -692,6 +702,7 @@ pub fn run() {
             }
             clear_mini_restore();
             player::shutdown_session();
+            tts::shutdown_workers(app_handle);
             if let Some(state) = app_handle.try_state::<AppState>() {
                 tauri::async_runtime::block_on(state.builtin_torrent.shutdown());
             }

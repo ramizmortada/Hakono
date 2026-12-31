@@ -6,13 +6,12 @@ import type {
   ReaderLineHeight,
   ReaderTheme,
 } from "./ReaderToolbar";
+import type { ReaderBlock } from "@/lib/reader/pageStructure";
 import {
-  buildReaderBlocks,
-  isReadableEmbeddedText,
-  textToParagraphBlocks,
-  type PdfPageTextLayout,
-  type ReaderBlock,
-} from "@/lib/reader/pageStructure";
+  extractPageBlocks,
+  pageSentenceUnits,
+  type ReflowSentenceUnit,
+} from "@/lib/reader/reflowText";
 import { Button } from "@/components/ui/button";
 import { cssFontFamily } from "@/components/ui/font-picker";
 
@@ -54,16 +53,6 @@ function readerFontFamily(font: string): string {
   return cssFontFamily(font, READER_FONT_FALLBACK) ?? READER_FONT_FALLBACK;
 }
 
-function splitSentences(paragraph: string): string[] {
-  // Split only after sentence punctuation (plus any closing quote/bracket)
-  // and whitespace, so no text is dropped when a sentence ends with `.”` or
-  // when a period sits inside a word such as a web address.
-  return paragraph
-    .split(/(?<=[.!?؟]["'”’)\]]*)\s+/)
-    .map((sentence) => sentence.trim())
-    .filter(Boolean);
-}
-
 /** Wrap case-insensitive search matches in <mark> for in-book highlighting. */
 function highlightText(text: string, query: string): ReactNode {
   const q = query.trim();
@@ -92,19 +81,21 @@ function highlightText(text: string, query: string): ReactNode {
   return out;
 }
 
-/** Sentence spans keep the hover affordance and search highlighting. */
+/** Sentence spans keep the hover affordance, search highlighting and the
+ * stable `data-tts-sentence` index used by read-aloud highlighting. */
 function renderSentences(
-  text: string,
+  units: ReflowSentenceUnit[],
   pageNumber: number,
   highlightQuery: string,
 ): ReactNode[] {
-  return splitSentences(text).map((sentence, sIdx) => (
+  return units.map((unit) => (
     <span
-      key={sIdx}
+      key={unit.indexInPage}
       data-sentence-page={pageNumber}
+      data-tts-sentence={unit.indexInPage}
       className="cursor-pointer rounded px-0.5 transition-colors hover:bg-current/10"
     >
-      {highlightText(sentence, highlightQuery)}{" "}
+      {highlightText(unit.text, highlightQuery)}{" "}
     </span>
   ));
 }
@@ -132,14 +123,13 @@ function ReflowPageBlock({
   const [visible, setVisible] = useState(
     Math.abs(pageNumber - initialPage) <= 3 || pageNumber <= 3,
   );
-  // Tag cached blocks with the classifier functions that produced them. In dev
-  // hot reload the module re-evaluates and those references change, so stale
-  // page blocks are automatically re-extracted instead of staying cached.
+  // Tag cached blocks with the extractor that produced them. In dev hot reload
+  // the module re-evaluates and the reference changes, so stale page blocks
+  // are automatically re-extracted instead of staying cached.
   const [pageText, setPageText] = useState<{
     blocks: ReaderBlock[];
     usable: boolean;
-    builder: typeof buildReaderBlocks;
-    fallbackBuilder: typeof textToParagraphBlocks;
+    extractor: typeof extractPageBlocks;
   } | null>(null);
 
   useEffect(() => {
@@ -157,68 +147,36 @@ function ReflowPageBlock({
 
   useEffect(() => {
     if (!visible) return;
-    if (
-      pageText !== null &&
-      pageText.builder === buildReaderBlocks &&
-      pageText.fallbackBuilder === textToParagraphBlocks
-    ) {
+    if (pageText !== null && pageText.extractor === extractPageBlocks) {
       return;
     }
     let cancelled = false;
-    doc
-      .extractPageLines(pageNumber - 1)
-      .then((layout: PdfPageTextLayout) => {
+    extractPageBlocks(doc, pageNumber - 1)
+      .then((result) => {
         if (cancelled) return;
-        const joined = layout.lines.map((l) => l.text).join("\n");
-        const readable = isReadableEmbeddedText(joined);
-        const blocks = readable ? buildReaderBlocks(layout) : [];
-        if (readable && blocks.length > 0) {
-          setPageText({
-            blocks,
-            usable: true,
-            builder: buildReaderBlocks,
-            fallbackBuilder: textToParagraphBlocks,
-          });
-          return null;
-        }
-        // Fallback: plain embedded text when geometry extraction is empty.
-        return doc.extractPageText(pageNumber - 1).then((raw) => {
-          if (cancelled) return;
-          if (isReadableEmbeddedText(raw)) {
-            const fallbackBlocks = textToParagraphBlocks(raw);
-            setPageText({
-              blocks: fallbackBlocks,
-              usable: fallbackBlocks.length > 0,
-              builder: buildReaderBlocks,
-              fallbackBuilder: textToParagraphBlocks,
-            });
-          } else {
-            setPageText({
-              blocks: [],
-              usable: false,
-              builder: buildReaderBlocks,
-              fallbackBuilder: textToParagraphBlocks,
-            });
-          }
+        setPageText({
+          blocks: result.blocks,
+          usable: result.usable,
+          extractor: extractPageBlocks,
         });
       })
       .catch(() => {
         if (!cancelled) {
-          setPageText({
-            blocks: [],
-            usable: false,
-            builder: buildReaderBlocks,
-            fallbackBuilder: textToParagraphBlocks,
-          });
+          setPageText({ blocks: [], usable: false, extractor: extractPageBlocks });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [visible, doc, pageNumber, pageText, buildReaderBlocks, textToParagraphBlocks]);
+  }, [visible, doc, pageNumber, pageText]);
 
   const blocks = pageText?.blocks ?? [];
   const usable = pageText?.usable ?? false;
+  const units = pageSentenceUnits(blocks);
+  const unitsFor = (blockIndex: number, blockTextIndex = 0): ReflowSentenceUnit[] =>
+    units.filter(
+      (unit) => unit.pageBlockIndex === blockIndex && unit.blockTextIndex === blockTextIndex,
+    );
 
   const nodes: ReactNode[] = [];
   for (let i = 0; i < blocks.length; i++) {
@@ -234,7 +192,7 @@ function ReflowPageBlock({
               : "mt-[1.15em] text-[1.18em] leading-[1.35]"
           }`}
         >
-          {renderSentences(block.text, pageNumber, highlightQuery)}
+          {renderSentences(unitsFor(i), pageNumber, highlightQuery)}
         </h2>,
       );
       continue;
@@ -246,13 +204,13 @@ function ReflowPageBlock({
           dir="auto"
           className="mb-0 mt-[0.95em] border-s-2 border-[hsl(var(--primary)/0.28)] ps-[1em] text-start italic text-[hsl(var(--foreground)/0.7)] first:mt-0"
         >
-          {renderSentences(block.text, pageNumber, highlightQuery)}
+          {renderSentences(unitsFor(i), pageNumber, highlightQuery)}
           {block.attribution ? (
             <p
               dir="auto"
               className="m-0 mt-[0.5em] text-[0.86em] not-italic leading-[1.6] text-[hsl(var(--foreground)/0.58)]"
             >
-              {renderSentences(block.attribution, pageNumber, highlightQuery)}
+              {renderSentences(unitsFor(i, 1), pageNumber, highlightQuery)}
             </p>
           ) : null}
         </blockquote>,
@@ -261,6 +219,7 @@ function ReflowPageBlock({
     }
     if (block.kind === "list-item") {
       const items: ReaderBlock[] = [];
+      const listStart = i;
       let j = i;
       while (j < blocks.length && blocks[j].kind === "list-item") {
         items.push(blocks[j]);
@@ -281,7 +240,7 @@ function ReflowPageBlock({
                 {item.marker}
               </span>
               <p className="m-0 min-w-0 flex-1">
-                {renderSentences(item.text, pageNumber, highlightQuery)}
+                {renderSentences(unitsFor(listStart + k), pageNumber, highlightQuery)}
               </p>
             </li>
           ))}
@@ -291,6 +250,7 @@ function ReflowPageBlock({
     }
     if (block.kind === "footnote") {
       const notes: ReaderBlock[] = [];
+      const footnoteStart = i;
       let j = i;
       while (j < blocks.length && blocks[j].kind === "footnote") {
         notes.push(blocks[j]);
@@ -302,9 +262,9 @@ function ReflowPageBlock({
           key={`fn-${i}`}
           className="mb-0 mt-[1.6em] space-y-[0.35em] border-t border-[hsl(var(--border))] pt-[0.8em] text-[0.82em] leading-[1.65] text-[hsl(var(--foreground)/0.55)]"
         >
-          {notes.map((note, k) => (
+          {notes.map((_note, k) => (
             <p key={k} dir="auto" className="m-0 text-start">
-              {renderSentences(note.text, pageNumber, highlightQuery)}
+              {renderSentences(unitsFor(footnoteStart + k), pageNumber, highlightQuery)}
             </p>
           ))}
         </div>,
@@ -319,7 +279,7 @@ function ReflowPageBlock({
           block.continuation ? " ps-[1.7em]" : ""
         }`}
       >
-        {renderSentences(block.text, pageNumber, highlightQuery)}
+        {renderSentences(unitsFor(i), pageNumber, highlightQuery)}
       </p>,
     );
   }

@@ -26,4 +26,5 @@ pub(crate) mod system;
 pub(crate) mod tags;
 pub(crate) mod tmdb;
 pub(crate) mod torrents;
+pub(crate) mod tts;
 pub(crate) mod wishlist;

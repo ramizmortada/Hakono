@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpenText, Check, ChevronDown, Headphones } from "lucide-react";
+import {
+  AudioLines,
+  BookOpenText,
+  Check,
+  ChevronDown,
+  Headphones,
+  SlidersHorizontal,
+} from "lucide-react";
 import type { PlaylistPart } from "@/lib/reader/audio/types";
+import type { TtsVoiceStatus } from "@/types";
 import { cn } from "@/lib/utils";
 import { useDismiss } from "./useDismiss";
+import { SYSTEM_VOICE_ID } from "./useTtsSource";
 
 export interface AudioSourceDocument {
   filePath: string;
@@ -21,15 +30,75 @@ export interface AudioSourceSelectProps {
   onSelectDocument: (filePath: string) => void;
   /** Drop the document and return to Listen mode (audio keeps playing). */
   onListenOnly: () => void;
+  /**
+   * Installed Piper voices. When defined, the Read aloud group is offered
+   * (only when a readable document is open).
+   */
+  readAloudVoices?: TtsVoiceStatus[];
+  /** True while TTS is the active audio source. */
+  readAloudActive?: boolean;
+  /** Source label of the active read-aloud voice ("Read aloud - Lessac"). */
+  readAloudLabel?: string | null;
+  /** Active read-aloud voice id (Piper voice id or SYSTEM_VOICE_ID). */
+  activeReadAloudId?: string | null;
+  onSelectReadAloud?: (voiceId: string) => void;
+  onSelectSystemVoice?: () => void;
+  onOpenVoiceDialog?: () => void;
 }
 
 function baseName(path: string): string {
   return path.split(/[/\\]/).pop() || path;
 }
 
+function shortAccent(accent: string): string {
+  const lower = accent.toLowerCase();
+  if (lower === "united states" || lower === "us") return "US";
+  if (lower === "united kingdom" || lower === "uk") return "UK";
+  return accent;
+}
+
+/** True once speechSynthesis reports at least one installed system voice. */
+function useSystemVoiceAvailable(): boolean {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const update = () => {
+      try {
+        setAvailable(window.speechSynthesis.getVoices().length > 0);
+      } catch {
+        setAvailable(false);
+      }
+    };
+    update();
+    const synth = window.speechSynthesis;
+    try {
+      synth.addEventListener("voiceschanged", update);
+    } catch {
+      // Older WebViews only expose the event handler property.
+    }
+    return () => {
+      try {
+        synth.removeEventListener("voiceschanged", update);
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+  return available;
+}
+
+const rowClass = (active: boolean) =>
+  cn(
+    "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]",
+    active
+      ? "bg-[hsl(var(--foreground)/0.1)] text-[hsl(var(--foreground))]"
+      : "text-[hsl(var(--foreground)/0.72)] hover:bg-[hsl(var(--foreground)/0.06)] hover:text-[hsl(var(--foreground))]",
+  );
+
 /**
- * Dock row-1 identity picker: audiobook parts and text documents of one book.
- * Renders nothing when there is only one audio part and no text documents.
+ * Dock row-1 identity picker: audiobook parts, text documents and read-aloud
+ * voices of one book. Renders nothing when there is only one audio part and
+ * no other choices.
  */
 export function AudioSourceSelect({
   audioParts,
@@ -39,12 +108,20 @@ export function AudioSourceSelect({
   activeDocumentPath,
   onSelectDocument,
   onListenOnly,
+  readAloudVoices,
+  readAloudActive = false,
+  readAloudLabel,
+  activeReadAloudId,
+  onSelectReadAloud,
+  onSelectSystemVoice,
+  onOpenVoiceDialog,
 }: AudioSourceSelectProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const dismiss = useCallback(() => setOpen(false), []);
   useDismiss(open, rootRef, dismiss);
+  const systemAvailable = useSystemVoiceAvailable();
 
   useEffect(() => {
     if (!open) return;
@@ -54,16 +131,21 @@ export function AudioSourceSelect({
 
   const hasAudioChoices = audioParts.length > 0;
   const hasTextChoices = documentFiles.length > 0;
-  if (audioParts.length <= 1 && !hasTextChoices) return null;
+  const hasReadAloudChoices = readAloudVoices !== undefined && onSelectReadAloud != null;
+  if (audioParts.length <= 1 && !hasTextChoices && !hasReadAloudChoices) return null;
 
-  const textActive = activeDocumentPath != null;
+  const documentView = activeDocumentPath != null;
+  const textActive = documentView && !readAloudActive;
+  const audioActive = !documentView && !readAloudActive;
   const currentIndex =
     activePartIndex >= 0 && activePartIndex < audioParts.length ? activePartIndex : 0;
   const currentPart = audioParts[currentIndex];
-  const label = textActive
-    ? `Text - ${baseName(activeDocumentPath)}`
-    : `Audiobook - ${currentPart?.fileName ?? ""}`;
-  const showPartCounter = !textActive && audioParts.length > 1;
+  const label = readAloudActive
+    ? (readAloudLabel ?? "Read aloud")
+    : textActive
+      ? `Text - ${baseName(activeDocumentPath)}`
+      : `Audiobook - ${currentPart?.fileName ?? ""}`;
+  const showPartCounter = audioActive && audioParts.length > 1;
 
   const selectPart = (index: number) => {
     setOpen(false);
@@ -72,6 +154,18 @@ export function AudioSourceSelect({
   const selectDocument = (filePath: string) => {
     setOpen(false);
     onSelectDocument(filePath);
+  };
+  const selectReadAloud = (voiceId: string) => {
+    setOpen(false);
+    onSelectReadAloud?.(voiceId);
+  };
+  const selectSystem = () => {
+    setOpen(false);
+    onSelectSystemVoice?.();
+  };
+  const openVoiceDialog = () => {
+    setOpen(false);
+    onOpenVoiceDialog?.();
   };
 
   return (
@@ -84,7 +178,12 @@ export function AudioSourceSelect({
         aria-expanded={open}
         className="inline-flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-[hsl(var(--foreground))] transition-colors hover:bg-[hsl(var(--foreground)/0.08)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
       >
-        {textActive ? (
+        {readAloudActive ? (
+          <AudioLines
+            className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]"
+            strokeWidth={1.75}
+          />
+        ) : textActive ? (
           <BookOpenText
             className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]"
             strokeWidth={1.75}
@@ -100,7 +199,7 @@ export function AudioSourceSelect({
             {currentIndex + 1}/{audioParts.length}
           </span>
         )}
-        <span className="min-w-0 truncate">{textActive ? label : currentPart?.fileName ?? label}</span>
+        <span className="min-w-0 truncate">{label}</span>
         <ChevronDown
           className={cn(
             "h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))] transition-transform",
@@ -123,7 +222,7 @@ export function AudioSourceSelect({
                 Audiobook
               </p>
               {audioParts.map((part, index) => {
-                const active = !textActive && index === currentIndex;
+                const active = audioActive && index === currentIndex;
                 return (
                   <button
                     key={part.filePath}
@@ -132,12 +231,7 @@ export function AudioSourceSelect({
                     aria-selected={active}
                     data-source-active={active ? "true" : undefined}
                     onClick={() => selectPart(index)}
-                    className={cn(
-                      "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]",
-                      active
-                        ? "bg-[hsl(var(--foreground)/0.1)] text-[hsl(var(--foreground))]"
-                        : "text-[hsl(var(--foreground)/0.72)] hover:bg-[hsl(var(--foreground)/0.06)] hover:text-[hsl(var(--foreground))]",
-                    )}
+                    className={rowClass(active)}
                   >
                     {audioParts.length > 1 && (
                       <span className="w-7 shrink-0 font-mono text-[11px] text-[hsl(var(--muted-foreground))] tabular-nums">
@@ -154,7 +248,7 @@ export function AudioSourceSelect({
                   </button>
                 );
               })}
-              {textActive && (
+              {documentView && audioParts.length > 0 && (
                 <button
                   type="button"
                   role="option"
@@ -163,7 +257,7 @@ export function AudioSourceSelect({
                     setOpen(false);
                     onListenOnly();
                   }}
-                  className="mt-0.5 flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-[hsl(var(--foreground)/0.72)] transition-colors hover:bg-[hsl(var(--foreground)/0.06)] hover:text-[hsl(var(--foreground))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
+                  className={rowClass(false)}
                 >
                   <Headphones
                     className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]"
@@ -179,13 +273,16 @@ export function AudioSourceSelect({
             <div
               role="group"
               aria-label="Text"
-              className={cn("flex flex-col", hasAudioChoices && "mt-1 border-t border-[hsl(var(--border))] pt-1")}
+              className={cn(
+                "flex flex-col",
+                hasAudioChoices && "mt-1 border-t border-[hsl(var(--border))] pt-1",
+              )}
             >
               <p className="truncate px-2.5 pb-0.5 pt-1.5 text-[11px] font-medium text-[hsl(var(--muted-foreground))]">
                 Text
               </p>
               {documentFiles.map((doc) => {
-                const active = activeDocumentPath === doc.filePath;
+                const active = textActive && activeDocumentPath === doc.filePath;
                 return (
                   <button
                     key={doc.filePath}
@@ -194,12 +291,7 @@ export function AudioSourceSelect({
                     aria-selected={active}
                     data-source-active={active ? "true" : undefined}
                     onClick={() => selectDocument(doc.filePath)}
-                    className={cn(
-                      "flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]",
-                      active
-                        ? "bg-[hsl(var(--foreground)/0.1)] text-[hsl(var(--foreground))]"
-                        : "text-[hsl(var(--foreground)/0.72)] hover:bg-[hsl(var(--foreground)/0.06)] hover:text-[hsl(var(--foreground))]",
-                    )}
+                    className={rowClass(active)}
                   >
                     <BookOpenText
                       className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]"
@@ -215,6 +307,94 @@ export function AudioSourceSelect({
                   </button>
                 );
               })}
+            </div>
+          )}
+
+          {hasReadAloudChoices && (
+            <div
+              role="group"
+              aria-label="Read aloud"
+              className={cn(
+                "flex flex-col",
+                (hasAudioChoices || hasTextChoices) &&
+                  "mt-1 border-t border-[hsl(var(--border))] pt-1",
+              )}
+            >
+              <p className="truncate px-2.5 pb-0.5 pt-1.5 text-[11px] font-medium text-[hsl(var(--muted-foreground))]">
+                Read aloud
+              </p>
+              {readAloudVoices.length === 0 && (
+                <p className="px-2.5 py-1 text-[11px] text-[hsl(var(--muted-foreground))]">
+                  No voices downloaded yet.
+                </p>
+              )}
+              {readAloudVoices.map((voice) => {
+                const active = readAloudActive && activeReadAloudId === voice.id;
+                return (
+                  <button
+                    key={voice.id}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    data-source-active={active ? "true" : undefined}
+                    onClick={() => selectReadAloud(voice.id)}
+                    className={rowClass(active)}
+                  >
+                    <AudioLines
+                      className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]"
+                      strokeWidth={1.75}
+                    />
+                    <span className="min-w-0 flex-1 truncate">
+                      {readAloudActive && active
+                        ? (readAloudLabel ?? `Read aloud - ${voice.name}`)
+                        : `Read aloud - ${voice.name} (${voice.languageName}, ${shortAccent(voice.accent)})`}
+                    </span>
+                    {active && (
+                      <Check
+                        className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--foreground))]"
+                        strokeWidth={2}
+                      />
+                    )}
+                  </button>
+                );
+              })}
+              {systemAvailable && onSelectSystemVoice && (
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={readAloudActive && activeReadAloudId === SYSTEM_VOICE_ID}
+                  data-source-active={
+                    readAloudActive && activeReadAloudId === SYSTEM_VOICE_ID ? "true" : undefined
+                  }
+                  onClick={selectSystem}
+                  className={rowClass(readAloudActive && activeReadAloudId === SYSTEM_VOICE_ID)}
+                >
+                  <AudioLines
+                    className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]"
+                    strokeWidth={1.75}
+                  />
+                  <span className="min-w-0 flex-1 truncate">System voice (no download)</span>
+                  {readAloudActive && activeReadAloudId === SYSTEM_VOICE_ID && (
+                    <Check
+                      className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--foreground))]"
+                      strokeWidth={2}
+                    />
+                  )}
+                </button>
+              )}
+              {onOpenVoiceDialog && (
+                <button
+                  type="button"
+                  onClick={openVoiceDialog}
+                  className={rowClass(false)}
+                >
+                  <SlidersHorizontal
+                    className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--muted-foreground))]"
+                    strokeWidth={1.75}
+                  />
+                  <span className="min-w-0 flex-1 truncate">Manage voices…</span>
+                </button>
+              )}
             </div>
           )}
         </div>

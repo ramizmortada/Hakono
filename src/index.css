@@ -85,6 +85,14 @@
     transition: none !important;
   }
 
+  /* Read-aloud sentence and word highlights (CSS Custom Highlight API). */
+  ::highlight(wf-tts-sentence) {
+    background-color: hsl(var(--primary) / 0.22);
+  }
+  ::highlight(wf-tts-word) {
+    background-color: hsl(var(--primary) / 0.5);
+  }
+
   [data-reader-theme] ::-webkit-scrollbar-thumb {
     background: hsl(var(--foreground) / 0.16);
   }

@@ -1291,6 +1291,41 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
+        // Reader audio (Phase 2): sentence audio cache index plus per-document
+        // TTS resume anchor. Cache files live under cache_dir/tts-cache.
+        conn.execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS tts_cache (
+                key TEXT PRIMARY KEY,
+                text_hash TEXT NOT NULL,
+                lang TEXT NOT NULL,
+                voice_id TEXT NOT NULL,
+                engine TEXT NOT NULL,
+                engine_version TEXT NOT NULL,
+                file_path TEXT NOT NULL,
+                duration_ms INTEGER NOT NULL,
+                word_timings_json TEXT NOT NULL DEFAULT '[]',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                last_used_at TEXT NOT NULL,
+                pinned INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS book_tts_progress (
+                media_item_id INTEGER NOT NULL,
+                file_path TEXT NOT NULL,
+                page INTEGER NOT NULL DEFAULT 1,
+                sentence_index INTEGER NOT NULL DEFAULT 0,
+                sentence_text_hash TEXT NOT NULL DEFAULT '',
+                voice_id TEXT,
+                engine TEXT NOT NULL DEFAULT 'piper',
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (media_item_id, file_path),
+                FOREIGN KEY (media_item_id) REFERENCES media_items(id) ON DELETE CASCADE
+            );
+            ",
+        )
+        .map_err(|e| e.to_string())?;
+
         Ok(conn)
     }
 

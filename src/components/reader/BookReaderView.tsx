@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
-import { Loader2 } from "lucide-react";
+import { Loader2, SlidersHorizontal } from "lucide-react";
 import { api } from "@/lib/api";
+import type { TtsStatus } from "@/types";
 import { PdfiumDocument } from "@/lib/reader/pdfiumEngine";
 import { hasUsableEmbeddedText } from "@/lib/reader/ocrEngine";
 import {
@@ -40,6 +41,10 @@ import { AudioChapterMenu } from "./audio/AudioChapterMenu";
 import { AudioChaptersSidebar } from "./audio/AudioChaptersSidebar";
 import { AudioListenPane } from "./AudioListenPane";
 import { useReaderMediaSession } from "./audio/useReaderMediaSession";
+import { useTtsSource, SYSTEM_VOICE_ID } from "./audio/useTtsSource";
+import { useTtsDocument } from "./audio/useTtsDocument";
+import { useTtsHighlight } from "./audio/useTtsHighlight";
+import { VoiceDialog, type VoiceDialogHighlight } from "./tts/VoiceDialog";
 
 export interface BookReaderTarget {
   mediaId: number;
@@ -175,9 +180,17 @@ export function BookReaderView({
   });
   const hasAudio = audioParts.length > 0;
   const listenMode = !hasDocument && hasAudio;
+  // The dock is also shown for document-only books so Read aloud is reachable.
+  const showDock = bookFilesLoaded && (hasAudio || hasDocument);
 
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PdfiumDocument | null>(null);
+  // Path the loaded bytes/pdfDoc belong to (guards TTS against stale content).
+  const [docSourcePath, setDocSourcePath] = useState<string | null>(null);
+  const [epubChapters, setEpubChapters] = useState<{
+    path: string;
+    chapters: string[];
+  } | null>(null);
   const [pdfAspectRatio, setPdfAspectRatio] = useState(1.33);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -227,6 +240,17 @@ export function BookReaderView({
 
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const [chaptersDialogOpen, setChaptersDialogOpen] = useState(false);
+
+  // Read-aloud (TTS) state: it is an alternative audio source inside the same
+  // book window, sharing the dock controls with the audiobook engine.
+  const [ttsActive, setTtsActive] = useState(false);
+  const [ttsStatus, setTtsStatus] = useState<TtsStatus | null>(null);
+  const [voiceDialogOpen, setVoiceDialogOpen] = useState(false);
+  const [voiceDialogHighlight, setVoiceDialogHighlight] = useState<VoiceDialogHighlight | null>(
+    null,
+  );
+  const [pendingReadAloudVoiceId, setPendingReadAloudVoiceId] = useState<string | null>(null);
+  const readerPaneRef = useRef<HTMLDivElement | null>(null);
   const [outline, setOutline] = useState<OutlineEntry[]>([]);
   const [outlineLoading, setOutlineLoading] = useState(false);
   const [fallbackProgress, setFallbackProgress] = useState<{
@@ -241,37 +265,6 @@ export function BookReaderView({
   // edge and the footer only at the bottom edge, independent of each other.
   const [headerVisible, setHeaderVisible] = useState(true);
   const [footerVisible, setFooterVisible] = useState(true);
-
-  useEffect(() => {
-    try {
-      const prefs: ReaderPrefs = {
-        theme,
-        fontSize,
-        fontFamily,
-        bold,
-        lineHeight,
-        columnWidth,
-        viewMode,
-        audioDockCollapsed: dockCollapsed,
-        audioVolume: engine.source.volume,
-        audioMuted: engine.source.muted,
-      };
-      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-    } catch {
-      // ignore storage errors
-    }
-  }, [
-    theme,
-    fontSize,
-    fontFamily,
-    bold,
-    lineHeight,
-    columnWidth,
-    viewMode,
-    dockCollapsed,
-    engine.source.volume,
-    engine.source.muted,
-  ]);
 
   // Restore saved audio volume/mute UI prefs once (not durable playback state).
   const audioPrefsRestoredRef = useRef(false);
@@ -419,6 +412,8 @@ export function BookReaderView({
       setPdfDoc(null);
       setBytes(null);
       setPdfKind(null);
+      setDocSourcePath(null);
+      setEpubChapters(null);
       setTotalPages(null);
       setOutline([]);
       return;
@@ -428,6 +423,8 @@ export function BookReaderView({
     setPdfDoc(null);
     setBytes(null);
     setPdfKind(null);
+    setDocSourcePath(null);
+    setEpubChapters(null);
     setPdfOffset(0);
     setPage(1);
 
@@ -469,7 +466,10 @@ export function BookReaderView({
         } else {
           setBytes(data);
         }
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setDocSourcePath(activeDocumentPath);
+          setLoading(false);
+        }
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : String(err));
@@ -485,6 +485,239 @@ export function BookReaderView({
       }
     };
   }, [target.mediaId, activeDocumentPath, format]);
+
+  // ----- Read aloud (TTS) ---------------------------------------------------
+
+  // Refresh installed runtime/voice status on mount. The voice dialog
+  // refreshes it again whenever it opens.
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .ttsGetStatus()
+      .then((status) => {
+        if (!cancelled) setTtsStatus(status);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const ttsVoices = useMemo(() => ttsStatus?.voices ?? [], [ttsStatus]);
+  const installedReadAloudVoices = useMemo(
+    () => ttsVoices.filter((v) => v.installed),
+    [ttsVoices],
+  );
+  const ttsStatusRef = useRef<TtsStatus | null>(ttsStatus);
+  ttsStatusRef.current = ttsStatus;
+
+  const ttsDocState = useTtsDocument({
+    loadedPath: docSourcePath,
+    activePath: activeDocumentPath,
+    format,
+    bytes,
+    pdfDoc,
+    pdfKind,
+    epubChapters: epubChapters?.path === activeDocumentPath ? epubChapters.chapters : null,
+  });
+
+  const tts = useTtsSource({
+    mediaId: target.mediaId,
+    filePath: activeDocumentPath,
+    document: ttsDocState.document,
+    voices: ttsVoices,
+    prepareSection: ttsDocState.prepareSection,
+    initialVolume: initialPrefs.audioVolume,
+    initialMuted: initialPrefs.audioMuted,
+  });
+
+  // Refs keep reader-level callbacks stable while playback state ticks.
+  const ttsActiveRef = useRef(ttsActive);
+  ttsActiveRef.current = ttsActive;
+  const ttsRef = useRef(tts);
+  ttsRef.current = tts;
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+
+  // Switch the dock from the audiobook source to read-aloud. Never auto-plays:
+  // the TTS engine stays paused at its resume sentence until the user presses
+  // play. The first entry carries the shared volume/mute over.
+  const activateReadAloud = useCallback((voiceId: string) => {
+    const e = engineRef.current;
+    const t = ttsRef.current;
+    e.source.pause();
+    if (!ttsActiveRef.current) {
+      t.source.setVolume(e.source.volume);
+      if (e.source.muted !== t.source.muted) t.source.toggleMute();
+    }
+    if (voiceId === SYSTEM_VOICE_ID) t.selectSystem();
+    else t.selectVoice(voiceId);
+    ttsActiveRef.current = true;
+    setTtsActive(true);
+  }, []);
+
+  // Booking the built-in system voice needs no download; a Piper voice opens
+  // Manage voices at the missing piece (runtime first, then the voice).
+  const requestReadAloud = useCallback(
+    (voiceId: string) => {
+      if (voiceId === SYSTEM_VOICE_ID) {
+        activateReadAloud(voiceId);
+        return;
+      }
+      const status = ttsStatusRef.current;
+      const runtimeInstalled = status?.runtime.installed ?? false;
+      const voiceInstalled =
+        status?.voices.some((v) => v.id === voiceId && v.installed) ?? false;
+      if (runtimeInstalled && voiceInstalled) {
+        setPendingReadAloudVoiceId(null);
+        activateReadAloud(voiceId);
+        return;
+      }
+      setVoiceDialogHighlight(
+        runtimeInstalled ? { kind: "voice", id: voiceId } : { kind: "runtime" },
+      );
+      setPendingReadAloudVoiceId(voiceId);
+      setVoiceDialogOpen(true);
+    },
+    [activateReadAloud],
+  );
+
+  // Once the pending voice and the runtime are installed, start reading aloud
+  // with it and close the dialog.
+  useEffect(() => {
+    if (!voiceDialogOpen || !pendingReadAloudVoiceId) return;
+    const runtimeInstalled = ttsStatus?.runtime.installed ?? false;
+    if (!runtimeInstalled) return;
+    const voiceInstalled =
+      ttsStatus?.voices.some((v) => v.id === pendingReadAloudVoiceId && v.installed) ?? false;
+    if (!voiceInstalled) {
+      setVoiceDialogHighlight((cur) =>
+        cur?.kind === "voice" && cur.id === pendingReadAloudVoiceId
+          ? cur
+          : { kind: "voice", id: pendingReadAloudVoiceId },
+      );
+      return;
+    }
+    activateReadAloud(pendingReadAloudVoiceId);
+    setPendingReadAloudVoiceId(null);
+    setVoiceDialogHighlight(null);
+    setVoiceDialogOpen(false);
+  }, [voiceDialogOpen, pendingReadAloudVoiceId, ttsStatus, activateReadAloud]);
+
+  const handleVoiceDialogOpenChange = useCallback((open: boolean) => {
+    setVoiceDialogOpen(open);
+    if (!open) {
+      setPendingReadAloudVoiceId(null);
+      setVoiceDialogHighlight(null);
+    }
+  }, []);
+
+  const openVoiceDialog = useCallback(() => {
+    // Opened explicitly from "Manage voices…": pre-highlight the runtime when
+    // it is the missing first-run piece. The dialog refreshes status on open.
+    const status = ttsStatusRef.current;
+    setPendingReadAloudVoiceId(null);
+    setVoiceDialogHighlight(
+      status && !status.runtime.installed ? { kind: "runtime" } : null,
+    );
+    setVoiceDialogOpen(true);
+  }, []);
+
+  // "Use" in Manage voices: start reading aloud once the runtime is present,
+  // otherwise keep the voice pending and point at the runtime download.
+  const handleUseVoice = useCallback(
+    (voiceId: string) => {
+      const status = ttsStatusRef.current;
+      if (status?.runtime.installed) {
+        setPendingReadAloudVoiceId(null);
+        setVoiceDialogHighlight(null);
+        activateReadAloud(voiceId);
+        setVoiceDialogOpen(false);
+      } else {
+        setPendingReadAloudVoiceId(voiceId);
+        setVoiceDialogHighlight({ kind: "runtime" });
+      }
+    },
+    [activateReadAloud],
+  );
+
+  // Leave read-aloud for the audiobook source: stop + save the anchor and
+  // carry the shared volume/mute back to the audiobook engine.
+  const leaveTts = useCallback((syncToAudiobook: boolean) => {
+    const t = ttsRef.current;
+    void t.stop();
+    if (syncToAudiobook) {
+      const e = engineRef.current;
+      e.source.setVolume(t.source.volume);
+      if (e.source.muted !== t.source.muted) e.source.toggleMute();
+    }
+    ttsActiveRef.current = false;
+    setTtsActive(false);
+  }, []);
+
+  // The open document has no readable text for read-aloud (e.g. a scanned
+  // PDF): surface the engine error inside Manage voices.
+  const ttsDocumentNotice =
+    ttsActive && tts.initialized && !tts.hasText
+      ? (tts.source.error ?? "No readable text found in this document.")
+      : null;
+
+  useTtsHighlight({
+    enabled: ttsActive,
+    format,
+    pdfViewMode: viewMode,
+    page,
+    document: ttsDocState.document,
+    activeSentence: tts.activeSentence,
+    setPage,
+    paneRef: readerPaneRef,
+  });
+
+  // Reading a PDF aloud: extract the next page ahead of time so page turns do
+  // not wait for text extraction.
+  const prepareTtsSection = ttsDocState.prepareSection;
+  const activeTtsSection = tts.activeSentence?.sectionIndex ?? null;
+  useEffect(() => {
+    if (!ttsActive || format !== "PDF" || !prepareTtsSection || !pdfDoc) return;
+    if (activeTtsSection == null) return;
+    const next = activeTtsSection + 1;
+    if (next >= pdfDoc.pageCount) return;
+    void prepareTtsSection(next);
+  }, [ttsActive, format, prepareTtsSection, activeTtsSection, pdfDoc]);
+
+  // Shared dock volume/mute (whichever source is active) feeds the UI prefs.
+  const activeVolume = ttsActive ? tts.source.volume : engine.source.volume;
+  const activeMuted = ttsActive ? tts.source.muted : engine.source.muted;
+  useEffect(() => {
+    try {
+      const prefs: ReaderPrefs = {
+        theme,
+        fontSize,
+        fontFamily,
+        bold,
+        lineHeight,
+        columnWidth,
+        viewMode,
+        audioDockCollapsed: dockCollapsed,
+        audioVolume: activeVolume,
+        audioMuted: activeMuted,
+      };
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    } catch {
+      // ignore storage errors
+    }
+  }, [
+    theme,
+    fontSize,
+    fontFamily,
+    bold,
+    lineHeight,
+    columnWidth,
+    viewMode,
+    dockCollapsed,
+    activeVolume,
+    activeMuted,
+  ]);
 
   // Debounced auto-save when page or offset changes
   useEffect(() => {
@@ -503,11 +736,55 @@ export function BookReaderView({
 
   // Keep the engine's flush/toggle callbacks in refs so reader-level effects
   // (keyboard, close handling) stay stable while playback position ticks.
-  const audioFlushRef = useRef(engine.flushSave);
-  audioFlushRef.current = engine.flushSave;
+  const audioFlushRef = useRef<() => Promise<void>>(async () => {});
+  audioFlushRef.current = async () => {
+    await Promise.all([engine.flushSave(), tts.flushAnchor()]);
+  };
   const audioToggleRef = useRef<(() => void) | null>(null);
-  audioToggleRef.current =
-    hasAudio && bookFilesLoaded && !engine.source.error ? engine.source.toggle : null;
+  audioToggleRef.current = ttsActive
+    ? tts.source.error
+      ? null
+      : tts.source.toggle
+    : hasAudio && bookFilesLoaded && !engine.source.error
+      ? engine.source.toggle
+      : null;
+
+  // Source picker actions: text documents, Listen mode and audiobook parts.
+  const selectDocument = useCallback(
+    (path: string) => {
+      if (path === activeDocumentPath) {
+        // Re-selecting the same text source while reading aloud stops TTS.
+        if (ttsActiveRef.current) leaveTts(true);
+        return;
+      }
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      void flushSave();
+      if (ttsActiveRef.current) {
+        // Keep read-aloud active: the TTS engine reloads for the new document
+        // and stays paused at that document's own resume anchor.
+        void ttsRef.current.stop();
+      }
+      setSearchOpen(false);
+      setActiveDocumentPath(path);
+    },
+    [activeDocumentPath, flushSave, leaveTts],
+  );
+
+  const selectListenOnly = useCallback(() => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    void flushSave();
+    setSearchOpen(false);
+    if (ttsActiveRef.current) leaveTts(true);
+    setActiveDocumentPath(null);
+  }, [flushSave, leaveTts]);
+
+  const selectAudioPart = useCallback(
+    (index: number) => {
+      if (ttsActiveRef.current) leaveTts(true);
+      engineRef.current.selectPart(index);
+    },
+    [leaveTts],
+  );
 
   const handleClose = useCallback(async () => {
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
@@ -515,22 +792,36 @@ export function BookReaderView({
     onClose();
   }, [flushSave, onClose]);
 
+  // Active audio source: read-aloud (TTS) or the audiobook engine.
+  const activeSource = ttsActive ? tts.source : engine.source;
+  const activeTtsChapter =
+    ttsActive && tts.source.chapters.length > 0
+      ? (() => {
+          const chapters = tts.source.chapters;
+          for (let i = chapters.length - 1; i >= 0; i -= 1) {
+            if (tts.source.position >= chapters[i].startSecs) return chapters[i];
+          }
+          return chapters[0];
+        })()
+      : null;
+
   // Media keys / OS media controls: best-effort MediaSession metadata + actions.
   useReaderMediaSession({
-    enabled: hasAudio && bookFilesLoaded,
-    title: target.title,
-    album:
-      activeAudioPart || activeAudioChapter
+    enabled: ttsActive || (hasAudio && bookFilesLoaded),
+    title: ttsActive ? `${target.title} · ${tts.source.label}` : target.title,
+    album: ttsActive
+      ? (activeTtsChapter?.title ?? null)
+      : activeAudioPart || activeAudioChapter
         ? [activeAudioPart?.fileName, activeAudioChapter?.title].filter(Boolean).join(" - ")
         : null,
-    playing: engine.source.playing,
-    position: engine.source.position,
-    duration: engine.source.duration,
-    rate: engine.source.rate,
-    onPlay: () => engine.source.play(),
-    onPause: () => engine.source.pause(),
-    onSeekTo: (seconds) => engine.source.seek(seconds),
-    onSeekBy: (delta) => engine.source.seekBy(delta),
+    playing: activeSource.playing,
+    position: activeSource.position,
+    duration: activeSource.duration,
+    rate: activeSource.rate,
+    onPlay: () => activeSource.play(),
+    onPause: () => activeSource.pause(),
+    onSeekTo: (seconds) => activeSource.seek(seconds),
+    onSeekBy: (delta) => activeSource.seekBy(delta),
   });
 
   // Closing from the window chrome (Alt+F4, title bar): flush reading + audio
@@ -833,9 +1124,9 @@ export function BookReaderView({
       const mod = e.ctrlKey || e.metaKey;
       const noMods = !mod && !e.altKey;
 
-      // A bookmark dialog is modal: let it handle its own keys (Escape closes
-      // the dialog without leaking to the reader shortcuts below).
-      if (chaptersDialogOpen) return;
+      // Modal dialogs handle their own keys (Escape closes the dialog without
+      // leaking to the reader shortcuts below).
+      if (chaptersDialogOpen || voiceDialogOpen) return;
 
       // Match physical keys (e.code) as well as characters so shortcuts keep
       // working on non-Latin keyboard layouts (e.g. Arabic layout maps the F
@@ -936,11 +1227,22 @@ export function BookReaderView({
     searchOpen,
     chaptersOpen,
     chaptersDialogOpen,
+    voiceDialogOpen,
     viewMode,
     totalPages,
     openSearch,
     pdfKind,
   ]);
+
+  // TTS chapter list + active chapter (by playback position).
+  const ttsChapters = tts.source.chapters;
+  let ttsChapterIndex = -1;
+  if (ttsActive && ttsChapters.length > 0) {
+    ttsChapterIndex = 0;
+    for (let i = 0; i < ttsChapters.length; i += 1) {
+      if (tts.source.position >= ttsChapters[i].startSecs) ttsChapterIndex = i;
+    }
+  }
 
   const isReflowText = format !== "PDF" || viewMode === "reader";
 
@@ -951,7 +1253,7 @@ export function BookReaderView({
       /* In fullscreen the control bar is a fixed bottom overlay; reserve its
          strip so the in-flow audio dock stays visible above it. */
       className={`fixed inset-0 z-50 flex flex-col bg-[hsl(var(--background))] text-[hsl(var(--foreground))]${
-        isFullscreen && hasAudio && bookFilesLoaded ? " pb-[52px]" : ""
+        isFullscreen && showDock ? " pb-[52px]" : ""
       }`}
     >
       <ReaderHeader
@@ -1000,7 +1302,7 @@ export function BookReaderView({
             onClose={() => setChaptersOpen(false)}
           />
         )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div ref={readerPaneRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
       {!hasDocument ? (
         listenMode ? (
           <AudioListenPane
@@ -1072,6 +1374,9 @@ export function BookReaderView({
           theme={theme}
           onLoaded={setTotalPages}
           onChapterChange={setPage}
+          onChaptersLoaded={(chapters) => {
+            if (activeDocumentPath) setEpubChapters({ path: activeDocumentPath, chapters });
+          }}
         />
       ) : bytes ? (
         <TxtReader
@@ -1101,39 +1406,59 @@ export function BookReaderView({
         )}
       </div>
 
-      {hasAudio && bookFilesLoaded && (
+      {showDock && (
         <ReaderAudioDock
-          source={engine.source}
+          source={activeSource}
           collapsed={dockCollapsed}
           onCollapsedChange={setDockCollapsed}
           identity={
-            audioParts.length > 1 || documentFiles.length > 0 ? (
+            audioParts.length > 1 || documentFiles.length > 0 || hasDocument ? (
               <AudioSourceSelect
                 audioParts={audioParts}
                 activePartIndex={engine.activePartIndex}
-                onSelectPart={engine.selectPart}
+                onSelectPart={selectAudioPart}
                 documentFiles={documentFiles}
                 activeDocumentPath={activeDocumentPath}
-                onSelectDocument={(path) => {
-                  if (path === activeDocumentPath) return;
-                  // Persist the outgoing document's reading progress before
-                  // switching; the audio engine keeps playing untouched.
-                  if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-                  void flushSave();
-                  setSearchOpen(false);
-                  setActiveDocumentPath(path);
-                }}
-                onListenOnly={() => {
-                  if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-                  void flushSave();
-                  setSearchOpen(false);
-                  setActiveDocumentPath(null);
-                }}
+                onSelectDocument={selectDocument}
+                onListenOnly={selectListenOnly}
+                readAloudVoices={hasDocument ? installedReadAloudVoices : undefined}
+                readAloudActive={ttsActive}
+                readAloudLabel={tts.source.label}
+                activeReadAloudId={tts.voiceId}
+                onSelectReadAloud={requestReadAloud}
+                onSelectSystemVoice={() => activateReadAloud(SYSTEM_VOICE_ID)}
+                onOpenVoiceDialog={openVoiceDialog}
               />
             ) : undefined
           }
+          voiceControl={
+            ttsActive ? (
+              <button
+                type="button"
+                onClick={openVoiceDialog}
+                aria-label="Voice settings"
+                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--foreground)/0.08)] hover:text-[hsl(var(--foreground))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
+              >
+                <SlidersHorizontal className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            ) : undefined
+          }
           chapterControl={
-            engine.chapters.length > 1 ? (
+            ttsActive ? (
+              ttsChapters.length > 1 ? (
+                <AudioChapterMenu
+                  chapters={ttsChapters}
+                  activeIndex={ttsChapterIndex}
+                  partNames={{ 0: "Read aloud" }}
+                  partCount={1}
+                  onSelect={(chapter) => tts.source.seek(chapter.startSecs)}
+                />
+              ) : ttsChapters.length === 1 ? (
+                <span className="truncate text-xs text-[hsl(var(--muted-foreground))]">
+                  {ttsChapters[0].title}
+                </span>
+              ) : undefined
+            ) : engine.chapters.length > 1 ? (
               <AudioChapterMenu
                 chapters={engine.chapters}
                 activeIndex={engine.activeChapterIndex}
@@ -1147,8 +1472,14 @@ export function BookReaderView({
               </span>
             ) : undefined
           }
-          finished={engine.finished}
-          onRetry={engine.retry}
+          finished={ttsActive ? tts.finished : engine.finished}
+          onRetry={
+            ttsActive
+              ? tts.initialized && !tts.hasText
+                ? undefined
+                : tts.retry
+              : engine.retry
+          }
         />
       )}
 
@@ -1219,6 +1550,18 @@ export function BookReaderView({
         }
       />
 
+      <VoiceDialog
+        open={voiceDialogOpen}
+        onOpenChange={handleVoiceDialogOpenChange}
+        theme={theme}
+        status={ttsStatus}
+        onStatusChange={setTtsStatus}
+        highlight={voiceDialogHighlight}
+        activeVoiceId={tts.voiceId}
+        readAloudActive={ttsActive}
+        onUseVoice={handleUseVoice}
+        documentNotice={ttsDocumentNotice}
+      />
     </div>
   );
 }

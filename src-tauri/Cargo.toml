@@ -33,11 +33,13 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 walkdir = "2"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "cookies", "multipart", "gzip", "brotli"] }
-tokio = { version = "1", features = ["sync", "time", "macros"] }
+tokio = { version = "1", features = ["sync", "time", "macros", "fs", "io-util", "rt"] }
 notify = "7"
 chrono = { version = "0.4", features = ["serde"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
+unicode-normalization = "0.1"
 tauri-plugin-single-instance = "2.5.5"
 librqbit = { version = "9.1.0", default-features = false, features = ["rust-tls"] }
 alass-core = "2.0.0"

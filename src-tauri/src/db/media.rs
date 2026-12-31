@@ -305,6 +305,30 @@ pub(crate) fn merge_media_item_conn(
     )
     .map_err(map_err)?;
 
+    // TTS resume anchor: the newer row wins when both books have one for the
+    // same document path.
+    conn.execute(
+        "INSERT INTO book_tts_progress
+            (media_item_id, file_path, page, sentence_index, sentence_text_hash, voice_id, engine, updated_at)
+         SELECT ?1, file_path, page, sentence_index, sentence_text_hash, voice_id, engine, updated_at
+         FROM book_tts_progress WHERE media_item_id = ?2
+         ON CONFLICT(media_item_id, file_path) DO UPDATE SET
+            page = excluded.page,
+            sentence_index = excluded.sentence_index,
+            sentence_text_hash = excluded.sentence_text_hash,
+            voice_id = excluded.voice_id,
+            engine = excluded.engine,
+            updated_at = excluded.updated_at
+         WHERE excluded.updated_at > book_tts_progress.updated_at",
+        params![target_id, source_id],
+    )
+    .map_err(map_err)?;
+    conn.execute(
+        "DELETE FROM book_tts_progress WHERE media_item_id = ?1",
+        params![source_id],
+    )
+    .map_err(map_err)?;
+
     // A local wishlist row keyed to the source title follows it to the target
     // unless the target already has one.
     conn.execute(
