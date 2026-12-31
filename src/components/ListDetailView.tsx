@@ -860,6 +860,77 @@ export function ListDetailView({
             items.find((i) => i.media_item_id === activeEntryId)?.media.tier) ??
           null);
 
+      // Dropping onto another entry in the same tier reorders that bucket
+      // using the list's custom order instead of changing tiers.
+      if (
+        targetTier === currentTier &&
+        overStr.startsWith("item-") &&
+        activeStr !== overStr
+      ) {
+        const dir = sortOrder === "asc" ? 1 : -1;
+        const reorderBucket = <T extends { sort_order: number },>(
+          all: T[],
+          inBucket: (entry: T) => boolean,
+          idOf: (entry: T) => number,
+          targetId: number,
+        ): T[] | null => {
+          const asc = [...all].sort((a, b) => a.sort_order - b.sort_order);
+          const bucket = asc.filter(inBucket);
+          const oldAscIdx = bucket.findIndex((e) => idOf(e) === activeEntryId);
+          const newAscIdx = bucket.findIndex((e) => idOf(e) === targetId);
+          if (oldAscIdx === -1 || newAscIdx === -1) return null;
+          const size = bucket.length;
+          const source = dir === 1 ? bucket : [...bucket].reverse();
+          const oldIdx = dir === 1 ? oldAscIdx : size - 1 - oldAscIdx;
+          const newIdx = dir === 1 ? newAscIdx : size - 1 - newAscIdx;
+          const moved = arrayMove(source, oldIdx, newIdx);
+          const newBucket = dir === 1 ? moved : [...moved].reverse();
+          let cursor = 0;
+          const next = asc.map((entry) => {
+            if (!inBucket(entry)) return entry;
+            const replacement = newBucket[cursor];
+            cursor += 1;
+            return { ...replacement, sort_order: entry.sort_order };
+          });
+          return next.map((entry, idx) => ({ ...entry, sort_order: idx }));
+        };
+
+        const targetId = Number(overStr.replace("item-", ""));
+        if (isPersonList) {
+          const reordered = reorderBucket(
+            people,
+            (p) => (p.tier ?? null) === (targetTier ?? null),
+            (p) => p.id,
+            targetId,
+          );
+          if (reordered) {
+            setLocalPeople(reordered);
+            await api.reorderListPeople(
+              listId,
+              reordered.map((p) => p.id),
+            );
+            await invalidateList();
+          }
+        } else {
+          const reordered = reorderBucket(
+            items,
+            (i) =>
+              (i.tier ?? i.media.tier ?? null) === (targetTier ?? null),
+            (i) => i.media_item_id,
+            targetId,
+          );
+          if (reordered) {
+            setLocalItems(reordered);
+            await api.reorderListItems(
+              listId,
+              reordered.map((i) => i.media_item_id),
+            );
+            await invalidateList();
+          }
+        }
+        return;
+      }
+
       if (targetTier !== undefined && currentTier !== targetTier) {
         if (isPersonList) {
           setLocalPeople((prev) =>
