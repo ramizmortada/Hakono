@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Loader2, SlidersHorizontal } from "lucide-react";
@@ -41,9 +49,15 @@ import { AudioChapterMenu } from "./audio/AudioChapterMenu";
 import { AudioChaptersSidebar } from "./audio/AudioChaptersSidebar";
 import { AudioListenPane } from "./AudioListenPane";
 import { useReaderMediaSession } from "./audio/useReaderMediaSession";
-import { useTtsSource, SYSTEM_VOICE_ID } from "./audio/useTtsSource";
+import {
+  useTtsSource,
+  SYSTEM_VOICE_ID,
+  systemVoicesAvailable,
+} from "./audio/useTtsSource";
 import { useTtsDocument } from "./audio/useTtsDocument";
 import { useTtsHighlight } from "./audio/useTtsHighlight";
+import { sentenceIndexAtDomOffset } from "@/lib/reader/tts/document";
+import { extractDomText } from "@/lib/reader/tts/domText";
 import { VoiceDialog, type VoiceDialogHighlight } from "./tts/VoiceDialog";
 
 export interface BookReaderTarget {
@@ -662,7 +676,7 @@ export function BookReaderView({
       ? (tts.source.error ?? "No readable text found in this document.")
       : null;
 
-  useTtsHighlight({
+  const ttsHighlight = useTtsHighlight({
     enabled: ttsActive,
     format,
     pdfViewMode: viewMode,
@@ -672,6 +686,101 @@ export function BookReaderView({
     setPage,
     paneRef: readerPaneRef,
   });
+  const pauseFollow = ttsHighlight.pauseFollow;
+
+  // Click anywhere in the reader text to read from that sentence: seeks while
+  // read-aloud is active (keeping play/pause) or switches the dock to
+  // read-aloud paused at the sentence, and always re-enables follow.
+  const handleReaderClick = useCallback(
+    (e: ReactMouseEvent<HTMLDivElement>) => {
+      const pane = readerPaneRef.current;
+      if (!pane) return;
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target.closest("a,button,input,select,textarea,[role='button']")) return;
+      const selection = window.getSelection();
+      if (selection && !selection.isCollapsed && selection.toString().trim().length > 0) {
+        return;
+      }
+
+      let sectionIndex = -1;
+      let indexInSection = -1;
+      if (format === "PDF") {
+        if (viewMode !== "reader" || pdfKind !== "text") return;
+        const span = target.closest<HTMLElement>("[data-tts-sentence]");
+        const pageEl = target.closest<HTMLElement>("[data-reflow-page]");
+        if (!span || !pageEl) return;
+        const pageNum = Number(pageEl.dataset.reflowPage);
+        const idx = Number(span.dataset.ttsSentence);
+        if (!Number.isFinite(pageNum) || pageNum < 1) return;
+        if (!Number.isFinite(idx) || idx < 0) return;
+        sectionIndex = pageNum - 1;
+        indexInSection = idx;
+      } else {
+        const selector =
+          format === "TXT" ? '[data-reader-surface="txt"]' : '[data-reader-surface="epub"]';
+        const surface = pane.querySelector<HTMLElement>(selector);
+        if (!surface || !surface.contains(target)) return;
+        const docAny = document as Document & {
+          caretRangeFromPoint?: (x: number, y: number) => Range | null;
+          caretPositionFromPoint?: (
+            x: number,
+            y: number,
+          ) => { offsetNode: Node; offset: number } | null;
+        };
+        let range: Range | null = null;
+        if (typeof docAny.caretRangeFromPoint === "function") {
+          range = docAny.caretRangeFromPoint(e.clientX, e.clientY);
+        } else if (typeof docAny.caretPositionFromPoint === "function") {
+          const pos = docAny.caretPositionFromPoint(e.clientX, e.clientY);
+          if (pos) {
+            range = document.createRange();
+            range.setStart(pos.offsetNode, pos.offset);
+            range.collapse(true);
+          }
+        }
+        if (!range) return;
+        const map = extractDomText(surface);
+        const seg = map.segments.find((s) => s.node === range.startContainer);
+        if (!seg) return;
+        const offset = seg.start + range.startOffset;
+        const section = ttsDocState.document?.sections[page - 1];
+        if (!section || section.sentences.length === 0) return;
+        const idx = sentenceIndexAtDomOffset(section.sentences, map.text, offset);
+        if (idx < 0) return;
+        sectionIndex = page - 1;
+        indexInSection = idx;
+      }
+
+      if (!ttsActiveRef.current) {
+        const current = ttsRef.current.voiceId;
+        const currentInstalled =
+          current === SYSTEM_VOICE_ID ||
+          installedReadAloudVoices.some((v) => v.id === current);
+        if (current && currentInstalled) {
+          activateReadAloud(current);
+        } else if (systemVoicesAvailable()) {
+          activateReadAloud(SYSTEM_VOICE_ID);
+        } else {
+          openVoiceDialog();
+          return;
+        }
+      }
+      ttsRef.current.readFrom(sectionIndex, indexInSection);
+      ttsHighlight.resumeFollow();
+    },
+    [
+      format,
+      viewMode,
+      pdfKind,
+      page,
+      ttsDocState.document,
+      installedReadAloudVoices,
+      activateReadAloud,
+      openVoiceDialog,
+      ttsHighlight.resumeFollow,
+    ],
+  );
 
   // Reading a PDF aloud: extract the next page ahead of time so page turns do
   // not wait for text extraction.
@@ -894,10 +1003,14 @@ export function BookReaderView({
     }
   }, [searchOpen]);
 
-  const selectSearchHit = useCallback((hit: ReaderSearchHit, index: number) => {
-    setSearchActiveIndex(index);
-    setPage(hit.page);
-  }, []);
+  const selectSearchHit = useCallback(
+    (hit: ReaderSearchHit, index: number) => {
+      pauseFollow();
+      setSearchActiveIndex(index);
+      setPage(hit.page);
+    },
+    [pauseFollow],
+  );
 
   const stepSearchHit = (delta: number) => {
     const len = searchHits.length;
@@ -908,6 +1021,7 @@ export function BookReaderView({
           ? 0
           : len - 1
         : (searchActiveIndex + delta + len) % len;
+    pauseFollow();
     setSearchActiveIndex(next);
     setPage(searchHits[next].page);
   };
@@ -1180,10 +1294,12 @@ export function BookReaderView({
       if (format === "PDF" && pdfDoc) {
         if (e.key === "ArrowRight" || e.key === "PageDown") {
           e.preventDefault();
+          pauseFollow();
           const max = totalPages ?? pdfDoc.pageCount;
           setPage((p) => Math.min(max, p + 1));
         } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
           e.preventDefault();
+          pauseFollow();
           setPage((p) => Math.max(1, p - 1));
         } else if (
           noMods &&
@@ -1232,17 +1348,8 @@ export function BookReaderView({
     totalPages,
     openSearch,
     pdfKind,
+    pauseFollow,
   ]);
-
-  // TTS chapter list + active chapter (by playback position).
-  const ttsChapters = tts.source.chapters;
-  let ttsChapterIndex = -1;
-  if (ttsActive && ttsChapters.length > 0) {
-    ttsChapterIndex = 0;
-    for (let i = 0; i < ttsChapters.length; i += 1) {
-      if (tts.source.position >= ttsChapters[i].startSecs) ttsChapterIndex = i;
-    }
-  }
 
   const isReflowText = format !== "PDF" || viewMode === "reader";
 
@@ -1294,7 +1401,10 @@ export function BookReaderView({
             currentPage={page}
             totalPages={totalPages ?? pdfDoc.pageCount}
             theme={theme}
-            onSelectPage={setPage}
+            onSelectPage={(p) => {
+              pauseFollow();
+              setPage(p);
+            }}
             onAddBookmark={addBookmark}
             onRenameBookmark={renameBookmark}
             onDeleteBookmark={deleteBookmark}
@@ -1302,7 +1412,11 @@ export function BookReaderView({
             onClose={() => setChaptersOpen(false)}
           />
         )}
-        <div ref={readerPaneRef} className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          ref={readerPaneRef}
+          onClick={handleReaderClick}
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
       {!hasDocument ? (
         listenMode ? (
           <AudioListenPane
@@ -1373,7 +1487,10 @@ export function BookReaderView({
           fontSize={fontSize}
           theme={theme}
           onLoaded={setTotalPages}
-          onChapterChange={setPage}
+          onChapterChange={(p) => {
+            pauseFollow();
+            setPage(p);
+          }}
           onChaptersLoaded={(chapters) => {
             if (activeDocumentPath) setEpubChapters({ path: activeDocumentPath, chapters });
           }}
@@ -1443,19 +1560,22 @@ export function BookReaderView({
               </button>
             ) : undefined
           }
+          followControl={
+            ttsActive && !ttsHighlight.following ? (
+              <button
+                type="button"
+                onClick={ttsHighlight.resumeFollow}
+                className="inline-flex h-7 shrink-0 cursor-pointer items-center rounded-md border border-[hsl(var(--border))] bg-[hsl(var(--foreground)/0.06)] px-2.5 text-xs font-medium text-[hsl(var(--foreground))] transition-colors hover:bg-[hsl(var(--foreground)/0.1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--ring))]"
+              >
+                Follow reading
+              </button>
+            ) : undefined
+          }
           chapterControl={
             ttsActive ? (
-              ttsChapters.length > 1 ? (
-                <AudioChapterMenu
-                  chapters={ttsChapters}
-                  activeIndex={ttsChapterIndex}
-                  partNames={{ 0: "Read aloud" }}
-                  partCount={1}
-                  onSelect={(chapter) => tts.source.seek(chapter.startSecs)}
-                />
-              ) : ttsChapters.length === 1 ? (
+              activeTtsChapter ? (
                 <span className="truncate text-xs text-[hsl(var(--muted-foreground))]">
-                  {ttsChapters[0].title}
+                  {activeTtsChapter.title}
                 </span>
               ) : undefined
             ) : engine.chapters.length > 1 ? (
@@ -1513,7 +1633,10 @@ export function BookReaderView({
         readerDisabled={format === "PDF" && pdfKind === "scanned"}
         currentPage={page}
         totalPages={totalPages}
-        onPageChange={setPage}
+        onPageChange={(p) => {
+          pauseFollow();
+          setPage(p);
+        }}
         zoomLabel={isReflowText ? `${fontSize}px` : `${Math.round(zoom * 100)}%`}
         onZoomIn={() =>
           isReflowText

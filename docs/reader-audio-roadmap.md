@@ -1,6 +1,6 @@
 # Reader Audio Roadmap - Books, TTS, and Audiobooks
 
-Status: **Phase 1 (audiobook dock + Listen mode) and Phase 2 (local Piper TTS read-aloud, shared dock, highlight, resume anchor, voice dialog) implemented, manual acceptance pending**; Phase 3 not started. Phase 1 is specified in [reader-audio-phase-1-plan.md](./reader-audio-phase-1-plan.md); Phase 2 in [reader-audio-phase-2-plan.md](./reader-audio-phase-2-plan.md). The plan's status section is the source of truth for what shipped.
+Status: **Phase 1 (audiobook dock + Listen mode) and Phase 2 (local Piper TTS read-aloud, shared dock, highlight, resume anchor, voice dialog) implemented, including the Phase 2.1 UX polish (click-to-read a sentence, follow pauses on manual scrolling with a "Follow reading" button, identical collapsed/expanded dock header, passive chapter label, quiet runtime status in Manage voices); manual acceptance pending**; Phase 3 not started. Phase 1 is specified in [reader-audio-phase-1-plan.md](./reader-audio-phase-1-plan.md); Phase 2 in [reader-audio-phase-2-plan.md](./reader-audio-phase-2-plan.md). The plan's status section is the source of truth for what shipped.
 
 Out of scope for the whole roadmap: DRM-protected audiobooks, cloud accounts/sync, commercial audiobook stores, transcoding.
 

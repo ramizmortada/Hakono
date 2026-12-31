@@ -406,6 +406,7 @@ export function VoiceDialog({
   const runtime = localStatus?.runtime ?? null;
   const voices = localStatus?.voices ?? [];
   const runtimeInstalled = runtime?.installed ?? false;
+  const installedVoiceCount = voices.filter((v) => v.installed).length;
 
   const accentGroups = useMemo(() => {
     const groups: Array<{ accent: string; voices: TtsVoiceStatus[] }> = [];
@@ -463,34 +464,37 @@ export function VoiceDialog({
               </div>
             ) : (
               <>
-                {/* Runtime */}
-                <section
-                  aria-label="Local speech engine"
-                  className={cn(
-                    "rounded-xl border p-3",
-                    highlight?.kind === "runtime"
-                      ? "border-[hsl(var(--primary)/0.55)] bg-[hsl(var(--primary)/0.07)]"
-                      : "border-[hsl(var(--border))]",
-                  )}
-                >
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-[hsl(var(--foreground))]">
-                        Piper runtime
-                      </p>
-                      <p className="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">
-                        {runtime?.installed
-                          ? `Version ${runtime.version} installed · ${formatBytes(runtime.installedBytes)}`
-                          : runtime
+                {/* Runtime: an installed engine is a quiet dependency, not a pick. */}
+                {runtime?.installed ? (
+                  <p className="flex flex-wrap items-center gap-x-2 px-1 text-xs text-[hsl(var(--muted-foreground))]">
+                    <span>
+                      Local speech engine ready · {formatBytes(runtime.installedBytes)}
+                    </span>
+                    {highlight?.kind === "runtime" && (
+                      <span className="text-[hsl(var(--foreground)/0.7)]">Downloaded</span>
+                    )}
+                  </p>
+                ) : (
+                  <section
+                    aria-label="Local speech engine"
+                    className={cn(
+                      "rounded-xl border p-3",
+                      highlight?.kind === "runtime"
+                        ? "border-[hsl(var(--primary)/0.55)] bg-[hsl(var(--primary)/0.07)]"
+                        : "border-[hsl(var(--border))]",
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-[hsl(var(--foreground))]">
+                          Piper runtime
+                        </p>
+                        <p className="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">
+                          {runtime
                             ? `Not installed · about ${formatBytes(runtime.installedBytes)} on disk`
                             : "Not installed"}
-                      </p>
-                    </div>
-                    {runtime?.installed ? (
-                      <span className="text-xs text-[hsl(var(--muted-foreground))]">
-                        {highlight?.kind === "runtime" ? "Downloaded" : "Installed"}
-                      </span>
-                    ) : (
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => void downloadRuntime()}
@@ -504,27 +508,35 @@ export function VoiceDialog({
                         )}
                         {runtimeDownloading ? "Downloading" : "Download"}
                       </button>
+                    </div>
+                    {runtimeDownloading && (
+                      <>
+                        <ProgressBar percent={runtimePercent} label="Piper runtime download progress" />
+                        <p className="mt-1.5 text-[11px] text-[hsl(var(--muted-foreground))]">
+                          {runtimeProgress?.phase === "extracting"
+                            ? "Extracting…"
+                            : runtimePercent != null
+                              ? `Downloading ${runtimePercent}%`
+                              : "Starting download…"}
+                        </p>
+                      </>
                     )}
-                  </div>
-                  {runtimeDownloading && (
-                    <>
-                      <ProgressBar percent={runtimePercent} label="Piper runtime download progress" />
-                      <p className="mt-1.5 text-[11px] text-[hsl(var(--muted-foreground))]">
-                        {runtimeProgress?.phase === "extracting"
-                          ? "Extracting…"
-                          : runtimePercent != null
-                            ? `Downloading ${runtimePercent}%`
-                            : "Starting download…"}
-                      </p>
-                    </>
-                  )}
-                  {errors.runtime && (
-                    <InlineError
-                      message={errors.runtime}
-                      onRetry={() => void downloadRuntime()}
-                    />
-                  )}
-                </section>
+                    {errors.runtime && (
+                      <InlineError
+                        message={errors.runtime}
+                        onRetry={() => void downloadRuntime()}
+                      />
+                    )}
+                  </section>
+                )}
+
+                {installedVoiceCount === 0 && (
+                  <p className="px-1 text-xs text-[hsl(var(--muted-foreground))]">
+                    {runtimeInstalled
+                      ? "Download a voice to start reading aloud."
+                      : "Download the engine, then choose a voice."}
+                  </p>
+                )}
 
                 {/* Voices grouped by accent */}
                 {accentGroups.map((group) => (

@@ -162,6 +162,39 @@ export function buildTtsSectionFromBlocks(
   };
 }
 
+/**
+ * Sentence index within a section for a click at `offset` in the rendered DOM
+ * text (TXT/EPUB click-to-read). Each sentence is located in order inside the
+ * DOM text; when the offset falls between sentences the nearest one wins.
+ * Returns -1 when no sentence can be found in the rendered text.
+ */
+export function sentenceIndexAtDomOffset(
+  sentences: TtsSentence[],
+  domText: string,
+  offset: number,
+): number {
+  if (sentences.length === 0 || !domText) return -1;
+  let cursor = 0;
+  let best = -1;
+  let bestDist = Infinity;
+  for (let i = 0; i < sentences.length; i += 1) {
+    const text = sentences[i].text;
+    if (!text) continue;
+    let at = domText.indexOf(text, cursor);
+    if (at < 0) at = domText.indexOf(text);
+    if (at < 0) continue;
+    const end = at + text.length;
+    cursor = end;
+    if (offset >= at && offset < end) return i;
+    const dist = offset < at ? at - offset : offset - end;
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = i;
+    }
+  }
+  return best;
+}
+
 /** Number of sections (including empty ones) in a document. */
 export function ttsDocumentHasText(doc: TtsDocument): boolean {
   return doc.sentences.length > 0;

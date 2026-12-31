@@ -79,6 +79,13 @@ export interface TtsEngine {
   /** Persist the current anchor immediately. */
   flushAnchor(): Promise<void>;
   retry(): void;
+  /**
+   * Move the active sentence to a specific position (click-to-read). Keeps the
+   * current play/pause state. Lazy sections (PDF pages) are extracted on
+   * demand; when initialization is still running the position is applied once
+   * it resolves and takes precedence over the saved anchor.
+   */
+  readFrom(sectionIndex: number, indexInSection: number): void;
 }
 
 interface SynthTask {
@@ -103,6 +110,16 @@ function speechSynthesisAvailable(): boolean {
     "speechSynthesis" in window &&
     typeof window.SpeechSynthesisUtterance !== "undefined"
   );
+}
+
+/** True once the WebView reports at least one installed system speech voice. */
+export function systemVoicesAvailable(): boolean {
+  if (!speechSynthesisAvailable()) return false;
+  try {
+    return window.speechSynthesis.getVoices().length > 0;
+  } catch {
+    return false;
+  }
 }
 
 function pickSystemVoice(lang: string): SpeechSynthesisVoice | null {
@@ -225,6 +242,8 @@ export function useTtsSource({
   const audioCacheRef = useRef<Map<string, TtsAudio>>(new Map());
   const lastSynthErrorRef = useRef<string | null>(null);
   const anchorKeyRef = useRef<string>("");
+  const pendingReadPosRef = useRef<TtsSentencePos | null>(null);
+  const readFromRunRef = useRef(0);
   const pendingStartRef = useRef(0);
   const advancingRef = useRef(false);
   const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -887,6 +906,53 @@ export function useTtsSource({
     ],
   );
 
+  /** Sentence at a position, extracting a lazy section (PDF page) if needed. */
+  const resolveSentenceAtPos = useCallback(
+    async (pos: TtsSentencePos): Promise<TtsSentence | null> => {
+      let d = docRef.current;
+      if (!d) return null;
+      const sec = d.sections[pos.sectionIndex];
+      if (!sec) return null;
+      const prep = prepareSectionRef.current;
+      if (prep && sec.sentences.length === 0) {
+        const updated = await prep(pos.sectionIndex);
+        if (!updated) return null;
+        d = updated;
+        docRef.current = updated;
+        setDoc(updated);
+      }
+      const sentences = d.sections[pos.sectionIndex]?.sentences;
+      if (!sentences || sentences.length === 0) return null;
+      const idx = Math.max(0, Math.min(sentences.length - 1, pos.indexInSection));
+      return sentences[idx] ?? null;
+    },
+    [setDoc],
+  );
+
+  const readFrom = useCallback(
+    (sectionIndex: number, indexInSection: number) => {
+      if (!Number.isFinite(sectionIndex) || !Number.isFinite(indexInSection)) return;
+      if (!initializedRef.current) {
+        // Initialization is still resolving the resume anchor; runInitialization
+        // prefers this position, and the initialized effect applies it if the
+        // initialization had already started before this call.
+        pendingReadPosRef.current = { sectionIndex, indexInSection };
+        return;
+      }
+      readFromRunRef.current += 1;
+      const run = readFromRunRef.current;
+      void (async () => {
+        const sentence = await resolveSentenceAtPos({ sectionIndex, indexInSection });
+        if (run !== readFromRunRef.current) return;
+        if (!sentence) return;
+        seekToSentence(sentence);
+      })();
+    },
+    [resolveSentenceAtPos, seekToSentence],
+  );
+  const readFromRef = useRef(readFrom);
+  readFromRef.current = readFrom;
+
   const seek = useCallback(
     (seconds: number) => {
       const tl = timelineRef.current;
@@ -1072,8 +1138,19 @@ export function useTtsSource({
         let d = initialDoc;
         const prep = prepareSectionRef.current;
         let sentence: TtsSentence | null = null;
+        const pendingPos = pendingReadPosRef.current;
+        pendingReadPosRef.current = null;
 
-        if (anchor && d.sections.length > 0) {
+        if (pendingPos) {
+          const clicked = await resolveSentenceAtPos(pendingPos);
+          if (stale()) return;
+          if (clicked) {
+            d = docRef.current ?? d;
+            sentence = clicked;
+          }
+        }
+
+        if (!sentence && anchor && d.sections.length > 0) {
           const secIdx = Math.max(
             0,
             Math.min(d.sections.length - 1, Math.floor(anchor.page) - 1),
@@ -1131,13 +1208,15 @@ export function useTtsSource({
         if (initRunIdRef.current === runId) initInFlightRef.current = false;
       }
     },
-    [setActivePosBoth, setErrorBoth],
+    [resolveSentenceAtPos, setActivePosBoth, setErrorBoth],
   );
 
   // Reset everything when the document path changes and load the anchor row.
   useEffect(() => {
     initRunIdRef.current += 1;
     initInFlightRef.current = false;
+    pendingReadPosRef.current = null;
+    readFromRunRef.current += 1;
     haltForReset();
     anchorKeyRef.current = "";
     anchorRowRef.current = { loaded: false, anchor: null };
@@ -1217,6 +1296,16 @@ export function useTtsSource({
     if (!anchorRowRef.current.loaded) return;
     void runInitialization(doc, anchorRowRef.current.anchor);
   }, [doc, filePath, runInitialization]);
+
+  // A click-to-read position requested while initialization was in flight is
+  // applied as soon as initialization finishes.
+  useEffect(() => {
+    if (!initialized) return;
+    const pos = pendingReadPosRef.current;
+    if (!pos) return;
+    pendingReadPosRef.current = null;
+    readFromRef.current(pos.sectionIndex, pos.indexInSection);
+  }, [initialized]);
 
   // Fall back to the default installed voice if the preferred one is removed.
   useEffect(() => {
@@ -1473,5 +1562,6 @@ export function useTtsSource({
     stop,
     flushAnchor,
     retry,
+    readFrom,
   };
 }

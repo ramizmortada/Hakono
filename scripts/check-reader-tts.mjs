@@ -23,6 +23,7 @@ import {
   buildTtsDocumentFromSections,
   buildTtsDocumentFromTxt,
   buildTtsSectionFromBlocks,
+  sentenceIndexAtDomOffset,
 } from "../src/lib/reader/tts/document.ts";
 import { pageSentenceUnits } from "../src/lib/reader/reflowText.ts";
 import { nextChapterStartSecs, previousChapterStartSecs, findChapterIndexAtTime } from "../src/lib/reader/audio/chapters.ts";
@@ -416,6 +417,25 @@ near(estimateSentenceSeconds("1234567890"), 0.52, 1e-9, "estimateSentenceSeconds
   eq(rendered, units.map((u) => u.indexInPage), "rendered sentence order matches pageSentenceUnits indices");
   eq(pageSentenceUnits([], "en"), [], "no blocks -> no units");
   eq(pageSentenceUnits([{ kind: "paragraph", text: "   " }], "en"), [], "whitespace block -> no units");
+}
+
+// ----- click-to-read: DOM offset -> sentence index ----------------------------
+{
+  const doc = buildTtsDocumentFromSections(
+    [{ kind: "page", title: "Page 1", text: "One two three. Four five six! Seven?" }],
+    "en",
+  );
+  const sentences = doc.sections[0].sentences;
+  // Rendered DOM text has its own block whitespace / line breaks.
+  const dom = "One two three.\n\nFour five six!  Seven?";
+  const i4 = dom.indexOf("Four");
+  const i7 = dom.indexOf("Seven");
+  eq(sentenceIndexAtDomOffset(sentences, dom, 0), 0, "offset at start -> first sentence");
+  eq(sentenceIndexAtDomOffset(sentences, dom, i4), 1, "offset in second sentence -> second");
+  eq(sentenceIndexAtDomOffset(sentences, dom, i7 + 2), 2, "offset in third sentence -> third");
+  eq(sentenceIndexAtDomOffset(sentences, dom, dom.indexOf(" three")), 0, "offset mid first sentence -> first");
+  eq(sentenceIndexAtDomOffset(sentences, [], dom, 0), -1, "no sentences -> -1");
+  eq(sentenceIndexAtDomOffset(sentences, "Unrelated text", 3), -1, "no sentence text in DOM -> -1");
 }
 
 console.log(`check-reader-tts: ${passed} checks passed`);

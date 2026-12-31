@@ -1,4 +1,4 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import type { PdfViewMode } from "../ReaderToolbar";
 import type { TtsDocument } from "@/lib/reader/tts/document";
 import { splitWords } from "@/lib/reader/tts/sentences";
@@ -27,7 +27,26 @@ export interface UseTtsHighlightOptions {
   paneRef: RefObject<HTMLDivElement | null>;
 }
 
+export interface UseTtsHighlightResult {
+  /** True while read-aloud keeps turning pages and scrolling to the sentence. */
+  following: boolean;
+  /** Re-enable follow after manual scrolling/navigation and jump to the active sentence. */
+  resumeFollow(): void;
+  /** Disable follow (manual scroll gesture or reader navigation). */
+  pauseFollow(): void;
+}
+
 const MAX_ATTEMPTS = 160;
+
+const FOLLOW_KEYS: ReadonlySet<string> = new Set([
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  "ArrowUp",
+  "ArrowDown",
+  " ",
+]);
 
 function clearAllHighlights(): void {
   clearHighlight(TTS_SENTENCE_HIGHLIGHT);
@@ -151,6 +170,12 @@ function scrollHighlightIntoView(applied: AppliedHighlight, pane: HTMLElement): 
  * Read-aloud follow-along: turns to the active sentence's page/chapter, applies
  * the sentence + word highlights (CSS Custom Highlight API) and scrolls the
  * sentence into view. PDF canvas view only follows the page.
+ *
+ * Following defaults to on and switches off as soon as the reader scrolls
+ * manually (wheel, touch, scrollbar, scroll keys) or navigates away, so the
+ * TTS never fights the reader. Call `resumeFollow()` to jump back and follow
+ * again. While following is off, sentence changes neither scroll nor turn
+ * pages.
  */
 export function useTtsHighlight({
   enabled,
@@ -161,11 +186,31 @@ export function useTtsHighlight({
   activeSentence,
   setPage,
   paneRef,
-}: UseTtsHighlightOptions): void {
+}: UseTtsHighlightOptions): UseTtsHighlightResult {
   const pageRef = useRef(page);
   pageRef.current = page;
   const lastSentenceKeyRef = useRef("");
   const pendingScrollRef = useRef(false);
+  const followingRef = useRef(true);
+  const [following, setFollowingState] = useState(true);
+  const [followNonce, setFollowNonce] = useState(0);
+
+  const pauseFollow = useCallback(() => {
+    if (!followingRef.current) return;
+    followingRef.current = false;
+    pendingScrollRef.current = false;
+    setFollowingState(false);
+  }, []);
+
+  const resumeFollow = useCallback(() => {
+    followingRef.current = true;
+    setFollowingState(true);
+    pendingScrollRef.current = true;
+    // Treat the current sentence as newly active so the highlight and scroll
+    // effects re-run even when the sentence itself did not change.
+    lastSentenceKeyRef.current = "";
+    setFollowNonce((n) => n + 1);
+  }, []);
 
   const active = enabled && activeSentence != null;
   const sectionIndex = activeSentence ? activeSentence.sectionIndex : -1;
@@ -173,21 +218,85 @@ export function useTtsHighlight({
   const wordIndex = activeSentence ? activeSentence.wordIndex : -1;
   const sentenceKey = active ? `${sectionIndex}:${indexInSection}` : "";
 
-  // Follow along: when the active sentence advances, turn to its section page.
-  // Manual navigation stays free until the next sentence change.
+  // Follow along: when the active sentence advances and follow is on, turn to
+  // its section page. With follow off the reader stays where it is.
   useEffect(() => {
     if (!enabled || sectionIndex < 0) return;
+    if (!followingRef.current) return;
     const target = sectionIndex + 1;
     if (pageRef.current !== target) setPage(target);
-  }, [enabled, sectionIndex, sentenceKey, setPage]);
+  }, [enabled, sectionIndex, sentenceKey, setPage, following, followNonce]);
 
-  // Reset follow state when TTS stops being the active source.
+  // Entering read-aloud always starts with follow on; leaving it clears state.
   useEffect(() => {
-    if (enabled) return;
+    if (enabled) {
+      followingRef.current = true;
+      setFollowingState(true);
+      pendingScrollRef.current = true;
+      return;
+    }
     lastSentenceKeyRef.current = "";
     pendingScrollRef.current = false;
     clearAllHighlights();
   }, [enabled]);
+
+  // Any manual scroll gesture turns follow off so playback never yanks the
+  // reader back. Programmatic scrolls are not gestures, so they are unaffected.
+  useEffect(() => {
+    if (!enabled) return;
+    const pane = paneRef.current;
+    if (!pane) return;
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey) return;
+      pauseFollow();
+    };
+    const onTouchMove = () => pauseFollow();
+    const onPointerDown = (e: PointerEvent) => {
+      // Scrollbar drag: the pointer targets the scrollable element itself and
+      // lands outside its client area.
+      let el: HTMLElement | null = e.target as HTMLElement | null;
+      while (el && el !== pane) {
+        const style = window.getComputedStyle(el);
+        if (
+          (style.overflowY === "auto" || style.overflowY === "scroll") &&
+          el.scrollHeight > el.clientHeight + 1
+        ) {
+          const rect = el.getBoundingClientRect();
+          const clientRight = rect.left + el.clientLeft + el.clientWidth;
+          const clientBottom = rect.top + el.clientTop + el.clientHeight;
+          if (e.clientX >= clientRight || e.clientY >= clientBottom) pauseFollow();
+          return;
+        }
+        el = el.parentElement;
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!FOLLOW_KEYS.has(e.key) && e.code !== "Space") return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") {
+        return;
+      }
+      if (target?.isContentEditable) return;
+      if (target?.closest?.("[role='listbox'], [role='dialog'], [aria-label='Audio player']")) {
+        return;
+      }
+      pauseFollow();
+    };
+
+    pane.addEventListener("wheel", onWheel, { passive: true });
+    pane.addEventListener("touchmove", onTouchMove, { passive: true });
+    pane.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      pane.removeEventListener("wheel", onWheel);
+      pane.removeEventListener("touchmove", onTouchMove);
+      pane.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [enabled, pauseFollow, paneRef]);
 
   useEffect(() => {
     return () => {
@@ -202,7 +311,7 @@ export function useTtsHighlight({
     }
     if (sentenceKey !== lastSentenceKeyRef.current) {
       lastSentenceKeyRef.current = sentenceKey;
-      pendingScrollRef.current = true;
+      pendingScrollRef.current = followingRef.current;
     }
     if (format === "PDF" && pdfViewMode === "pdf") {
       // PDF canvas view: page-follow only, no text highlight.
@@ -266,5 +375,9 @@ export function useTtsHighlight({
     sentenceKey,
     doc,
     paneRef,
+    following,
+    followNonce,
   ]);
+
+  return { following, resumeFollow, pauseFollow };
 }
