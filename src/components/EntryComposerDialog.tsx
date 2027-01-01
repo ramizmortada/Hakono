@@ -543,17 +543,17 @@ export function EntryComposerDialog({
                         {
                           id: "in_progress" as const,
                           Icon: Play,
-                          activeClass: "bg-sky-500/15 text-sky-400",
+                          activeClass: "bg-[var(--color-status-in-progress)]/15 text-[var(--color-status-in-progress)]",
                         },
                         {
                           id: "on_hold" as const,
                           Icon: Pause,
-                          activeClass: "bg-violet-500/15 text-violet-400",
+                          activeClass: "bg-[var(--color-status-on-hold)]/15 text-[var(--color-status-on-hold)]",
                         },
                         {
                           id: "dropped" as const,
                           Icon: XCircle,
-                          activeClass: "bg-rose-500/15 text-rose-400",
+                          activeClass: "bg-[var(--color-status-dropped)]/15 text-[var(--color-status-dropped)]",
                         },
                       ] as const
                     ).map(({ id, Icon, activeClass }) => {

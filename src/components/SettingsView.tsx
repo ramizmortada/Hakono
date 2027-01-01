@@ -6,6 +6,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { githubReleaseTagUrl } from "../lib/github";
+import { APP_NAME } from "../lib/branding";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import {
   BookOpen,
@@ -1204,7 +1205,7 @@ export function SettingsView({
               API Configuration
             </h2>
             <p className="text-xs text-[hsl(var(--muted-foreground))]">
-              Watchflow uses Cinemeta / Stremio metadata out of the box with no API key required. You can optionally add your own TMDB or Gemini keys below.
+              {APP_NAME} uses Cinemeta / Stremio metadata out of the box with no API key required. You can optionally add your own TMDB or Gemini keys below.
             </p>
           </div>
 
@@ -1253,7 +1254,7 @@ export function SettingsView({
             <p className="text-xs text-[hsl(var(--muted-foreground))]">
               {useCustomTmdbKey
                 ? "Using your own TMDB API key for dedicated quota and metadata."
-                : "Using Watchflow's rate-limited TMDB proxy by default. Toggle on and paste your own TMDB key for dedicated quota."}
+                : `Using ${APP_NAME}'s rate-limited TMDB proxy by default. Toggle on and paste your own TMDB key for dedicated quota.`}
             </p>
             <p className="text-[11px] text-[hsl(var(--muted-foreground))]/80">
               This product uses the TMDB API but is not endorsed or certified by TMDB.
@@ -1493,7 +1494,7 @@ export function SettingsView({
                 <Input
                   value={defaultDownloadDir}
                   onChange={(e) => update({ defaultDownloadDir: e.target.value })}
-                  placeholder="Default: Downloads\Watchflow"
+                  placeholder={`Default: Downloads\\${APP_NAME}`}
                 />
                 <Button
                   type="button"
@@ -1580,7 +1581,7 @@ export function SettingsView({
                   Keep downloading in system tray when closing window
                 </div>
                 <div className="text-[11px] text-[hsl(var(--muted-foreground))]">
-                  Clicking X hides Watchflow to the tray so active downloads continue. Use Quit in the tray menu to exit.
+                  Clicking X hides {APP_NAME} to the tray so active downloads continue. Use Quit in the tray menu to exit.
                 </div>
               </div>
               <span
@@ -1813,7 +1814,7 @@ export function SettingsView({
         <div>
           <h3 className="text-xs font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">Support &amp; Donations</h3>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">
-            Questions, bug reports, suggestions, or want to support Watchflow?
+            Questions, bug reports, suggestions, or want to support {APP_NAME}?
           </p>
         </div>
 
@@ -1856,7 +1857,7 @@ export function SettingsView({
               variant="outline"
               size="sm"
               onClick={() =>
-                openUrl("mailto:ramizmortada@gmail.com?subject=Watchflow%20Support")
+                openUrl(`mailto:ramizmortada@gmail.com?subject=${encodeURIComponent(`${APP_NAME} Support`)}`)
               }
             >
               <Mail className="h-3.5 w-3.5" />
@@ -1869,7 +1870,7 @@ export function SettingsView({
           <div className="space-y-0.5">
             <div className="text-xs font-medium">Support the Project</div>
             <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
-              If you enjoy using Watchflow, you can help support ongoing development.
+              If you enjoy using {APP_NAME}, you can help support ongoing development.
             </p>
           </div>
           <Button

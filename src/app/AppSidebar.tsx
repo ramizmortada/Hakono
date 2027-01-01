@@ -16,6 +16,7 @@ import {
   Home as HomeIcon,
   LayoutList,
   ListPlus,
+  Palette,
   PauseCircle,
   Play,
   Plus,
@@ -179,8 +180,13 @@ export function AppSidebar({
         </Tooltip>
       </div>
 
-      {/* Utility Icon Row: Home, Discover, Notifying, Downloads, Settings */}
-      <div className="grid h-16 shrink-0 grid-cols-5 items-center gap-1.5 border-b border-[hsl(var(--border))] px-3">
+      {/* Utility Icon Row: Home, Discover, Notifying, Downloads, Settings (+ Dev Color Lab) */}
+      <div
+        className={cn(
+          "grid h-16 shrink-0 items-center gap-1.5 border-b border-[hsl(var(--border))] px-3",
+          import.meta.env.DEV ? "grid-cols-6" : "grid-cols-5",
+        )}
+      >
         {(
           [
             {
@@ -218,6 +224,17 @@ export function AppSidebar({
               badge: 0,
               highlight: false,
             },
+            ...(import.meta.env.DEV
+              ? [
+                  {
+                    id: "colors" as const,
+                    label: "Color Lab (Debug)",
+                    Icon: Palette,
+                    badge: 0,
+                    highlight: false,
+                  },
+                ]
+              : []),
           ] as const
         ).map(({ id, label, Icon, badge, highlight }) => {
           const active = tab === id && selectedId === null;
@@ -272,9 +289,9 @@ export function AppSidebar({
               <div className="space-y-0.5">
                 {(
                   [
-                    { id: "prio_up_next", prio: "up_next", label: "Up Next", count: priorityCounts.up_next, color: "text-amber-400" },
-                    { id: "prio_high", prio: "high", label: "Soon", count: priorityCounts.high, color: "text-amber-400" },
-                    { id: "prio_normal", prio: "normal", label: "Someday", count: priorityCounts.normal, color: "text-amber-400" },
+                    { id: "prio_up_next", prio: "up_next", label: "Up Next", count: priorityCounts.up_next, color: "text-[var(--color-status-planned)]" },
+                    { id: "prio_high", prio: "high", label: "Soon", count: priorityCounts.high, color: "text-[var(--color-status-planned)]" },
+                    { id: "prio_normal", prio: "normal", label: "Someday", count: priorityCounts.normal, color: "text-[var(--color-status-planned)]" },
                   ] as const
                 ).map(({ id, prio, label, count, color }) => (
                   <button
@@ -288,7 +305,7 @@ export function AppSidebar({
                     )}
                   >
                     <span className="flex items-center gap-2.5">
-                      <PlannedPriorityIcon priority={prio} className={cn("h-4 w-4 shrink-0", color)} />
+                      <PlannedPriorityIcon priority={prio} strokeWidth={1.5} className={cn("h-4 w-4 shrink-0", color)} />
                       <span>{label}</span>
                     </span>
                     <span className="font-mono text-xs text-[hsl(var(--muted-foreground))] tabular-nums">
@@ -318,13 +335,13 @@ export function AppSidebar({
             <div className="space-y-0.5">
             {(
               [
-                { id: "planned", label: "Planned", Icon: Bookmark, color: "text-amber-400" },
-                { id: "in_progress", label: "Active", Icon: Play, color: "text-sky-400" },
-                { id: "completed", label: "Completed", Icon: CheckCheck, color: "text-[#4cc38a]" },
-                { id: "revisit", label: "To Revisit", Icon: RotateCcw, color: "text-teal-400" },
-                { id: "on_hold", label: "On Hold", Icon: PauseCircle, color: "text-violet-400" },
-                { id: "dropped", label: "Dropped", Icon: XCircle, color: "text-rose-400/80" },
-                { id: "untracked", label: "Untracked", Icon: CircleDashed, color: "text-[hsl(var(--muted-foreground))]" },
+                { id: "planned", label: "Planned", Icon: Bookmark, color: "text-[var(--color-status-planned)]" },
+                { id: "in_progress", label: "Active", Icon: Play, color: "text-[var(--color-status-in-progress)]" },
+                { id: "completed", label: "Completed", Icon: CheckCheck, color: "text-[var(--color-status-completed)]" },
+                { id: "revisit", label: "To Revisit", Icon: RotateCcw, color: "text-[var(--color-status-revisit)]" },
+                { id: "on_hold", label: "On Hold", Icon: PauseCircle, color: "text-[var(--color-status-on-hold)]" },
+                { id: "dropped", label: "Dropped", Icon: XCircle, color: "text-[var(--color-status-dropped)]" },
+                { id: "untracked", label: "Untracked", Icon: CircleDashed, color: "text-[var(--color-status-untracked)]" },
               ] as const
             ).map(({ id, label, Icon, color }) => (
               <button

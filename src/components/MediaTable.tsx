@@ -95,19 +95,19 @@ const TRACK_STATUS_META: Record<
   },
   in_progress: {
     Icon: Play,
-    className: "text-sky-400 bg-sky-500/10 border-sky-500/20",
+    className: "text-[var(--color-status-in-progress)] bg-[var(--color-status-in-progress)]/10 border-[var(--color-status-in-progress)]/20",
   },
   completed: {
     Icon: CheckCheck,
-    className: "text-[#4cc38a] bg-[#4cc38a]/10 border-[#4cc38a]/25",
+    className: "text-[var(--color-status-completed)] bg-[var(--color-status-completed)]/10 border-[var(--color-status-completed)]/25",
   },
   on_hold: {
     Icon: Pause,
-    className: "text-violet-400 bg-violet-500/10 border-violet-500/20",
+    className: "text-[var(--color-status-on-hold)] bg-[var(--color-status-on-hold)]/10 border-[var(--color-status-on-hold)]/20",
   },
   dropped: {
     Icon: XCircle,
-    className: "text-rose-400 bg-rose-500/10 border-rose-500/20",
+    className: "text-[var(--color-status-dropped)] bg-[var(--color-status-dropped)]/10 border-[var(--color-status-dropped)]/20",
   },
   none: {
     Icon: EyeOff,
@@ -477,7 +477,7 @@ export function MediaTable({
                           }
                           side="top"
                         >
-                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-amber-500/30 bg-amber-500/10 text-amber-400">
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-[var(--color-status-planned)]/30 bg-[var(--color-status-planned)]/10 text-[var(--color-status-planned)]">
                             <PlannedPriorityIcon priority={item.planned_priority} className="h-3 w-3" />
                           </span>
                         </Tooltip>

@@ -22,9 +22,9 @@ export function NoticeToast({ notice, onDismiss, onCancel }: NoticeToastProps) {
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-medium">
               {noticeTone(notice.stage) === "done" ? (
-                <span className="h-2 w-2 rounded-full bg-[#4cc38a]" />
+                <span className="h-2 w-2 rounded-full bg-emerald-300" />
               ) : noticeTone(notice.stage) === "error" ? (
-                <span className="h-2 w-2 rounded-full bg-[#e5484d]" />
+                <span className="h-2 w-2 rounded-full bg-red-600" />
               ) : (
                 <Loader2 className="h-3.5 w-3.5 animate-spin text-[hsl(var(--primary))]" />
               )}

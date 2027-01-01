@@ -1,4 +1,5 @@
 import { PlaySquare } from "lucide-react";
+import { APP_NAME } from "@/lib/branding";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { DetectedPlayer } from "@/types";
@@ -117,7 +118,7 @@ export function LibraryPlaybackSection({
           </div>
           <p className="text-xs text-[hsl(var(--muted-foreground))]">
             {playerMode === "builtin"
-              ? "Videos and streams open in Watchflow's own player window. The external player above is only used as a fallback."
+              ? `Videos and streams open in ${APP_NAME}'s own player window. The external player above is only used as a fallback.`
               : "Leave empty to open videos with your system default player, or pick an installed player above."}
           </p>
         </div>
@@ -247,10 +248,10 @@ export function LibraryPlaybackSection({
         >
           <div className="space-y-0.5">
             <div className="text-sm font-medium">
-              Open Watchflow at Windows startup
+              Open {APP_NAME} at Windows startup
             </div>
             <p className="text-xs text-[hsl(var(--muted-foreground))]">
-              Automatically start Watchflow when you sign in to Windows so background release checks can send desktop notifications.
+              Automatically start {APP_NAME} when you sign in to Windows so background release checks can send desktop notifications.
             </p>
           </div>
           <span

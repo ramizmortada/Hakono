@@ -29,6 +29,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use tauri::{Emitter, Manager};
 
+/// Display name of the application, injected at build time from `tauri.conf.json` (`productName`).
+pub(crate) const APP_NAME: &str = env!("APP_NAME");
+
 use scanner::refresh_watchers;
 use commands::player_window::{
     clear_mini_restore, destroy_player_chrome, MINI_RESTORE, PLAYER_WINDOW_LABEL,
@@ -219,7 +222,7 @@ pub fn run() {
                     app.path()
                         .download_dir()
                         .ok()
-                        .map(|d| d.join("Watchflow"))
+                        .map(|d| d.join(APP_NAME))
                 })
                 .unwrap_or_else(|| data_dir.join("downloads"));
             let builtin_torrent = Arc::new(builtin_torrent::BuiltinTorrentEngine::new(
@@ -297,17 +300,17 @@ pub fn run() {
             }
 
             // System tray icon & background download menu
-            let show_item = tauri::menu::MenuItem::with_id(app, "tray_show", "Show Watchflow", true, None::<&str>)?;
+            let show_item = tauri::menu::MenuItem::with_id(app, "tray_show", format!("Show {APP_NAME}"), true, None::<&str>)?;
             let pause_item = tauri::menu::MenuItem::with_id(app, "tray_pause_all", "Pause All Downloads", true, None::<&str>)?;
             let resume_item = tauri::menu::MenuItem::with_id(app, "tray_resume_all", "Resume All Downloads", true, None::<&str>)?;
-            let quit_item = tauri::menu::MenuItem::with_id(app, "tray_quit", "Quit Watchflow", true, None::<&str>)?;
+            let quit_item = tauri::menu::MenuItem::with_id(app, "tray_quit", format!("Quit {APP_NAME}"), true, None::<&str>)?;
             let tray_menu = tauri::menu::Menu::with_items(
                 app,
                 &[&show_item, &pause_item, &resume_item, &quit_item],
             )?;
             let mut tray_builder = tauri::tray::TrayIconBuilder::with_id("watchflow-tray")
                 .menu(&tray_menu)
-                .tooltip("Watchflow")
+                .tooltip(APP_NAME)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "tray_show" => {

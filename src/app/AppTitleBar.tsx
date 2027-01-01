@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip";
+import { APP_NAME } from "@/lib/branding";
 import {
   GITHUB_RELEASES_URL,
   GITHUB_REPO_URL,
@@ -75,11 +76,11 @@ export function AppTitleBar({
         className="flex min-w-0 items-center gap-3"
       >
         <img
-          src="/full-logo.svg"
-          alt="Watchflow"
+          src="/newbranding/new-branding/logo-lockup-dark-512.png"
+          alt={APP_NAME}
           draggable={false}
           data-tauri-drag-region
-          className="h-4 w-auto shrink-0 select-none"
+          className="h-5 w-auto shrink-0 select-none"
         />
         {(appVersion || downloadStats) && (
           <div className="inline-flex h-6 shrink-0 items-center overflow-hidden rounded-md border border-[hsl(var(--border))] bg-white/[0.03] text-[11px] leading-none text-[hsl(var(--muted-foreground))]">
@@ -237,7 +238,7 @@ export function AppTitleBar({
               </>
             ) : updateUpToDateFlash ? (
               <>
-                <span className="h-1.5 w-1.5 rounded-full bg-[#4cc38a]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                 Up to date
               </>
             ) : (

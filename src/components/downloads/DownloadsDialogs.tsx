@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import {
   appendSubfolder,
   endsWithSubfolder,
@@ -161,7 +162,7 @@ export function AddMagnetDialog(props: AddMagnetDialogProps) {
                 <Input
                   value={magnetSavePath}
                   onChange={(e) => setMagnetSavePath(e.target.value)}
-                  placeholder={`Leave empty for ${isQbt ? "qBittorrent" : "Watchflow"} default folder...`}
+                  placeholder={`Leave empty for ${isQbt ? "qBittorrent" : APP_NAME} default folder...`}
                   className="font-mono text-xs"
                 />
                 <Button
@@ -305,11 +306,11 @@ export function DeleteTorrentDialog(props: DeleteTorrentDialogProps) {
                   className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
                 />
                 <div>
-                  <div className="font-medium">Remove from Watchflow Library</div>
+                  <div className="font-medium">Remove from {APP_NAME} Library</div>
                   <div className="text-xs text-[hsl(var(--muted-foreground))]">
                     {activeDeleteTargets.length === 1
-                      ? "Removes the title from your Watchflow library."
-                      : `Removes the matching ${deleteTitleCount} ${deleteTitleCount === 1 ? "title" : "titles"} from your Watchflow library.`}
+                      ? `Removes the title from your ${APP_NAME} library.`
+                      : `Removes the matching ${deleteTitleCount} ${deleteTitleCount === 1 ? "title" : "titles"} from your ${APP_NAME} library.`}
                   </div>
                 </div>
               </label>
@@ -465,7 +466,7 @@ export function FixNonMediaDialog(props: FixNonMediaDialogProps) {
               </div>
             </div>
             <p className="text-[11px] leading-tight text-[hsl(var(--muted-foreground))]">
-              Clear the saved match to unlink this download and let Watchflow
+              Clear the saved match to unlink this download and let {APP_NAME}
               re-detect its title and type from the torrent name.
             </p>
             <div className="flex items-center justify-between gap-2 border-t border-[hsl(var(--border))] pt-3">

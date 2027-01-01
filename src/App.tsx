@@ -49,6 +49,9 @@ import type { TitleEditRequest } from "@/components/MediaDetailView";
 const SettingsView = lazy(() =>
   import("@/components/SettingsView").then((m) => ({ default: m.SettingsView })),
 );
+const ColorDebuggerView = lazy(() =>
+  import("@/components/ColorDebuggerView").then((m) => ({ default: m.ColorDebuggerView })),
+);
 const CommandSearch = lazy(() =>
   import("@/components/CommandSearch").then((m) => ({ default: m.CommandSearch })),
 );
@@ -507,6 +510,7 @@ export function App() {
     const payload: SavedFilters = {
       tab:
         tab === "settings" ||
+        tab === "colors" ||
         tab === "downloads" ||
         tab === "discover" ||
         tab === "diary" ||
@@ -2071,6 +2075,8 @@ export function App() {
               onOpenAddProfile={() => setAddProfileOpen(true)}
               onOpenOnboarding={() => setOnboardingOpen(true)}
             />
+          ) : tab === "colors" ? (
+            <ColorDebuggerView />
           ) : tab === "directors" ? (
             <DirectorsView
               items={libraryItems}

@@ -848,13 +848,21 @@ pub(crate) async fn open_book_reader_window(
     // Ctrl+F before the page can preventDefault it, so turn off browser
     // accelerator keys for reader windows at creation time (page shortcuts
     // like F11 and clipboard editing keys keep working).
-    tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url_path.into()))
+    let mut builder = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::App(url_path.into()))
         .title(format!("{} - Reader", title))
         .decorations(false)
         .inner_size(1100.0, 820.0)
         .min_inner_size(640.0, 480.0)
         .browser_accelerator_keys(false)
-        .center()
+        .center();
+    if let Some(icon) =
+        super::png_to_window_icon(include_bytes!("../../../public/newbranding/new-branding/reader-512.png"))
+    {
+        builder = builder
+            .icon(icon)
+            .map_err(|e| format!("Failed to set reader window icon: {}", e))?;
+    }
+    builder
         .build()
         .map_err(|e| format!("Failed to open reader window: {}", e))?;
     Ok(())

@@ -7,6 +7,7 @@ import { HomeActivity } from "@/components/HomeActivity";
 import { MediaCard, mediaFromLibraryItem } from "@/components/MediaCard";
 import { MediaGridSkeleton } from "@/components/ui/skeleton";
 import type { QuickPlayContext } from "@/lib/playback";
+import { APP_NAME } from "@/lib/branding";
 import type {
   AppSettings,
   MediaItem,
@@ -89,8 +90,8 @@ export function HomePage({
         <div className="mx-auto mt-12 max-w-xl rounded-2xl border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))] p-8 space-y-6">
           <div className="text-center space-y-2">
             <img
-              src="/icon.svg"
-              alt="Watchflow"
+              src="/newbranding/new-branding/logo.svg"
+              alt={APP_NAME}
               draggable={false}
               className="mx-auto h-9 w-auto"
             />
@@ -106,7 +107,7 @@ export function HomePage({
             <div className="flex items-start justify-between gap-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4">
               <div className="flex items-start gap-3">
                 {folders.length > 0 ? (
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#4cc38a]" strokeWidth={1.5} />
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" strokeWidth={1.5} />
                 ) : (
                   <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[hsl(var(--border))] font-mono text-xs font-medium text-[hsl(var(--muted-foreground))]">
                     1
@@ -119,7 +120,7 @@ export function HomePage({
                   <p className="text-xs text-[hsl(var(--muted-foreground))]">
                     {folders.length > 0
                       ? `${folders.length} folder${folders.length === 1 ? "" : "s"} configured.`
-                      : "Point Watchflow to the folders where your local videos live."}
+                      : `Point ${APP_NAME} to the folders where your local videos live.`}
                   </p>
                 </div>
               </div>
@@ -134,7 +135,7 @@ export function HomePage({
 
             <div className="flex items-start justify-between gap-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-4">
               <div className="flex items-start gap-3">
-                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[#4cc38a]" strokeWidth={1.5} />
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" strokeWidth={1.5} />
                 <div>
                   <div className="text-sm font-medium">
                     Metadata ready{" "}
@@ -174,7 +175,7 @@ export function HomePage({
                     Scan your library
                   </div>
                   <p className="text-xs text-[hsl(var(--muted-foreground))]">
-                    Index your video files and build your Watchflow library.
+                    Index your video files and build your {APP_NAME} library.
                   </p>
                 </div>
               </div>

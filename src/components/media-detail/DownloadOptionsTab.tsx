@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import { cn, formatBytes } from "@/lib/utils";
 import { isTorrentPaused } from "@/components/downloads/torrentState";
 import { Badge } from "@/components/ui/badge";
@@ -376,7 +377,7 @@ export function DownloadOptionsTab({
                   <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
                     {hasActiveTorrentFilters && options.length > 0
                       ? "Switch back to All Seasons / All Episodes or reset filters to see available releases."
-                      : "Use Notify Me above and Watchflow will notify you as soon as a release becomes available."}
+                      : `Use Notify Me above and ${APP_NAME} will notify you as soon as a release becomes available.`}
                   </p>
                 </div>
                 {hasActiveTorrentFilters && options.length > 0 && (

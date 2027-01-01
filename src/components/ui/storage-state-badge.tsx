@@ -41,38 +41,31 @@ export function StorageStateBadge({
   const base =
     "inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-medium leading-none";
 
-  if (downloadMatch) {
+  if (downloadMatch && downloadMatch.progress < 1) {
     const pct = Math.min(100, Math.round(downloadMatch.progress * 100));
-    const downloaded = downloadMatch.progress >= 1;
     return (
-      <Tooltip
-        content={downloaded ? "Downloaded" : `In Downloads (${pct}%)`}
-        side="top"
-      >
+      <Tooltip content={`In Downloads (${pct}%)`} side="top">
         <span
           className={cn(
             base,
-            "bg-zinc-900/90 font-mono tabular-nums",
-            downloaded
-              ? "border-emerald-500/35 text-emerald-300"
-              : "border-sky-500/40 text-sky-300",
+            "border-[var(--color-storage-downloading)]/40 bg-zinc-900/90 font-mono tabular-nums text-[var(--color-storage-downloading)]",
             className,
           )}
         >
           <Download className="h-2.5 w-2.5 shrink-0" strokeWidth={1.75} />
-          {downloaded ? "Downloaded" : `In Downloads ${pct}%`}
+          In Downloads {pct}%
         </span>
       </Tooltip>
     );
   }
 
-  if (onDisk) {
+  if (onDisk || (downloadMatch && downloadMatch.progress >= 1)) {
     return (
       <Tooltip content="On disk" side="top">
         <span
           className={cn(
             base,
-            "border-emerald-500/35 bg-zinc-900/90 text-emerald-300",
+            "border-[var(--color-storage-on-disk)]/35 bg-zinc-900/90 text-[var(--color-storage-on-disk)]",
             className,
           )}
         >
@@ -92,7 +85,7 @@ export function StorageStateBadge({
         <span
           className={cn(
             base,
-            "border-emerald-500/35 bg-zinc-900/90 text-emerald-300",
+            "border-[var(--color-storage-available)]/35 bg-zinc-900/90 text-[var(--color-storage-available)]",
             className,
           )}
         >
@@ -132,7 +125,7 @@ export function StorageStateBadge({
         <span
           className={cn(
             base,
-            "border-amber-500/35 bg-zinc-900/90 text-amber-300",
+            "border-[var(--color-storage-upcoming)]/35 bg-zinc-900/90 text-[var(--color-storage-upcoming)]",
             className,
           )}
         >

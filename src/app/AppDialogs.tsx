@@ -19,6 +19,7 @@ import { DeleteConfirmDialog } from "@/components/DeleteConfirmDialog";
 import { FixMatchDialog } from "@/components/FixMatchDialog";
 import { OnboardingDialog } from "@/components/OnboardingDialog";
 import { api, type AppUpdateProgress } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import { isCustomTitle } from "@/lib/titleMetadata";
 import {
   fixMatchAppliedKeys,
@@ -338,7 +339,7 @@ export function UpdateAvailableDialog({
             <DialogHeader>
               <DialogTitle>Update Available (v{availableUpdate.version})</DialogTitle>
               <DialogDescription>
-                A new version of Watchflow is ready to download and install.
+                A new version of {APP_NAME} is ready to download and install.
               </DialogDescription>
             </DialogHeader>
             {availableUpdate.body && (

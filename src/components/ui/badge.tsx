@@ -14,7 +14,7 @@ const badgeVariants = cva(
         outline:
           "border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]",
         success:
-          "bg-[#4cc38a]/12 text-[#4cc38a] border border-[#4cc38a]/25",
+          "bg-emerald-300/12 text-emerald-300 border border-emerald-300/25",
         info: "bg-[hsl(var(--secondary))] text-[hsl(var(--foreground))] border border-[hsl(var(--border))]",
       },
     },

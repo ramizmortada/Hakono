@@ -32,13 +32,13 @@ function StatusChip({ status, mediaType }: { status: TrackStatus; mediaType: "mo
             : null;
   const color =
     status === "completed"
-      ? "text-emerald-400 border-emerald-500/25 bg-emerald-500/10"
+      ? "text-[var(--color-status-completed)] border-[var(--color-status-completed)]/25 bg-[var(--color-status-completed)]/10"
       : status === "in_progress"
-        ? "text-sky-400 border-sky-500/25 bg-sky-500/10"
+        ? "text-[var(--color-status-in-progress)] border-[var(--color-status-in-progress)]/25 bg-[var(--color-status-in-progress)]/10"
         : status === "on_hold"
-          ? "text-violet-400 border-violet-500/25 bg-violet-500/10"
+          ? "text-[var(--color-status-on-hold)] border-[var(--color-status-on-hold)]/25 bg-[var(--color-status-on-hold)]/10"
           : status === "dropped"
-            ? "text-rose-400 border-rose-500/25 bg-rose-500/10"
+            ? "text-[var(--color-status-dropped)] border-[var(--color-status-dropped)]/25 bg-[var(--color-status-dropped)]/10"
             : "text-[hsl(var(--muted-foreground))] border-[hsl(var(--border))] bg-[hsl(var(--background))]";
   return (
     <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${color}`}>

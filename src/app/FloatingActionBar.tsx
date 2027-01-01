@@ -232,12 +232,12 @@ export function FloatingActionBar({
                 value="placeholder"
                 icons={{
                   placeholder: <Plus className="h-3.5 w-3.5 text-[hsl(var(--foreground))]" strokeWidth={1.75} />,
-                  in_progress: <Play className="h-3.5 w-3.5 fill-sky-400 text-sky-400" strokeWidth={1.75} />,
-                  completed: <CheckCheck className="h-3.5 w-3.5 text-[#4cc38a]" strokeWidth={1.75} />,
-                  revisit: <RotateCcw className="h-3.5 w-3.5 text-teal-400" strokeWidth={1.75} />,
-                  on_hold: <Pause className="h-3.5 w-3.5 text-violet-400" strokeWidth={1.75} />,
-                  dropped: <XCircle className="h-3.5 w-3.5 text-rose-400" strokeWidth={1.75} />,
-                  none: <CircleDashed className="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" strokeWidth={1.75} />,
+                  in_progress: <Play className="h-3.5 w-3.5 fill-[var(--color-status-in-progress)] text-[var(--color-status-in-progress)]" strokeWidth={1.75} />,
+                  completed: <CheckCheck className="h-3.5 w-3.5 text-[var(--color-status-completed)]" strokeWidth={1.75} />,
+                  revisit: <RotateCcw className="h-3.5 w-3.5 text-[var(--color-status-revisit)]" strokeWidth={1.75} />,
+                  on_hold: <Pause className="h-3.5 w-3.5 text-[var(--color-status-on-hold)]" strokeWidth={1.75} />,
+                  dropped: <XCircle className="h-3.5 w-3.5 text-[var(--color-status-dropped)]" strokeWidth={1.75} />,
+                  none: <CircleDashed className="h-3.5 w-3.5 text-[var(--color-status-untracked)]" strokeWidth={1.75} />,
                 }}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -263,11 +263,11 @@ export function FloatingActionBar({
                 disabled={bulkBusy || selectedIds.size === 0}
                 value="placeholder"
                 icons={{
-                  placeholder: <Bookmark className="h-3.5 w-3.5 text-amber-400" strokeWidth={1.75} />,
-                  up_next: <PlannedPriorityIcon priority="up_next" className="h-3.5 w-3.5 text-amber-400" />,
-                  high: <PlannedPriorityIcon priority="high" className="h-3.5 w-3.5 text-amber-400" />,
-                  normal: <PlannedPriorityIcon priority="normal" className="h-3.5 w-3.5 text-amber-400" />,
-                  remove: <X className="h-3.5 w-3.5 text-rose-400" />,
+                  placeholder: <Bookmark className="h-3.5 w-3.5 text-[var(--color-status-planned)]" strokeWidth={1.75} />,
+                  up_next: <PlannedPriorityIcon priority="up_next" className="h-3.5 w-3.5 text-[var(--color-status-planned)]" />,
+                  high: <PlannedPriorityIcon priority="high" className="h-3.5 w-3.5 text-[var(--color-status-planned)]" />,
+                  normal: <PlannedPriorityIcon priority="normal" className="h-3.5 w-3.5 text-[var(--color-status-planned)]" />,
+                  remove: <X className="h-3.5 w-3.5 text-[var(--color-status-dropped)]" />,
                 }}
                 onChange={(e) => {
                   const val = e.target.value;

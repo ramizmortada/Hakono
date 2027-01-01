@@ -11,6 +11,7 @@ import type { ClipExportProgress } from "@/types";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import type { StreamBufferStatus } from "@/types";
 import {
   SUBTITLE_STYLE_DEFAULTS,
@@ -373,7 +374,7 @@ export default function PlayerWindow() {
   // Rust keeps the display title of the current source (caller-supplied for
   // streams, derived from the path otherwise) and it survives EOF / errors.
   const title =
-    snap?.title?.trim() || (currentPath ? fileName(currentPath) : "Watchflow Player");
+    snap?.title?.trim() || (currentPath ? fileName(currentPath) : `${APP_NAME} Player`);
   // The header shows the exact name of the video file being played (episode
   // files of one show differ), while `title` stays the caller / library title
   // used for screenshots, tracking and the title-page link. Streams with no

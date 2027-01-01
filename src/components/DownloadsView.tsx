@@ -10,6 +10,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { Download, Film, Loader2, X } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import { buildDiscoverDetailTarget } from "@/app/discoverTitleActions";
 import { openInPlayer } from "@/lib/playback";
 import { useStreamSession, withStreamTimeout } from "@/lib/useStreamSession";
@@ -564,7 +565,7 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
     queryFn: api.getSettings,
   });
   const isQbt = appSettings?.torrent_engine === "qbittorrent";
-  const engineLabel = isQbt ? "qBittorrent" : "Watchflow";
+  const engineLabel = isQbt ? "qBittorrent" : APP_NAME;
 
   function folderForTorrentType(t: "auto" | "movie" | "tv" | "game" | "program" | "other"): string {
     if (t === "movie") {

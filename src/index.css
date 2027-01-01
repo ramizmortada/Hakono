@@ -9,7 +9,7 @@
     --card-foreground: 0 0% 93%; /* #ededed */
     --popover: 240 4% 10%;       /* #19191b */
     --popover-foreground: 240 3% 65%; /* #a1a1a6 */
-    --primary: 152 94% 41%;      /* #06c86f brand emerald */
+    --primary: 161 100% 42%;      /* #00d492 emerald-400 */
     --primary-foreground: 240 4% 6%;
     --secondary: 240 3% 14%;     /* #232325 */
     --secondary-foreground: 0 0% 93%;
@@ -17,13 +17,51 @@
     --muted-foreground: 240 3% 54%; /* #85858b */
     --accent: 240 3% 14%;        /* #232325 */
     --accent-foreground: 0 0% 93%;
-    --destructive: 358 75% 59%;  /* #e5484d */
+    --destructive: 357 100% 45%;  /* #e7000b red-600 */
     --destructive-foreground: 0 0% 98%;
     --border: 0 0% 93% / 0.08;   /* primary text at 8% */
     --input: 0 0% 93% / 0.1;
-    --ring: 152 94% 41%;
+    --ring: 161 100% 42%;
     --radius: 0.5rem;
     --ease-out-unslop: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* Semantic Media Type Colors */
+    --color-media-movie: oklch(70.2% 0.189 22.2);    /* red-400 */
+    --color-media-tv: oklch(74.8% 0.155 233.3);      /* sky-400 */
+    --color-media-book: oklch(82.9% 0.171 81);       /* amber-400 */
+    --color-media-game: oklch(71.8% 0.202 349.7);    /* pink-400 */
+    --color-media-program: oklch(87.1% 0.005 286.3); /* zinc-300 */
+
+    /* Semantic Watch Status Colors (Priority icons share --color-status-planned) */
+    --color-status-in-progress: oklch(74.8% 0.155 233.3); /* sky-400 */
+    --color-status-completed: oklch(84.4% 0.143 165.2);   /* emerald-300 */
+    --color-status-revisit: oklch(78.3% 0.141 181.4);     /* teal-400 */
+    --color-status-on-hold: oklch(69.9% 0.176 294.1);     /* violet-400 */
+    --color-status-dropped: oklch(70.2% 0.189 22.2);      /* red-400 */
+    --color-status-planned: oklch(82.9% 0.171 81);        /* amber-400 */
+    --color-status-untracked: hsl(240 3% 54%);            /* muted-foreground */
+
+    /* Semantic Rating Tier Colors */
+    --color-tier-favorite: oklch(87.9% 0.169 91.6);   /* amber-300 */
+    --color-tier-loved: oklch(70.6% 0.19 13);         /* rose-400 */
+    --color-tier-liked: oklch(82.8% 0.111 230.3);     /* sky-300 */
+    --color-tier-mixed: oklch(92.9% 0.013 255.5);     /* slate-200 */
+    --color-tier-disliked: oklch(70.0% 0.202 44.4);   /* orange-500 */
+
+    /* Semantic Storage Badge Colors */
+    --color-storage-on-disk: oklch(84.4% 0.143 165.2);     /* emerald-300 */
+    --color-storage-downloading: oklch(82.8% 0.111 230.3); /* sky-300 */
+    --color-storage-available: oklch(78.3% 0.141 181.4);   /* teal-400 */
+    --color-storage-upcoming: oklch(82.9% 0.171 81);       /* amber-400 */
+
+    /* Semantic Toast Colors */
+    --color-toast-success: oklch(84.4% 0.143 165.2); /* emerald-300 */
+    --color-toast-info: oklch(82.7% 0.109 229.2);    /* sky-300 */
+    --color-toast-error: oklch(70.2% 0.189 22.2);    /* red-400 */
+
+    /* Reader TTS Highlights (darker than primary) */
+    --color-tts-sentence: oklch(43.2% 0.095 166.913 / 0.45);
+    --color-tts-word: oklch(50.8% 0.118 165.612 / 0.72);
   }
 
   /* Reader themes: scoped to the reader overlay so the rest of the app keeps
@@ -37,7 +75,7 @@
     --card-foreground: 0 0% 93%;
     --popover: 240 4% 10%;
     --popover-foreground: 240 3% 65%;
-    --primary: 152 94% 41%;
+    --primary: 161 100% 42%;
     --primary-foreground: 240 4% 6%;
     --secondary: 240 3% 14%;
     --secondary-foreground: 0 0% 93%;
@@ -45,11 +83,11 @@
     --muted-foreground: 240 3% 54%;
     --accent: 240 3% 14%;
     --accent-foreground: 0 0% 93%;
-    --destructive: 358 75% 59%;
+    --destructive: 357 100% 45%;
     --destructive-foreground: 0 0% 98%;
     --border: 0 0% 93% / 0.08;
     --input: 0 0% 93% / 0.1;
-    --ring: 152 94% 41%;
+    --ring: 161 100% 42%;
     color-scheme: dark;
   }
 
@@ -87,10 +125,10 @@
 
   /* Read-aloud sentence and word highlights (CSS Custom Highlight API). */
   ::highlight(wf-tts-sentence) {
-    background-color: hsl(var(--primary) / 0.22);
+    background-color: var(--color-tts-sentence);
   }
   ::highlight(wf-tts-word) {
-    background-color: hsl(var(--primary) / 0.5);
+    background-color: var(--color-tts-word);
   }
 
   [data-reader-theme] ::-webkit-scrollbar-thumb {

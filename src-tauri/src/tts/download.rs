@@ -194,7 +194,7 @@ fn extract_runtime_zip(zip_path: &Path, data_dir: &Path, version: &str) -> Resul
 fn download_client() -> Result<reqwest::Client, String> {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
-        .user_agent("Watchflow/1.0")
+        .user_agent(format!("{}/1.0", crate::APP_NAME))
         .build()
         .map_err(|e| format!("Could not create download client: {e}"))
 }

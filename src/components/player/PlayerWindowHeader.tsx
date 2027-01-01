@@ -50,7 +50,7 @@ export default function PlayerWindowHeader(props: PlayerWindowHeaderProps) {
         >
           <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2.5">
             <img
-              src="/icon.svg"
+              src="/newbranding/new-branding/player.svg"
               alt=""
               draggable={false}
               data-tauri-drag-region

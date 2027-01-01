@@ -178,25 +178,25 @@ const VARIANT_STYLES: Record<
   { box: string; icon: string; text: string; action: string }
 > = {
   success: {
-    box: "border-emerald-500/40 text-emerald-300",
-    icon: "text-emerald-400",
-    text: "text-emerald-300",
+    box: "border-[var(--color-toast-success)]/40 text-[var(--color-toast-success)]",
+    icon: "text-[var(--color-toast-success)]",
+    text: "text-[var(--color-toast-success)]",
     action:
-      "border-emerald-400/40 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/20",
+      "border-[var(--color-toast-success)]/40 bg-[var(--color-toast-success)]/10 text-[var(--color-toast-success)] hover:bg-[var(--color-toast-success)]/20",
   },
   info: {
-    box: "border-sky-500/40 text-sky-200",
-    icon: "text-sky-400",
-    text: "text-sky-100",
+    box: "border-[var(--color-toast-info)]/40 text-[var(--color-toast-info)]",
+    icon: "text-[var(--color-toast-info)]",
+    text: "text-[var(--color-toast-info)]",
     action:
-      "border-sky-400/40 bg-sky-500/10 text-sky-200 hover:bg-sky-500/20",
+      "border-[var(--color-toast-info)]/40 bg-[var(--color-toast-info)]/10 text-[var(--color-toast-info)] hover:bg-[var(--color-toast-info)]/20",
   },
   error: {
-    box: "border-red-500/40 text-red-200",
-    icon: "text-red-400",
-    text: "text-red-100",
+    box: "border-[var(--color-toast-error)]/40 text-[var(--color-toast-error)]",
+    icon: "text-[var(--color-toast-error)]",
+    text: "text-[var(--color-toast-error)]",
     action:
-      "border-red-400/40 bg-red-500/10 text-red-200 hover:bg-red-500/20",
+      "border-[var(--color-toast-error)]/40 bg-[var(--color-toast-error)]/10 text-[var(--color-toast-error)] hover:bg-[var(--color-toast-error)]/20",
   },
 };
 

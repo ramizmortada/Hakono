@@ -11,6 +11,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import { useLetterboxdImportRunner } from "@/lib/letterboxdImportRunner";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -1092,7 +1093,7 @@ export function SettingsDataTab({ onNotify }: SettingsDataTabProps) {
             </div>
             {musubiKind === "entries" && (
               <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
-                Diary and Entries share one timeline in Watchflow—import your Musubi <strong className="text-[hsl(var(--foreground))]">Entries</strong> export (not both) to avoid duplicates.
+                Diary and Entries share one timeline in {APP_NAME}—import your Musubi <strong className="text-[hsl(var(--foreground))]">Entries</strong> export (not both) to avoid duplicates.
               </p>
             )}
           </div>

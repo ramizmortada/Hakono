@@ -487,7 +487,7 @@ export function LibraryPage({
               className="px-2.5"
             >
               {dimWatched ? (
-                <EyeOff className="h-3.5 w-3.5 text-[#4cc38a]" />
+                <EyeOff className="h-3.5 w-3.5 text-emerald-400" />
               ) : (
                 <Eye className="h-3.5 w-3.5" />
               )}

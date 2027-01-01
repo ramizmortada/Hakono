@@ -22,6 +22,7 @@ import {
   Square,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import { cn } from "@/lib/utils";
 import {
   DEFAULT_SHARE_LIST_OPTIONS,
@@ -823,7 +824,7 @@ export function ListShareStudio({ list }: { list: ShareListData }) {
                   ...(gridExceedsOnePage
                     ? [{ key: "singlePage", label: "Single Image Only (+N more)" }]
                     : []),
-                  { key: "showBranding", label: "App Name (WatchFlow)" },
+                  { key: "showBranding", label: `App Name (${APP_NAME})` },
                 ] as { key: keyof ShareListStudioOptions; label: string }[]
               ).map(({ key, label }) => {
                 const checked = Boolean(options[key]);

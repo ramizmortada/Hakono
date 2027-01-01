@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Watchflow",
+  "productName": "Hakono",
   "version": "1.0.3",
   "identifier": "com.ramiz.watchflow",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Watchflow — Local Media Explorer",
+        "title": "Hakono — Local Media Explorer",
         "width": 1240,
         "height": 760,
         "minWidth": 960,

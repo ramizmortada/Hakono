@@ -28,11 +28,11 @@ import { TIERS, TIER_CONFIG } from "@/lib/tiers";
 import { cn } from "@/lib/utils";
 
 const TIER_ICON_COLOR: Record<Tier, string> = {
-  favorite: "text-amber-400",
-  loved: "text-rose-400",
-  liked: "text-sky-400",
-  mixed: "text-slate-400",
-  disliked: "text-orange-400/90",
+  favorite: "text-[var(--color-tier-favorite)]",
+  loved: "text-[var(--color-tier-loved)]",
+  liked: "text-[var(--color-tier-liked)]",
+  mixed: "text-[var(--color-tier-mixed)]",
+  disliked: "text-[var(--color-tier-disliked)]",
 };
 
 function renderTierSvgShape(tier: Tier) {
@@ -90,19 +90,37 @@ export function TierIcon({ tier, className, ...props }: TierIconProps) {
 export function PlannedPriorityIcon({
   priority,
   filled = false,
+  strokeWidth,
   className,
 }: {
   priority?: PlannedPriority | null;
   filled?: boolean;
+  strokeWidth?: number;
   className?: string;
 }) {
+  const hasExplicitStroke = strokeWidth !== undefined;
   if (priority === "up_next") {
-    return <ChevronsUp className={cn(className, "fill-none stroke-[2.5]")} />;
+    return (
+      <ChevronsUp
+        className={cn("fill-none", !hasExplicitStroke && "stroke-[2.5]", className)}
+        strokeWidth={strokeWidth}
+      />
+    );
   }
   if (priority === "high") {
-    return <ChevronUp className={cn(className, "fill-none stroke-[2.5]")} />;
+    return (
+      <ChevronUp
+        className={cn("fill-none", !hasExplicitStroke && "stroke-[2.5]", className)}
+        strokeWidth={strokeWidth}
+      />
+    );
   }
-  return <Bookmark className={cn(className, filled && "fill-current")} />;
+  return (
+    <Bookmark
+      className={cn(filled && "fill-current", className)}
+      strokeWidth={strokeWidth}
+    />
+  );
 }
 
 interface TierBadgeProps {
@@ -416,7 +434,7 @@ export function PlannedPriorityMenu({
         className={cn(
           "inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-xs font-medium transition-colors cursor-pointer",
           isPlanned
-            ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+            ? "border-[var(--color-status-planned)]/40 bg-[var(--color-status-planned)]/15 text-[var(--color-status-planned)] hover:bg-[var(--color-status-planned)]/25"
             : "border-[hsl(var(--border))] bg-[hsl(var(--card))] text-[hsl(var(--foreground))] hover:border-white/20 hover:bg-[hsl(var(--accent))]/50",
         )}
       >
@@ -448,7 +466,7 @@ export function PlannedPriorityMenu({
                   className={cn(
                     "flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition-colors cursor-pointer",
                     active
-                      ? "bg-amber-500/15 font-medium text-amber-300"
+                      ? "bg-[var(--color-status-planned)]/15 font-medium text-[var(--color-status-planned)]"
                       : "text-zinc-300 hover:bg-white/[0.06] hover:text-white",
                   )}
                 >
@@ -498,32 +516,32 @@ const STATUS_MENU_ITEMS: {
   {
     key: "in_progress",
     Icon: Play,
-    iconClass: "text-sky-400 fill-sky-400",
-    buttonClasses: "border-sky-500/40 bg-sky-500/15 text-sky-300 hover:bg-sky-500/25",
+    iconClass: "text-[var(--color-status-in-progress)] fill-[var(--color-status-in-progress)]",
+    buttonClasses: "border-[var(--color-status-in-progress)]/40 bg-[var(--color-status-in-progress)]/15 text-[var(--color-status-in-progress)] hover:bg-[var(--color-status-in-progress)]/25",
   },
   {
     key: "completed",
     Icon: CheckCheck,
-    iconClass: "text-[#4cc38a]",
-    buttonClasses: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25",
+    iconClass: "text-[var(--color-status-completed)]",
+    buttonClasses: "border-[var(--color-status-completed)]/40 bg-[var(--color-status-completed)]/15 text-[var(--color-status-completed)] hover:bg-[var(--color-status-completed)]/25",
   },
   {
     key: "revisit",
     Icon: RotateCcw,
-    iconClass: "text-teal-400",
-    buttonClasses: "border-teal-500/40 bg-teal-500/15 text-teal-300 hover:bg-teal-500/25",
+    iconClass: "text-[var(--color-status-revisit)]",
+    buttonClasses: "border-[var(--color-status-revisit)]/40 bg-[var(--color-status-revisit)]/15 text-[var(--color-status-revisit)] hover:bg-[var(--color-status-revisit)]/25",
   },
   {
     key: "on_hold",
     Icon: Pause,
-    iconClass: "text-violet-400",
-    buttonClasses: "border-violet-500/40 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25",
+    iconClass: "text-[var(--color-status-on-hold)]",
+    buttonClasses: "border-[var(--color-status-on-hold)]/40 bg-[var(--color-status-on-hold)]/15 text-[var(--color-status-on-hold)] hover:bg-[var(--color-status-on-hold)]/25",
   },
   {
     key: "dropped",
     Icon: XCircle,
-    iconClass: "text-rose-400",
-    buttonClasses: "border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25",
+    iconClass: "text-[var(--color-status-dropped)]",
+    buttonClasses: "border-[var(--color-status-dropped)]/40 bg-[var(--color-status-dropped)]/15 text-[var(--color-status-dropped)] hover:bg-[var(--color-status-dropped)]/25",
   },
 ];
 
@@ -589,7 +607,7 @@ export function TrackStatusIconBadge({
       <Tooltip key="planned" content={`Planned: ${prioLabel}`} side="top">
         <span
           aria-label={`Planned: ${prioLabel}`}
-          className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-white/15 bg-zinc-950/90 text-amber-400 backdrop-blur-sm"
+          className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-white/15 bg-zinc-950/90 text-[var(--color-status-planned)] backdrop-blur-sm"
         >
           <PlannedPriorityIcon
             priority={effectivePriority}
@@ -620,7 +638,7 @@ export function TrackStatusIconBadge({
       <Tooltip key="priority" content={`Planned: ${prioLabel}`} side="top">
         <span
           aria-label={`Planned: ${prioLabel}`}
-          className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-amber-500/30 bg-zinc-950/90 text-amber-400 backdrop-blur-sm"
+          className="inline-flex h-5 w-5 items-center justify-center rounded-md border border-[var(--color-status-planned)]/30 bg-zinc-950/90 text-[var(--color-status-planned)] backdrop-blur-sm"
         >
           <PlannedPriorityIcon
             priority={effectivePriority}

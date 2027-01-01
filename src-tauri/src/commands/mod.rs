@@ -28,3 +28,10 @@ pub(crate) mod tmdb;
 pub(crate) mod torrents;
 pub(crate) mod tts;
 pub(crate) mod wishlist;
+
+/// Decodes embedded PNG bytes into a Tauri window icon.
+pub(crate) fn png_to_window_icon(bytes: &[u8]) -> Option<tauri::image::Image<'static>> {
+    let img = image::load_from_memory(bytes).ok()?.into_rgba8();
+    let (width, height) = img.dimensions();
+    Some(tauri::image::Image::new_owned(img.into_raw(), width, height))
+}

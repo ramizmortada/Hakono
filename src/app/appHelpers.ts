@@ -5,7 +5,7 @@ import type { ShareTarget } from "@/lib/shareImage";
 import type { DiscoverDetailTarget, Tier } from "@/types";
 import { normalizeGenreNames } from "@/lib/genres";
 
-export type NavTab = "home" | "library" | "diary" | "entries" | "lists" | "stats" | "directors" | "authors" | "discover" | "wishlist" | "downloads" | "settings";
+export type NavTab = "home" | "library" | "diary" | "entries" | "lists" | "stats" | "directors" | "authors" | "discover" | "wishlist" | "downloads" | "settings" | "colors";
 export type MediaTypeFilter = "all" | "movie" | "tv" | "book";
 export type ViewMode = "table" | "medium";
 

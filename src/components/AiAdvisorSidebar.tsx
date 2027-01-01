@@ -106,7 +106,7 @@ const PLANNED_PRIORITY_OPTIONS: {
   label: string;
   color: string;
 }[] = [
-  { id: "up_next", label: "Up Next", color: "text-amber-400" },
+  { id: "up_next", label: "Up Next", color: "text-[var(--color-status-planned)]" },
   { id: "high", label: "Soon", color: "text-amber-400" },
   { id: "normal", label: "Someday", color: "text-amber-400" },
 ];
@@ -584,7 +584,7 @@ export function AiAdvisorSidebar({
                         type="button"
                         disabled={moodApplying}
                         onClick={acceptAllSuggestions}
-                        className="inline-flex items-center gap-1 font-medium text-[#4cc38a] hover:underline disabled:opacity-50 cursor-pointer"
+                        className="inline-flex items-center gap-1 font-medium text-emerald-300 hover:underline disabled:opacity-50 cursor-pointer"
                       >
                         <CheckCheck className="h-3 w-3" />
                         Accept All
@@ -654,7 +654,7 @@ export function AiAdvisorSidebar({
 
             {!moodLoading && moodSuggestions && moodSuggestions.length === 0 && (
               <div className="flex flex-col items-center justify-center gap-1.5 py-10 text-center">
-                <CheckCheck className="h-6 w-6 text-[#4cc38a]" />
+                <CheckCheck className="h-6 w-6 text-emerald-300" />
                 <p className="text-xs font-medium">No mood changes suggested</p>
                 <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
                   All analyzed titles already match the AI&apos;s assessment.
@@ -683,7 +683,7 @@ export function AiAdvisorSidebar({
                     className={cn(
                       "rounded-xl border p-2.5 transition-colors space-y-2",
                       isAccepted
-                        ? "border-[#4cc38a]/30 bg-[#4cc38a]/5"
+                        ? "border-emerald-300/30 bg-emerald-300/5"
                         : "border-[hsl(var(--border))] bg-[hsl(var(--background))]/40 opacity-60",
                     )}
                   >
@@ -722,7 +722,7 @@ export function AiAdvisorSidebar({
                                 type="button"
                                 disabled={moodApplying}
                                 onClick={() => acceptSingleSuggestion(s)}
-                                className="flex h-6 w-6 items-center justify-center rounded border border-[#4cc38a]/40 bg-[#4cc38a]/15 text-[#4cc38a] transition-colors hover:bg-[#4cc38a]/30 disabled:opacity-50 cursor-pointer"
+                                className="flex h-6 w-6 items-center justify-center rounded border border-emerald-300/40 bg-emerald-300/15 text-emerald-300 transition-colors hover:bg-emerald-300/30 disabled:opacity-50 cursor-pointer"
                               >
                                 <Check className="h-3 w-3" />
                               </button>

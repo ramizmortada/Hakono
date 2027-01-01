@@ -1,14 +1,39 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import fs from "node:fs";
 import path from "node:path";
 // @ts-expect-error type error without @types/node package
 import process from "node:process";
 const host = process.env.TAURI_DEV_HOST;
 
+function readAppName(): string {
+  try {
+    const confPath = path.resolve(import.meta.dirname, "./src-tauri/tauri.conf.json");
+    const conf = JSON.parse(fs.readFileSync(confPath, "utf8")) as { productName?: string };
+    return conf.productName?.trim() || "Hakono";
+  } catch {
+    return "Hakono";
+  }
+}
+
+const appName = readAppName();
+
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: "inject-app-name",
+      transformIndexHtml(html: string) {
+        return html.replace(/%APP_NAME%/g, appName);
+      },
+    },
+  ],
+  define: {
+    __APP_NAME__: JSON.stringify(appName),
+  },
   resolve: {
     alias: {
       "@": path.resolve(import.meta.dirname, "./src"),

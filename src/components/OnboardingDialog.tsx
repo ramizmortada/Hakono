@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { APP_NAME } from "@/lib/branding";
 import { Tooltip } from "@/components/ui/tooltip";
 import type {
   AppSettings,
@@ -212,7 +213,7 @@ export function OnboardingDialog({
         <div className="flex items-center justify-between rounded-t-2xl border-b border-[hsl(var(--border))] px-6 py-4">
           <div className="space-y-0.5">
             <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
-              Welcome to Watchflow
+              Welcome to {APP_NAME}
             </h2>
             <p className="text-xs text-[hsl(var(--muted-foreground))]">
               Quick setup for{" "}
@@ -277,7 +278,7 @@ export function OnboardingDialog({
                   Your local media hub & watch tracker
                 </p>
                 <p>
-                  Watchflow organizes your local Movies and TV Shows, tracks episodes and watch progress, lets you stream or download from built-in providers, and keeps each profile's library separate.
+                  {APP_NAME} organizes your local Movies and TV Shows, tracks episodes and watch progress, lets you stream or download from built-in providers, and keeps each profile's library separate.
                 </p>
               </div>
 
@@ -301,7 +302,7 @@ export function OnboardingDialog({
           {step === 1 && (
             <div className="space-y-4">
               <p className="text-xs leading-relaxed text-[hsl(var(--muted-foreground))]">
-                Select your Movies, TV Shows, and Books folders. Watchflow indexes your existing files (including ebooks and audiobooks) and saves new movie or show downloads into the matching folder.
+                Select your Movies, TV Shows, and Books folders. {APP_NAME} indexes your existing files (including ebooks and audiobooks) and saves new movie or show downloads into the matching folder.
               </p>
 
               <div className="grid gap-3 sm:grid-cols-2">
@@ -454,13 +455,13 @@ export function OnboardingDialog({
                 </p>
                 <ul className="list-disc space-y-1 pl-4 text-amber-100/80">
                   <li>
-                    TMDB search (including Arabic titles), posters, cast, and Discover feeds work out of the box using Watchflow&apos;s rate-limited proxy.
+                    TMDB search (including Arabic titles), posters, cast, and Discover feeds work out of the box using {APP_NAME}&apos;s rate-limited proxy.
                   </li>
                   <li>
                     Adding your own free TMDB API key gives you a <strong>dedicated personal quota</strong> with no shared rate limits.
                   </li>
                   <li>
-                    API keys are shared across all your Watchflow profiles and stay strictly on your device.
+                    API keys are shared across all your {APP_NAME} profiles and stay strictly on your device.
                   </li>
                 </ul>
                 <p className="text-[11px] text-amber-200/75">

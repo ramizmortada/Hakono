@@ -27,15 +27,15 @@ export function MediaTypeBadge({ mediaType, className }: MediaTypeBadgeProps) {
         )}
       >
         {mediaType === "game" ? (
-          <Gamepad2 className="h-3 w-3 shrink-0 text-violet-400" strokeWidth={1.75} />
+          <Gamepad2 className="h-3 w-3 shrink-0 text-[var(--color-media-game)]" strokeWidth={1.75} />
         ) : mediaType === "program" ? (
-          <AppWindow className="h-3 w-3 shrink-0 text-zinc-300" strokeWidth={1.75} />
+          <AppWindow className="h-3 w-3 shrink-0 text-[var(--color-media-program)]" strokeWidth={1.75} />
         ) : mediaType === "book" ? (
-          <BookOpen className="h-3 w-3 shrink-0 text-emerald-400" strokeWidth={1.75} />
+          <BookOpen className="h-3 w-3 shrink-0 text-[var(--color-media-book)]" strokeWidth={1.75} />
         ) : mediaType === "tv" ? (
-          <Tv className="h-3 w-3 shrink-0 text-sky-400" strokeWidth={1.75} />
+          <Tv className="h-3 w-3 shrink-0 text-[var(--color-media-tv)]" strokeWidth={1.75} />
         ) : (
-          <Film className="h-3 w-3 shrink-0 text-amber-400" strokeWidth={1.75} />
+          <Film className="h-3 w-3 shrink-0 text-[var(--color-media-movie)]" strokeWidth={1.75} />
         )}
       </span>
     </Tooltip>

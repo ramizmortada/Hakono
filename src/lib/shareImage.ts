@@ -6,6 +6,7 @@ import type {
   Tier,
 } from "@/types";
 import { TIER_CONFIG, TIERS } from "./tiers.ts";
+import { APP_NAME, APP_NAME_SLUG } from "./branding.ts";
 
 /**
  * Pure helpers + canvas drawing for the Share Studio.
@@ -244,7 +245,7 @@ export function safeShareFilename(title: string): string {
     .replace(/^-|-$/g, "")
     .slice(0, 48)
     .replace(/-$/, "");
-  return `watchflow-${slug || "entry"}.png`;
+  return `${APP_NAME_SLUG}-${slug || "entry"}.png`;
 }
 
 function ellipsizeLine(
@@ -1482,7 +1483,7 @@ export function drawListShareCard(
     ctx.font = `500 20px ${family}`;
     ctx.fillStyle = metaInk;
     ctx.textAlign = "left";
-    ctx.fillText("WatchFlow", padX, footerY);
+    ctx.fillText(APP_NAME, padX, footerY);
   }
 
   ctx.restore();

@@ -13,6 +13,7 @@ import {
   Tv,
 } from "lucide-react";
 import { api, localImageUrl } from "@/lib/api";
+import { APP_NAME_SLUG } from "@/lib/branding";
 import { entriesToCsv } from "@/lib/entriesExport";
 import { rankByQuery } from "@/lib/fuzzy";
 import { downloadFile } from "@/lib/letterboxd";
@@ -349,7 +350,7 @@ export function DiaryView({
     setExporting(true);
     try {
       const csv = entriesToCsv(selectedItems);
-      const filename = `watchflow-diary-${new Date().toISOString().slice(0, 10)}.csv`;
+      const filename = `${APP_NAME_SLUG}-diary-${new Date().toISOString().slice(0, 10)}.csv`;
       try {
         const picked = await saveDialog({
           title: "Export Selected Entries",

@@ -4,7 +4,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import App from "./App";
 import { BookReaderView } from "./components/reader/BookReaderView";
+import { applySavedThemeTokens } from "./lib/colorDebuggerState";
 import "./index.css";
+
+applySavedThemeTokens();
 
 // Round 5: the fullscreen chrome overlay windows are transparent top-level
 // windows drawn above the native video host. Clear the base page background so

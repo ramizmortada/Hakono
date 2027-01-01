@@ -231,27 +231,27 @@ export function AppTopBar({
             const libraryPages: Record<string, { label: string; icon: ReactNode }> = {
               planned: {
                 label: "Planned",
-                icon: <Bookmark className="h-3.5 w-3.5 shrink-0 text-amber-400" strokeWidth={1.5} />,
+                icon: <Bookmark className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-planned)]" strokeWidth={1.5} />,
               },
               in_progress: {
                 label: "Active",
-                icon: <Play className="h-3.5 w-3.5 shrink-0 text-sky-400" strokeWidth={1.5} />,
+                icon: <Play className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-in-progress)]" strokeWidth={1.5} />,
               },
               completed: {
                 label: "Completed",
-                icon: <CheckCheck className="h-3.5 w-3.5 shrink-0 text-[#4cc38a]" strokeWidth={1.5} />,
+                icon: <CheckCheck className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-completed)]" strokeWidth={1.5} />,
               },
               revisit: {
                 label: "To Revisit",
-                icon: <RotateCcw className="h-3.5 w-3.5 shrink-0 text-teal-400" strokeWidth={1.5} />,
+                icon: <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-revisit)]" strokeWidth={1.5} />,
               },
               on_hold: {
                 label: "On Hold",
-                icon: <PauseCircle className="h-3.5 w-3.5 shrink-0 text-violet-400" strokeWidth={1.5} />,
+                icon: <PauseCircle className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-on-hold)]" strokeWidth={1.5} />,
               },
               dropped: {
                 label: "Dropped",
-                icon: <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400/80" strokeWidth={1.5} />,
+                icon: <XCircle className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-dropped)]" strokeWidth={1.5} />,
               },
               untracked: {
                 label: "Untracked",
@@ -262,7 +262,7 @@ export function AppTopBar({
                 icon: (
                   <PlannedPriorityIcon
                     priority="up_next"
-                    className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-planned)]"
                   />
                 ),
               },
@@ -271,7 +271,7 @@ export function AppTopBar({
                 icon: (
                   <PlannedPriorityIcon
                     priority="high"
-                    className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-planned)]"
                   />
                 ),
               },
@@ -280,7 +280,7 @@ export function AppTopBar({
                 icon: (
                   <PlannedPriorityIcon
                     priority="normal"
-                    className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--color-status-planned)]"
                   />
                 ),
               },

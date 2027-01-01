@@ -57,7 +57,7 @@ function HeaderOverlay() {
   return (
     <div className="flex h-screen w-screen items-center justify-between gap-3 border-b border-white/5 bg-[#0b0b0c] pl-4 pr-1.5 text-zinc-100">
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <img src="/icon.svg" alt="" draggable={false} className="h-6 w-6 shrink-0" />
+        <img src="/newbranding/new-branding/player.svg" alt="" draggable={false} className="h-6 w-6 shrink-0" />
         <div className="relative flex min-w-0 flex-1 items-center">
           {state?.canOpenTitle ? (
             <button

@@ -116,7 +116,7 @@ async fn chrome_window(
         return Ok(existing);
     }
     tauri::WebviewWindowBuilder::new(app, label, tauri::WebviewUrl::App("index.html".into()))
-        .title("Watchflow Player")
+        .title(format!("{} Player", crate::APP_NAME))
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -409,9 +409,9 @@ pub(crate) async fn player_open_window(app: tauri::AppHandle, title: Option<Stri
     let window_title = title
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
-        .unwrap_or_else(|| "Watchflow Player".to_string());
+        .unwrap_or_else(|| format!("{} Player", crate::APP_NAME));
 
-    let window = tauri::WebviewWindowBuilder::new(
+    let mut builder = tauri::WebviewWindowBuilder::new(
         &app,
         PLAYER_WINDOW_LABEL,
         tauri::WebviewUrl::App("index.html".into()),
@@ -423,9 +423,17 @@ pub(crate) async fn player_open_window(app: tauri::AppHandle, title: Option<Stri
     .decorations(false)
     // Layout B (see docs/builtin-player-plan.md, A5): opaque dark window with
     // the native video host layered above the webview inside the stage rect.
-    .background_color(tauri::window::Color(11, 11, 12, 255))
-    .build()
-    .map_err(|e| format!("Failed to open the player window: {}", e))?;
+    .background_color(tauri::window::Color(11, 11, 12, 255));
+    if let Some(icon) =
+        super::png_to_window_icon(include_bytes!("../../../public/newbranding/new-branding/player-512.png"))
+    {
+        builder = builder
+            .icon(icon)
+            .map_err(|e| format!("Failed to set player window icon: {}", e))?;
+    }
+    let window = builder
+        .build()
+        .map_err(|e| format!("Failed to open the player window: {}", e))?;
     // D4: reopen in fullscreen when that is how the player was last used.
     if player::saved_player_prefs(&app).fullscreen {
         let _ = window.set_fullscreen(true);

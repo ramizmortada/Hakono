@@ -466,7 +466,7 @@ pub(crate) async fn refresh_wishlist_availability(
         let _ = app
             .notification()
             .builder()
-            .title("Watchflow")
+            .title(crate::APP_NAME)
             .body(&body)
             .show();
     }
