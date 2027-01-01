@@ -21,8 +21,6 @@ import { PaginationBar } from "@/components/ui/pagination-bar";
 import { Toast, useToast } from "@/components/ui/toast";
 import { DownloadsErrorBoundary } from "./downloads/DownloadsErrorBoundary";
 import {
-  autoScannedCompletedHashes,
-  inProgressHashes,
   seasonEpisodeFromName,
   torrentTitleKey,
   type DownloadsViewProps,
@@ -389,45 +387,6 @@ function DownloadsViewInner({ typeFilter, onTypeFilterChange, searchText, onSear
       unlistenSync.then((fn) => fn());
     };
   }, [queryClient]);
-
-  useEffect(() => {
-    if (folders.length === 0) return;
-    const watchedRoots = folders.map((f) => f.path.toLowerCase().replace(/[\\/]+$/, ""));
-    const newlyCompleted: TorrentItem[] = [];
-
-    for (const t of torrents) {
-      if (!t.is_media) continue;
-      if (t.progress < 1) {
-        inProgressHashes.add(t.hash);
-        continue;
-      }
-      // Only auto-scan if we observed this torrent downloading (< 100%) in this session
-      if (
-        t.media_item_id === null &&
-        inProgressHashes.has(t.hash) &&
-        !autoScannedCompletedHashes.has(t.hash)
-      ) {
-        const p = (t.content_path || t.save_path).toLowerCase().replace(/[\\/]+$/, "");
-        if (watchedRoots.some((root) => p === root || p.startsWith(`${root}\\`) || p.startsWith(`${root}/`))) {
-          newlyCompleted.push(t);
-        }
-      }
-    }
-
-    if (newlyCompleted.length === 0) return;
-    for (const t of newlyCompleted) {
-      autoScannedCompletedHashes.add(t.hash);
-      inProgressHashes.delete(t.hash);
-    }
-    api
-      .scanLibrary()
-      .then(() => {
-        queryClient.invalidateQueries({ queryKey: ["media-list"] });
-        queryClient.invalidateQueries({ queryKey: ["filter-options"] });
-        queryClient.invalidateQueries({ queryKey: ["qbt-torrents"] });
-      })
-      .catch(() => {});
-  }, [torrents, folders, queryClient]);
 
   useEffect(() => {
     if (!ctxMenu) return;

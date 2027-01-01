@@ -9,6 +9,10 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Update } from "@tauri-apps/plugin-updater";
+import {
+  autoScannedCompletedHashes,
+  inProgressHashes,
+} from "@/components/downloads/downloadsViewHelpers";
 import { api } from "@/lib/api";
 import {
   openInPlayer,
@@ -32,6 +36,7 @@ import type { StorageFilter } from "@/components/ui/storage-filter-select";
 import {
   DiaryPageSkeleton,
   EntriesPageSkeleton,
+  MediaDetailSkeleton,
   MediaGridSkeleton,
   SettingsSkeleton,
 } from "@/components/ui/skeleton";
@@ -583,8 +588,46 @@ export function App() {
   const { data: qbtTorrents = [] } = useQuery({
     queryKey: ["qbt-torrents"],
     queryFn: api.qbtListTorrents,
+    refetchInterval: (query) =>
+      query.state.data?.some((t) => t.is_media && t.progress < 1) ? 2500 : false,
     retry: false,
   });
+
+  // Automatically index only the newly finished download (no full-library scan)
+  // regardless of which page is open or whether media_item_id was already set.
+  useEffect(() => {
+    const newlyCompleted: typeof qbtTorrents = [];
+    for (const t of qbtTorrents) {
+      if (!t.is_media) continue;
+      if (t.progress < 1) {
+        inProgressHashes.add(t.hash);
+        continue;
+      }
+      if (inProgressHashes.has(t.hash) && !autoScannedCompletedHashes.has(t.hash)) {
+        autoScannedCompletedHashes.add(t.hash);
+        inProgressHashes.delete(t.hash);
+        newlyCompleted.push(t);
+      }
+    }
+    if (newlyCompleted.length === 0) return;
+    void (async () => {
+      for (const t of newlyCompleted) {
+        const targetPath = t.content_path || t.save_path;
+        if (!targetPath) continue;
+        const mt =
+          t.media_type === "tv" || t.media_type === "book" ? t.media_type : "movie";
+        const titleOrTmdb =
+          t.tmdb_id && t.tmdb_id > 0 ? String(t.tmdb_id) : t.title || t.name;
+        await api
+          .importFolderAsTitle(targetPath, mt, titleOrTmdb, t.year ?? null)
+          .catch(() => {});
+      }
+      queryClient.invalidateQueries({ queryKey: ["media-list"] });
+      queryClient.invalidateQueries({ queryKey: ["media-detail"] });
+      queryClient.invalidateQueries({ queryKey: ["filter-options"] });
+      queryClient.invalidateQueries({ queryKey: ["qbt-torrents"] });
+    })();
+  }, [qbtTorrents, queryClient]);
 
   const { data: wishlistItems = [] } = useQuery({
     queryKey: ["want-to-download"],
@@ -1874,6 +1917,10 @@ export function App() {
                 directorTarget === null &&
                 createCustomRequest === null ? (
                 <EntriesPageSkeleton />
+              ) : selectedId !== null || discoverDetailTarget !== null ? (
+                <MediaDetailSkeleton />
+              ) : createCustomRequest !== null || shareCardTarget !== null ? (
+                <MediaGridSkeleton count={12} showSectionTitle className="p-6" />
               ) : (
                 <MediaGridSkeleton count={12} showSectionTitle />
               )

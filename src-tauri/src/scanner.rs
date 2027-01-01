@@ -1715,8 +1715,8 @@ pub async fn import_folder_as_title(
     year: Option<i32>,
 ) -> Result<i64, String> {
     let root = Path::new(folder_path);
-    if !root.exists() || !root.is_dir() {
-        return Err("Selected folder does not exist.".to_string());
+    if !root.exists() || (!root.is_dir() && !root.is_file()) {
+        return Err("Selected file or folder does not exist.".to_string());
     }
 
     let settings = db.get_settings()?;
@@ -1729,27 +1729,35 @@ pub async fn import_folder_as_title(
         .find(|f| root.starts_with(Path::new(&f.path)))
         .map(|f| f.id);
 
-    // Collect all video files in this folder (only skip explicit sample/trailer names)
+    // Collect video files (either the single picked file or recursively in the folder)
     let mut video_files = Vec::new();
-    for entry in WalkDir::new(root).into_iter().flatten() {
-        let p = entry.path();
-        if !p.is_file() || !is_video_file(p) {
-            continue;
+    if root.is_file() {
+        if !is_video_file(root) {
+            return Err("Selected file is not a supported video file.".to_string());
         }
-        let stem_lc = p
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-        if stem_lc == "sample"
-            || stem_lc.ends_with("-sample")
-            || stem_lc.ends_with(".sample")
-            || stem_lc.contains("trailer")
-        {
-            continue;
+        let size = root.metadata().map(|m| m.len()).unwrap_or(0);
+        video_files.push((root.to_path_buf(), size as i64));
+    } else {
+        for entry in WalkDir::new(root).into_iter().flatten() {
+            let p = entry.path();
+            if !p.is_file() || !is_video_file(p) {
+                continue;
+            }
+            let stem_lc = p
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_lowercase();
+            if stem_lc == "sample"
+                || stem_lc.ends_with("-sample")
+                || stem_lc.ends_with(".sample")
+                || stem_lc.contains("trailer")
+            {
+                continue;
+            }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
+            video_files.push((p.to_path_buf(), size as i64));
         }
-        let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
-        video_files.push((p.to_path_buf(), size as i64));
     }
 
     if video_files.is_empty() {
@@ -1825,7 +1833,12 @@ pub async fn import_folder_as_title(
                 .and_then(|n| n.to_str())
                 .unwrap_or("video")
                 .to_string();
-            let parsed = parse_media_path(p, root, media_type);
+            let parse_root = if root.is_file() {
+                root.parent().unwrap_or(root)
+            } else {
+                root
+            };
+            let parsed = parse_media_path(p, parse_root, media_type);
             let has_subs = detect_subtitles(p);
 
             // Ensure explicitly imported files are not blocked by ignored_paths

@@ -19,7 +19,7 @@ import { getAllowedBookLanguages, useBookLanguagePrefs } from "@/lib/books/prefe
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
 import { toggleDiscoverItemWishlist } from "@/lib/wishlistActions";
 import { rankByQuery } from "@/lib/fuzzy";
-import type { DiscoverDetailTarget, DiscoverItem, TorrentItem } from "@/types";
+import type { DiscoverDetailTarget, DiscoverItem, MediaItem, TorrentItem } from "@/types";
 import { MediaCard, mediaFromDiscoverItem } from "@/components/MediaCard";
 import { MediaDetailSkeleton } from "@/components/ui/skeleton";
 import { DiscoverContextMenu } from "@/components/DiscoverContextMenu";
@@ -151,6 +151,11 @@ export function PersonView({
   const { data: libraryBooks = [] } = useQuery({
     queryKey: ["media-list", "book", "include-untracked"],
     queryFn: () => api.listMedia({ media_type: "book", include_untracked: true }),
+    staleTime: 5 * 60 * 1000,
+  });
+  const { data: allLibraryItems = [] } = useQuery({
+    queryKey: ["media-list", "all", "include-untracked"],
+    queryFn: () => api.listMedia({ media_type: "all", include_untracked: true }),
     staleTime: 5 * 60 * 1000,
   });
 
@@ -434,13 +439,30 @@ export function PersonView({
       ? olAuthor?.photoUrl || localPhotoSrc
       : olAuthor?.photoUrl || localPhotoSrc || localAvatarSrc || effectiveProfile?.profile_url;
 
-  const items = useMemo(
-    () => [
-      ...(effectiveProfile?.filmography ?? []).filter((i) => i.media_type !== "book"),
-      ...bookItems,
-    ],
-    [effectiveProfile?.filmography, bookItems],
-  );
+  const items = useMemo(() => {
+    const byId = new Map<number, MediaItem>();
+    const byTmdb = new Map<string, MediaItem>();
+    for (const lib of allLibraryItems) {
+      byId.set(lib.id, lib);
+      if (lib.tmdb_id && lib.tmdb_id > 0) {
+        byTmdb.set(`${lib.media_type}:${lib.tmdb_id}`, lib);
+      }
+    }
+    const videoItems = (effectiveProfile?.filmography ?? [])
+      .filter((i) => i.media_type !== "book")
+      .map((credit) => {
+        const lib =
+          (credit.in_library_id != null ? byId.get(credit.in_library_id) : undefined) ??
+          (credit.tmdb_id > 0 ? byTmdb.get(`${credit.media_type}:${credit.tmdb_id}`) : undefined);
+        if (!lib) return credit;
+        return {
+          ...credit,
+          in_library_id: credit.in_library_id ?? lib.id,
+          poster_local_path: lib.poster_local_path ?? credit.poster_local_path,
+        };
+      });
+    return [...videoItems, ...bookItems];
+  }, [effectiveProfile?.filmography, bookItems, allLibraryItems]);
   const directedSet = useMemo(
     () => new Set(effectiveProfile?.directed_keys ?? []),
     [effectiveProfile?.directed_keys],

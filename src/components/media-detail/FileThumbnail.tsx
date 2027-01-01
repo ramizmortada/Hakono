@@ -20,6 +20,7 @@ export function FileThumbnail({
   const { data: thumbPath } = useQuery({
     queryKey: ["file-thumb", fileId],
     queryFn: () => api.getFileThumbnail(fileId, filePath),
+    enabled: fileId > 0 && Boolean(filePath),
     staleTime: Infinity,
   });
 

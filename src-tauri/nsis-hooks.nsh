@@ -37,12 +37,12 @@
   _watchflow_magnet_done:
 
   ; Also register under RegisteredApplications / Capabilities so users can pick Hakono in Windows Default Apps
-  WriteRegStr HKCU "Software\Watchflow\Capabilities" "ApplicationName" "Hakono"
-  WriteRegStr HKCU "Software\Watchflow\Capabilities" "ApplicationDescription" "Local Media Explorer and Torrent Downloader"
-  WriteRegStr HKCU "Software\Watchflow\Capabilities\URLAssociations" "magnet" "Watchflow.Magnet"
-  WriteRegStr HKCU "Software\Classes\Watchflow.Magnet" "" "URL:Magnet Protocol"
-  WriteRegStr HKCU "Software\Classes\Watchflow.Magnet" "URL Protocol" ""
-  WriteRegStr HKCU "Software\Classes\Watchflow.Magnet\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
-  WriteRegStr HKCU "Software\Classes\Watchflow.Magnet\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
-  WriteRegStr HKCU "Software\RegisteredApplications" "Watchflow" "Software\Watchflow\Capabilities"
+  WriteRegStr HKCU "Software\Hakono\Capabilities" "ApplicationName" "Hakono"
+  WriteRegStr HKCU "Software\Hakono\Capabilities" "ApplicationDescription" "Local Media Explorer and Torrent Downloader"
+  WriteRegStr HKCU "Software\Hakono\Capabilities\URLAssociations" "magnet" "Hakono.Magnet"
+  WriteRegStr HKCU "Software\Classes\Hakono.Magnet" "" "URL:Magnet Protocol"
+  WriteRegStr HKCU "Software\Classes\Hakono.Magnet" "URL Protocol" ""
+  WriteRegStr HKCU "Software\Classes\Hakono.Magnet\DefaultIcon" "" "$INSTDIR\${MAINBINARYNAME}.exe,0"
+  WriteRegStr HKCU "Software\Classes\Hakono.Magnet\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
+  WriteRegStr HKCU "Software\RegisteredApplications" "Hakono" "Software\Hakono\Capabilities"
 !macroend

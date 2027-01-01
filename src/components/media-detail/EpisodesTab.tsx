@@ -34,6 +34,7 @@ import type {
   NextEpisodeCard,
   PlaybackProgress,
   TmdbTvEpisode,
+  TorrentItem,
 } from "@/types";
 import { FileThumbnail } from "./FileThumbnail";
 import {
@@ -48,6 +49,7 @@ export interface EpisodesTabProps {
   bookmarkLabel: (bookmark: PlaybackProgress) => string;
   bookmarkMap: Map<string, PlaybackProgress>;
   bookmarkProgressPct: (bookmark: PlaybackProgress) => number;
+  completedTorrents?: TorrentItem[];
   currentSeason: number;
   effectiveMediaId: number | null;
   extraLocalFiles: MediaFile[];
@@ -442,6 +444,7 @@ export function EpisodesTab({
   bookmarkLabel,
   bookmarkMap,
   bookmarkProgressPct,
+  completedTorrents = [],
   currentSeason,
   effectiveMediaId,
   extraLocalFiles,
@@ -875,6 +878,63 @@ export function EpisodesTab({
                           <Download className="h-3 w-3" />
                           Download
                         </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+              {/* Completed torrents not yet indexed into media_files */}
+              {(mediaType === "movie" ? seasonFiles.length === 0 : extraLocalFiles.length === 0 && mergedEpisodes.every((m) => !m.file)) &&
+                completedTorrents.map((t) => {
+                  const targetPath = t.content_path || t.save_path || "";
+                  return (
+                    <div
+                      key={`completed-torrent-${t.hash}`}
+                      className="group flex flex-col overflow-hidden rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] transition-[border-color] duration-150 hover:border-white/20"
+                    >
+                      <div className="relative">
+                        <FileThumbnail
+                          fileId={0}
+                          filePath={targetPath}
+                          fallbackUrl={backdropUrl}
+                          onPlay={() => {
+                            if (targetPath) {
+                              void handlePlay(targetPath, {
+                                mediaItemId: item?.id ?? null,
+                                mediaType,
+                                title,
+                              });
+                            }
+                          }}
+                          playLabel="Play"
+                        />
+                        <span className="pointer-events-none absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded border border-[var(--color-storage-on-disk)]/35 bg-zinc-900/90 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-storage-on-disk)]">
+                          <CheckCircle2 className="h-2.5 w-2.5" />
+                          On disk
+                        </span>
+                      </div>
+                      <div className="flex items-start justify-between gap-2 p-3">
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <p className="truncate text-sm font-medium text-[hsl(var(--foreground))]">
+                            {mediaType === "movie" ? title : t.name}
+                          </p>
+                          <p className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">
+                            {t.name}
+                          </p>
+                        </div>
+                        {targetPath && (
+                          <Tooltip content="Open Folder" side="top">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 shrink-0"
+                              aria-label="Open Folder"
+                              onClick={() => void api.openInExplorer(targetPath)}
+                            >
+                              <FolderOpen className="h-3.5 w-3.5" />
+                            </Button>
+                          </Tooltip>
+                        )}
                       </div>
                     </div>
                   );

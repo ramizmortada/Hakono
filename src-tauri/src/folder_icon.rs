@@ -415,7 +415,7 @@ pub fn ensure_thumb_provider_registered() -> bool {
         let ok = set_reg_sz(
             THUMB_CLSID_KEY,
             None,
-            "Watchflow Folder Poster Thumbnail Provider",
+            "Hakono Folder Poster Thumbnail Provider",
         )
         .is_ok()
             && set_reg_dword(THUMB_CLSID_KEY, "DisableProcessIsolation", 1).is_ok()

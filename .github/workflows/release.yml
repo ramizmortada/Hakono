@@ -93,8 +93,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: Watchflow ${{ github.ref_name }}
-          body: 'Watchflow for Windows - Download the setup installer or update directly in-app.'
+          name: Hakono ${{ github.ref_name }}
+          body: 'Hakono for Windows - Download the setup installer or update directly in-app.'
           draft: false
           prerelease: false
           files: upload/*

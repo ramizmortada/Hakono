@@ -2,7 +2,7 @@ name: Update Installer Downloads Badge
 
 on:
   workflow_run:
-    workflows: ["Release Watchflow"]
+    workflows: ["Release Hakono"]
     types:
       - completed
   schedule:
@@ -50,7 +50,7 @@ jobs:
             "schemaVersion": 1,
             "label": "downloads",
             "message": "${{ steps.stats.outputs.installers }}",
-            "color": "06c86f"
+            "color": "00d492"
           }
           EOF
 

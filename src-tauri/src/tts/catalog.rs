@@ -70,6 +70,7 @@ pub fn validate_voice_id(id: &str) -> Result<&'static VoiceSpec, String> {
 }
 
 /// Lowercase hex SHA-256 (64 chars).
+#[cfg(test)]
 pub fn is_valid_sha256_hex(value: &str) -> bool {
     value.len() == 64
         && value

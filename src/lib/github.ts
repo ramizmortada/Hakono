@@ -1,4 +1,4 @@
-const REPO = "ramizmortada/watchflow";
+const REPO = "ramizmortada/Hakono";
 const CACHE_KEY = "watchflow_github_download_stats_v1";
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;

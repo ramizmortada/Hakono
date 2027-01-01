@@ -4,8 +4,8 @@
   <p>A local-first Windows app to organize your movies, TV shows, and books, track what you watch and read, and play or download media in one place. Built with <strong>Tauri v2</strong>, <strong>React</strong>, <strong>TypeScript</strong>, <strong>Rust</strong>, and <strong>SQLite</strong>.</p>
 
   <p>
-    <a href="https://github.com/ramizmortada/watchflow/releases"><img src="https://img.shields.io/github/v/release/ramizmortada/watchflow?label=release&color=00d492" alt="Latest release" /></a>
-    <a href="https://github.com/ramizmortada/watchflow/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Framizmortada%2Fwatchflow%2Fmain%2F.github%2Fbadges%2Finstaller-downloads.json" alt="Downloads" /></a>
+    <a href="https://github.com/ramizmortada/Hakono/releases"><img src="https://img.shields.io/github/v/release/ramizmortada/Hakono?label=release&color=00d492" alt="Latest release" /></a>
+    <a href="https://github.com/ramizmortada/Hakono/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Framizmortada%2FHakono%2Fmain%2F.github%2Fbadges%2Finstaller-downloads.json" alt="Downloads" /></a>
     <img src="https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white" alt="Platform: Windows" />
     <img src="https://img.shields.io/badge/built%20with-Tauri%20v2-24C8DB?logo=tauri&logoColor=white" alt="Built with Tauri v2" />
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License" /></a>
@@ -49,7 +49,7 @@ Hakono indexes your local movie, TV show, and book folders (ebooks and audiobook
 
 ## Installation
 
-1. Download the latest Windows setup installer (`Hakono_*_x64-setup.exe`) from [GitHub Releases](https://github.com/ramizmortada/watchflow/releases/latest).
+1. Download the latest Windows setup installer (`Hakono_*_x64-setup.exe`) from [GitHub Releases](https://github.com/ramizmortada/Hakono/releases/latest).
 2. Run the installer on Windows 10 or Windows 11 (64-bit). `mpv` and `ffmpeg` are bundled, so playback, thumbnails, subtitle sync, and clip export work out of the box.
 3. Future releases can be installed directly from **Settings → Updates** inside the app.
 

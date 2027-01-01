@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   BookOpen,
   Download,
   Film,
+  FolderOpen,
   Image as ImageIcon,
   Layers,
   LayoutList,
   ListPlus,
+  Loader2,
+  Paperclip,
   PenSquare,
   Subtitles,
   Tv,
@@ -412,6 +416,46 @@ export function MediaDetailView({
     | "tv"
     | "book";
   const [editionPickerOpen, setEditionPickerOpen] = useState(false);
+  const [attachingVideo, setAttachingVideo] = useState(false);
+  async function attachVideo(kind: "file" | "folder") {
+    try {
+      const selected = await openDialog(
+        kind === "file"
+          ? {
+              multiple: false,
+              filters: [
+                {
+                  name: "Video files",
+                  extensions: ["mp4", "mkv", "avi", "mov", "wmv", "webm", "m4v", "ts"],
+                },
+              ],
+            }
+          : { directory: true, multiple: false },
+      );
+      if (!selected || Array.isArray(selected)) return;
+      setAttachingVideo(true);
+      const tmdbOrTitle = tmdbId && tmdbId > 0 ? String(tmdbId) : title;
+      const newMediaId = await api.importFolderAsTitle(
+        selected,
+        mediaType,
+        tmdbOrTitle,
+        year ?? null,
+      );
+      await queryClient.invalidateQueries({ queryKey: ["media-list"] });
+      await queryClient.invalidateQueries({ queryKey: ["media-detail"] });
+      if (effectiveMediaId === null) setTrackedLibraryId(newMediaId);
+      await refresh();
+      setActiveSectionTab("episodes");
+      showToast(kind === "file" ? "Video file matched to title." : "Folder matched to title.");
+    } catch (err) {
+      showToast({
+        message: err instanceof Error ? err.message : String(err),
+        variant: "error",
+      });
+    } finally {
+      setAttachingVideo(false);
+    }
+  }
   const tmdbId = item?.tmdb_id ?? discoverTarget?.tmdbId ?? null;
   const imdbId = item?.imdb_id ?? discoverTarget?.imdbId ?? null;
   // Availability/wishlist id: the TMDB id, or `-libraryId` for a local custom
@@ -708,6 +752,10 @@ export function MediaDetailView({
 
   const inProgressTorrents = useMemo(
     () => matchingTorrents.filter((t) => t.progress < 1),
+    [matchingTorrents],
+  );
+  const completedTorrents = useMemo(
+    () => matchingTorrents.filter((t) => t.progress >= 1),
     [matchingTorrents],
   );
 
@@ -1156,15 +1204,13 @@ export function MediaDetailView({
     return map;
   }, [seasons, tmdbSeasons, files]);
 
-  // Section tab availability and resolution. Kept above the loading early
-  // return below so every hook runs in the same order while the title data is
-  // still loading (a conditional hook here crashed the page on open).
-  // Books always expose the Local Files tab (even with no files yet) so a
-  // file or audiobook folder can be attached from the book page.
+  // Movies and TV shows always expose the Local Files / Episodes tab so users
+  // can attach an existing file/folder or play completed downloads directly.
   const hasEpisodesTab =
     mediaType === "tv" ||
+    mediaType === "movie" ||
     (mediaType === "book" && Boolean(item)) ||
-    (isInLibrary && files.length > 0);
+    completedTorrents.length > 0;
   const hasSubtitlesTab = Boolean(activeSubFilePath);
   const hasDownloadsTab = mediaType !== "book";
   // A remembered/active tab stays available while its data is still loading,
@@ -1723,6 +1769,34 @@ export function MediaDetailView({
               : []),
           ]}
         />
+        {(mediaType === "movie" || mediaType === "tv") && (
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={attachingVideo}
+              onClick={() => void attachVideo("file")}
+            >
+              {attachingVideo ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Paperclip className="h-3.5 w-3.5" />
+              )}
+              Attach File
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={attachingVideo}
+              onClick={() => void attachVideo("folder")}
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              Attach Folder
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Episodes (TV Shows — merged TMDB + Local Disk) OR Local Video Files (Library Movies) */}
@@ -1732,6 +1806,7 @@ export function MediaDetailView({
           bookmarkLabel={bookmarkLabel}
           bookmarkMap={bookmarkMap}
           bookmarkProgressPct={bookmarkProgressPct}
+          completedTorrents={completedTorrents}
           currentSeason={currentSeason}
           effectiveMediaId={effectiveMediaId}
           extraLocalFiles={extraLocalFiles}
