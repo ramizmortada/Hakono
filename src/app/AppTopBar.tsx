@@ -26,6 +26,7 @@ import {
   Library,
   ListPlus,
   MessageSquare,
+  Palette,
   PauseCircle,
   PenSquare,
   Play,
@@ -356,11 +357,18 @@ export function AppTopBar({
                                       label: "Stats",
                                       icon: <ChartPie className="h-3.5 w-3.5 shrink-0 text-violet-400" />,
                                     }
+                                  : tab === "colors"
+                                    ? {
+                                        label: "Color Lab",
+                                        icon: <Palette className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--primary))]" />,
+                                      }
                                   : libraryType === "movie"
                                     ? { label: "Movies", icon: <Film className={cn("h-3.5 w-3.5 shrink-0", muted)} /> }
                                     : libraryType === "tv"
                                       ? { label: "Shows", icon: <Tv className={cn("h-3.5 w-3.5 shrink-0", muted)} /> }
-                                      : { label: "Library", icon: <Library className={cn("h-3.5 w-3.5 shrink-0", muted)} /> });
+                                      : libraryType === "book"
+                                        ? { label: "Books", icon: <BookOpen className={cn("h-3.5 w-3.5 shrink-0", muted)} /> }
+                                        : { label: "Library", icon: <Library className={cn("h-3.5 w-3.5 shrink-0", muted)} /> });
             return (
               <div className="flex min-w-0 items-center gap-2 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card))]/70 px-3 py-1.5">
                 {page.icon}
@@ -382,11 +390,11 @@ export function AppTopBar({
               {(
                 [
                   { id: "everything", label: "All Types", Icon: Layers, color: "text-[hsl(var(--muted-foreground))]" },
-                  { id: "movie", label: "Movies", Icon: Film, color: "text-amber-400" },
-                  { id: "tv", label: "TV Shows", Icon: Tv, color: "text-sky-400" },
-                  { id: "game", label: "Games", Icon: Gamepad2, color: "text-violet-400" },
-                  { id: "program", label: "Programs", Icon: AppWindow, color: "text-zinc-300" },
-                  { id: "other", label: "Others", Icon: FolderOpen, color: "text-amber-400" },
+                  { id: "movie", label: "Movies", Icon: Film, color: "text-[var(--color-media-movie)]" },
+                  { id: "tv", label: "TV Shows", Icon: Tv, color: "text-[var(--color-media-tv)]" },
+                  { id: "game", label: "Games", Icon: Gamepad2, color: "text-[var(--color-media-game)]" },
+                  { id: "program", label: "Programs", Icon: AppWindow, color: "text-[var(--color-media-program)]" },
+                  { id: "other", label: "Others", Icon: FolderOpen, color: "text-[var(--color-media-book)]" },
                 ] as const
               ).map(({ id, label, Icon, color }) => {
                 const active = downloadsTypeFilter === id;
@@ -418,6 +426,7 @@ export function AppTopBar({
           tab !== "authors" &&
           directorTarget === null &&
           tab !== "settings" &&
+          tab !== "colors" &&
           tab !== "downloads" &&
           !(tab === "library" && watchStatus === "all" && mood === "all") && (
             <div
@@ -548,21 +557,30 @@ export function AppTopBar({
         )}
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2">
         <Tooltip content="Scan a specific folder as one Movie or Show" side="bottom">
           <Button
             variant="outline"
             onClick={() => setAddFolderOpen(true)}
+            aria-label="Import Title Folder"
+            className="px-2.5 xl:px-3.5"
           >
-            <FolderPlus className="h-4 w-4" strokeWidth={1.5} />
-            Import Title Folder
+            <FolderPlus className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+            <span className="hidden xl:inline">Import Title Folder</span>
           </Button>
         </Tooltip>
         {filteredItems.length > 0 && tab !== "settings" && (
-          <Button variant="outline" onClick={handleRandomPick}>
-            <Dices className="h-4 w-4" strokeWidth={1.5} />
-            Pick Something
-          </Button>
+          <Tooltip content="Pick Something" side="bottom">
+            <Button
+              variant="outline"
+              onClick={handleRandomPick}
+              aria-label="Pick Something"
+              className="px-2.5 xl:px-3.5"
+            >
+              <Dices className="h-4 w-4 shrink-0" strokeWidth={1.5} />
+              <span className="hidden xl:inline">Pick Something</span>
+            </Button>
+          </Tooltip>
         )}
         <div ref={notifRef} className="relative">
           <Tooltip content="Release Notifications" side="bottom">

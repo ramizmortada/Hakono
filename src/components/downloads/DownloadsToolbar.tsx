@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDown,
@@ -12,6 +12,7 @@ import {
   Play,
   RefreshCw,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   Table2,
   Turtle,
@@ -101,6 +102,20 @@ export default function DownloadsToolbar(props: DownloadsToolbarProps) {
     viewMode,
   } = props;
 
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (filtersRef.current && !filtersRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [filtersOpen]);
+  const collapsedCount = (selectedGenres.length > 0 ? 1 : 0) + (selectedYear !== "all" ? 1 : 0);
+
   return (
     <>
           <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex h-16 flex-nowrap items-center justify-between gap-2 border-b border-[hsl(var(--border))] bg-[hsl(var(--background))]/95 px-6 backdrop-blur-md">
@@ -112,10 +127,10 @@ export default function DownloadsToolbar(props: DownloadsToolbarProps) {
                 className="w-36"
                 icons={{
                   all: <Layers className="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />,
-                  downloading: <Download className="h-3.5 w-3.5 text-sky-400" />,
-                  paused: <Pause className="h-3.5 w-3.5 text-amber-400" />,
+                  downloading: <Download className="h-3.5 w-3.5 text-[var(--color-storage-downloading)]" />,
+                  paused: <Pause className="h-3.5 w-3.5 text-[var(--color-status-planned)]" />,
                   queued: <Play className="h-3.5 w-3.5 text-zinc-400" />,
-                  completed: <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />,
+                  completed: <CheckCircle2 className="h-3.5 w-3.5 text-[var(--color-storage-on-disk)]" />,
                 }}
               >
                 <option value="all">All Status ({statusCounts.all})</option>
@@ -125,19 +140,79 @@ export default function DownloadsToolbar(props: DownloadsToolbarProps) {
                 <option value="completed">Completed ({statusCounts.completed})</option>
               </Select>
 
-              <GenreMultiSelect
-                selected={selectedGenres}
-                onChange={setSelectedGenres}
-                options={genreOptions}
-                align="left"
-              />
+              <div className="hidden xl:flex items-center gap-1.5">
+                <GenreMultiSelect
+                  selected={selectedGenres}
+                  onChange={setSelectedGenres}
+                  options={genreOptions}
+                  align="left"
+                />
 
-              <YearDecadePicker
-                value={selectedYear}
-                onChange={setSelectedYear}
-                availableYears={availableYears}
-                align="left"
-              />
+                <YearDecadePicker
+                  value={selectedYear}
+                  onChange={setSelectedYear}
+                  availableYears={availableYears}
+                  align="left"
+                />
+              </div>
+
+              <div ref={filtersRef} className="relative inline-block xl:hidden">
+                <Tooltip content="More filters" side="bottom">
+                  <Button
+                    type="button"
+                    variant={collapsedCount > 0 ? "secondary" : "outline"}
+                    size="sm"
+                    onClick={() => setFiltersOpen((o) => !o)}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Filters</span>
+                    {collapsedCount > 0 && (
+                      <span className="rounded-full bg-[hsl(var(--primary))]/20 px-1.5 font-mono text-[10px] font-semibold text-[hsl(var(--primary))] tabular-nums">
+                        {collapsedCount}
+                      </span>
+                    )}
+                  </Button>
+                </Tooltip>
+                {filtersOpen && (
+                  <div className="absolute left-0 z-50 mt-1.5 w-72 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-3 shadow-xl space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
+                        Filters
+                      </span>
+                      {collapsedCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedGenres([]);
+                            setSelectedYear("all");
+                          }}
+                          className="text-[11px] font-medium text-[hsl(var(--primary))] hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-[56px_1fr] items-center gap-2">
+                      <span className="text-xs text-[hsl(var(--muted-foreground))]">Genres</span>
+                      <GenreMultiSelect
+                        selected={selectedGenres}
+                        onChange={setSelectedGenres}
+                        options={genreOptions}
+                        align="left"
+                        className="w-full"
+                      />
+                      <span className="text-xs text-[hsl(var(--muted-foreground))]">Year</span>
+                      <YearDecadePicker
+                        value={selectedYear}
+                        onChange={setSelectedYear}
+                        availableYears={availableYears}
+                        align="left"
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
 
               <Select
                 size="sm"

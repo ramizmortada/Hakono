@@ -3,6 +3,7 @@
   ; Do NOT pass /T here: the updater installer was spawned by Watchflow.exe, so /T would kill the installer itself if Watchflow.exe is still exiting.
   Sleep 500
   nsExec::Exec 'taskkill /F /IM "${MAINBINARYNAME}.exe"'
+  nsExec::Exec 'taskkill /F /IM "Watchflow.exe"'
   nsExec::Exec 'taskkill /F /IM "mpv.exe"'
   Sleep 300
 
@@ -35,8 +36,8 @@
     WriteRegStr HKCU "Software\Classes\magnet\shell\open\command" "" '"$INSTDIR\${MAINBINARYNAME}.exe" "%1"'
   _watchflow_magnet_done:
 
-  ; Also register under RegisteredApplications / Capabilities so users can pick Watchflow in Windows Default Apps
-  WriteRegStr HKCU "Software\Watchflow\Capabilities" "ApplicationName" "Watchflow"
+  ; Also register under RegisteredApplications / Capabilities so users can pick Hakono in Windows Default Apps
+  WriteRegStr HKCU "Software\Watchflow\Capabilities" "ApplicationName" "Hakono"
   WriteRegStr HKCU "Software\Watchflow\Capabilities" "ApplicationDescription" "Local Media Explorer and Torrent Downloader"
   WriteRegStr HKCU "Software\Watchflow\Capabilities\URLAssociations" "magnet" "Watchflow.Magnet"
   WriteRegStr HKCU "Software\Classes\Watchflow.Magnet" "" "URL:Magnet Protocol"

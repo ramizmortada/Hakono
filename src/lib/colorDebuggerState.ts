@@ -93,16 +93,16 @@ export const DEFAULT_STATUS_COLORS = {
 };
 
 export const DEFAULT_TIER_COLORS = {
-  favorite: tailwindHex("amber-300"),
+  favorite: tailwindHex("amber-400"),
   loved: tailwindHex("rose-400"),
-  liked: tailwindHex("sky-300"),
-  mixed: tailwindHex("slate-200"),
+  liked: tailwindHex("sky-400"),
+  mixed: tailwindHex("slate-400"),
   disliked: tailwindHex("orange-500"),
 };
 
 export const DEFAULT_STORAGE_COLORS = {
-  onDisk: tailwindHex("emerald-300"),
-  downloading: tailwindHex("sky-300"),
+  onDisk: tailwindHex("emerald-400"),
+  downloading: tailwindHex("sky-400"),
   available: tailwindHex("teal-400"),
   upcoming: tailwindHex("amber-400"),
 };

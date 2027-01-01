@@ -114,11 +114,11 @@ export function AddMagnetDialog(props: AddMagnetDialogProps) {
                 }}
                 icons={{
                   auto: <Layers className="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />,
-                  movie: <Film className="h-3.5 w-3.5 text-amber-400" />,
-                  tv: <Tv className="h-3.5 w-3.5 text-sky-400" />,
-                  game: <Gamepad2 className="h-3.5 w-3.5 text-violet-400" />,
-                  program: <AppWindow className="h-3.5 w-3.5 text-zinc-400" />,
-                  other: <FolderOpen className="h-3.5 w-3.5 text-amber-400" />,
+                  movie: <Film className="h-3.5 w-3.5 text-[var(--color-media-movie)]" />,
+                  tv: <Tv className="h-3.5 w-3.5 text-[var(--color-media-tv)]" />,
+                  game: <Gamepad2 className="h-3.5 w-3.5 text-[var(--color-media-game)]" />,
+                  program: <AppWindow className="h-3.5 w-3.5 text-[var(--color-media-program)]" />,
+                  other: <FolderOpen className="h-3.5 w-3.5 text-[var(--color-media-book)]" />,
                 }}
               >
                 <option value="auto">Auto-detect</option>
@@ -443,9 +443,9 @@ export function FixNonMediaDialog(props: FixNonMediaDialogProps) {
               <div className="flex flex-wrap gap-1.5">
                 {(
                   [
-                    { id: "game", label: "Game", Icon: Gamepad2, color: "text-violet-400" },
-                    { id: "program", label: "Program", Icon: AppWindow, color: "text-zinc-300" },
-                    { id: "other", label: "Other", Icon: FolderOpen, color: "text-amber-400" },
+                    { id: "game", label: "Game", Icon: Gamepad2, color: "text-[var(--color-media-game)]" },
+                    { id: "program", label: "Program", Icon: AppWindow, color: "text-[var(--color-media-program)]" },
+                    { id: "other", label: "Other", Icon: FolderOpen, color: "text-[var(--color-media-book)]" },
                   ] as const
                 ).map(({ id, label, Icon, color }) => (
                   <button

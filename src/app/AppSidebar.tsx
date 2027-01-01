@@ -16,7 +16,6 @@ import {
   Home as HomeIcon,
   LayoutList,
   ListPlus,
-  Palette,
   PauseCircle,
   Play,
   Plus,
@@ -180,13 +179,8 @@ export function AppSidebar({
         </Tooltip>
       </div>
 
-      {/* Utility Icon Row: Home, Discover, Notifying, Downloads, Settings (+ Dev Color Lab) */}
-      <div
-        className={cn(
-          "grid h-16 shrink-0 items-center gap-1.5 border-b border-[hsl(var(--border))] px-3",
-          import.meta.env.DEV ? "grid-cols-6" : "grid-cols-5",
-        )}
-      >
+      {/* Utility Icon Row: Home, Discover, Notifying, Downloads, Settings */}
+      <div className="grid h-16 shrink-0 grid-cols-5 items-center gap-1.5 border-b border-[hsl(var(--border))] px-3">
         {(
           [
             {
@@ -224,17 +218,6 @@ export function AppSidebar({
               badge: 0,
               highlight: false,
             },
-            ...(import.meta.env.DEV
-              ? [
-                  {
-                    id: "colors" as const,
-                    label: "Color Lab (Debug)",
-                    Icon: Palette,
-                    badge: 0,
-                    highlight: false,
-                  },
-                ]
-              : []),
           ] as const
         ).map(({ id, label, Icon, badge, highlight }) => {
           const active = tab === id && selectedId === null;

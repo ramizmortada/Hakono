@@ -1,4 +1,4 @@
-name: Release Watchflow
+name: Release Hakono
 
 on:
   push:
@@ -73,7 +73,7 @@ jobs:
               $sig = (Get-Content -Raw $setupSig.FullName).Trim()
               $latestJson = @{
                   version = $ver
-                  notes = "Watchflow $tag release"
+                  notes = "Hakono $tag release"
                   pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
                   platforms = @{
                       "windows-x86_64" = @{

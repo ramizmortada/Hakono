@@ -1,10 +1,10 @@
 <div align="center">
-  <img src="public/icon.svg" alt="Watchflow logo" width="84" />
-  <h1>Watchflow</h1>
-  <p>A local-first Windows app to organize your movies and shows, track what you watch, and download or stream torrents in one place. Built with <strong>Tauri v2</strong>, <strong>React</strong>, <strong>TypeScript</strong>, <strong>Rust</strong>, and <strong>SQLite</strong>.</p>
+  <img src="./public/newbranding/logo-512.png" alt="Hakono logo" width="84" />
+  <h1>Hakono</h1>
+  <p>A local-first Windows app to organize your movies, TV shows, and books, track what you watch and read, and play or download media in one place. Built with <strong>Tauri v2</strong>, <strong>React</strong>, <strong>TypeScript</strong>, <strong>Rust</strong>, and <strong>SQLite</strong>.</p>
 
   <p>
-    <a href="https://github.com/ramizmortada/watchflow/releases"><img src="https://img.shields.io/github/v/release/ramizmortada/watchflow?label=release&color=06c86f" alt="Latest release" /></a>
+    <a href="https://github.com/ramizmortada/watchflow/releases"><img src="https://img.shields.io/github/v/release/ramizmortada/watchflow?label=release&color=00d492" alt="Latest release" /></a>
     <a href="https://github.com/ramizmortada/watchflow/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Framizmortada%2Fwatchflow%2Fmain%2F.github%2Fbadges%2Finstaller-downloads.json" alt="Downloads" /></a>
     <img src="https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white" alt="Platform: Windows" />
     <img src="https://img.shields.io/badge/built%20with-Tauri%20v2-24C8DB?logo=tauri&logoColor=white" alt="Built with Tauri v2" />
@@ -12,17 +12,17 @@
   </p>
 </div>
 
-Watchflow indexes your local movie and TV show folders, fetches posters and metadata from TMDB, tracks what you watch with statuses, tiers, episode progress, a dated diary, and reviews, downloads and streams torrents natively with a built-in engine, and includes an optional Gemini-powered **AI Companion** sidebar for mood-based recommendations.
+Hakono indexes your local movie, TV show, and book folders (ebooks and audiobooks), fetches metadata from TMDB and Open Library, tracks what you watch and read with statuses, tiers, episode/page progress, a dated diary, and reviews, downloads and streams video natively, and includes a built-in ebook reader with read-aloud TTS and an optional Gemini-powered **AI Companion** sidebar.
 
-![Watchflow](public/screenshot.webp)
+![Hakono](public/screenshot.webp)
 
 ## Features
 
 ### Browsing & Discovery
-- **Local Library Indexing**: Recursively scans Movie and TV Show folders, parses titles, years, seasons, episodes, and resolutions, skips incomplete transfers, and watches folders for completed files.
-- **TMDB Metadata & Custom Titles**: Fetches posters, backdrops, cast, directors, genres, runtimes, and ratings out of the box via Watchflow's TMDB proxy (with optional personal BYOK TMDB key override and Cinemeta/IMDb backup metadata), plus **Fix Match**, **Change Poster**, and **Custom Titles** for adding and editing local or manual entries without a TMDB ID.
-- **Discover, Directors & Unified Title Pages**: Browse TMDB movies and TV shows with **Storage** filters (*On Disk*, *Not on Disk*, *In Downloads*, *Notifying*, *Custom Movies*) and tracking-status filters, explore the **Directors** directory with cached profile avatars, open actor/director filmographies, and view full season episode lists, trailers, recommendations, and a **Screenshots** gallery (with lightbox and timestamp playback) alongside **Play** for local files and **Download / Stream** for missing episodes.
-- **Command Search (`Ctrl+K`)**: Instant global search across your library, Movies, Shows, and People with typo-tolerant fuzzy matching, TMDB typo recovery, recent searches, and one-click playback.
+- **Local Library Indexing**: Recursively scans Movie, TV Show, and Book folders, parses titles, years, seasons, episodes, resolutions, and ebook/audiobook files, skips incomplete transfers, and watches folders for new files.
+- **TMDB & Open Library Metadata**: Fetches posters, covers, backdrops, cast, directors, authors, genres, runtimes, and ratings out of the box via Hakono's TMDB proxy and Open Library (with optional personal BYOK TMDB key override and Cinemeta/IMDb backup metadata), plus **Fix Match**, **Change Poster**, and **Custom Titles** for local or manual entries.
+- **Discover, Directors, Authors & Unified Title Pages**: Browse TMDB movies and TV shows or Open Library books with **Storage** filters (*On Disk*, *Not on Disk*, *In Downloads*, *Notifying*, *Custom*) and tracking-status filters, explore **Directors** and **Authors** directories, and view full season episode lists, book editions, trailers, recommendations, and **Screenshots** alongside **Play** / **Read** and **Download / Stream**.
+- **Command Search (`Ctrl+K`)**: Instant global search across your library, Movies, Shows, Books, and People with typo-tolerant fuzzy matching, typo recovery, recent searches, and one-click open.
 - **AI Companion Sidebar**: Optional Gemini-powered assistant that recommends what to watch from your local library based on your mood, with one-click *Copy Prompt* for external AI tools.
 - **Windows Folder Icons**: Optionally saves `poster.jpg` and renders HD folder thumbnails (`poster.ico` + `desktop.ini`) in Windows Explorer.
 
@@ -35,12 +35,13 @@ Watchflow indexes your local movie and TV show folders, fetches posters and meta
 
 ### Downloading & Alerts
 - **Built-in Torrent Engine, Direct Downloads & Streaming**: Downloads and streams torrents natively using an embedded `librqbit` engine with persistent resume state, pause/resume/delete, **Force Recheck**, **Set Location**, Low/Medium/High traffic speed presets, system tray background downloading, card and customizable table views, and direct HTTP/HLS range streaming and chunked downloads. Completed downloads are indexed into the library automatically.
-- **External `.torrent` & `magnet:` Handling**: Registers Watchflow as a Windows handler for `.torrent` files and `magnet:` links, opening the two-column **Add Download** dialog with file selection, folder presets, **Add & Start Download**, **Add Paused**, and **Stream Now**.
+- **External `.torrent` & `magnet:` Handling**: Registers Hakono as a Windows handler for `.torrent` files and `magnet:` links, opening the two-column **Add Download** dialog with file selection, folder presets, **Add & Start Download**, **Add Paused**, and **Stream Now**.
 - **Stremio Add-ons & Torznab Search**: Connects user-configured **Stremio add-ons** (one-URL manifest import) and optional **Prowlarr/Jackett Torznab** indexers to find non-CAM/TS streams and torrents for movies and TV episodes.
 - **Notifying & Release Alerts**: Add unreleased movies or ongoing TV shows to your **Notifying** list to check availability across enabled **Stremio add-ons** and **Torznab** indexers (plus live per-card availability checks from the header), get header bell and Windows toast alerts, choose a notification quality threshold, and auto-download subtitles when releases arrive.
 
-### Watching & Player
-- **Built-in & External Playback**: Dedicated built-in `mpv` player window with bundled `ffmpeg`, resume bookmarks, mini-player PiP, fullscreen overlay chrome, and docked Subtitles, Playback, Playlist, Chapters, and Shortcuts panels, or launch VLC, PotPlayer, mpv, MPC-HC, MPC-BE, or your system default player.
+### Watching, Reading & Audio
+- **Built-in & External Video Player**: Dedicated built-in `mpv` player window with bundled `ffmpeg`, resume bookmarks, mini-player PiP, fullscreen overlay chrome, and docked Subtitles, Playback, Playlist, Chapters, and Shortcuts panels, or launch VLC, PotPlayer, mpv, MPC-HC, MPC-BE, or your system default player.
+- **Built-in Book Reader & Read-Aloud TTS**: Dedicated reader window for **PDF** (page & reflow modes via PDFium), **EPUB**, and **CBZ/CBR** comics with dark/light themes, in-book search, chapters/bookmarks, audiobook playback, and offline **Kokoro** / system TTS read-aloud with word and sentence highlighting.
 - **Subtitles & Auto-Sync**: Search and cache SubDL subtitles per title, auto-download Primary/Secondary subtitles on download, stream, or open, customize global subtitle styling, and run language-agnostic **Auto-sync** (`alass`) against audio or embedded tracks with live progress and one-click revert.
 - **Clip Export & Screenshots**: Set **Start** / **End** clip markers on the seek bar, preview with Play/Pause/Stop or A-B loop, export lossless stream copies or burned-in subtitle MP4s via `ffmpeg`, and capture compressed high-quality JPEG screenshots (`S`).
 - **Keyboard & Mouse Controls**: Remappable shortcuts (`←`/`→` for 10 s, `J`/`L` for 1 s, `Shift+←`/`→` for 30 s, `Ctrl+←`/`→` for 1 min, `,`/`.` for frame step, `[`/`]` for clip markers, `S` for screenshot) and mouse/wheel gestures.
@@ -48,19 +49,19 @@ Watchflow indexes your local movie and TV show folders, fetches posters and meta
 
 ## Installation
 
-1. Download the latest Windows setup installer (`Watchflow_*_x64-setup.exe`) from [GitHub Releases](https://github.com/ramizmortada/watchflow/releases/latest).
+1. Download the latest Windows setup installer (`Hakono_*_x64-setup.exe`) from [GitHub Releases](https://github.com/ramizmortada/watchflow/releases/latest).
 2. Run the installer on Windows 10 or Windows 11 (64-bit). `mpv` and `ffmpeg` are bundled, so playback, thumbnails, subtitle sync, and clip export work out of the box.
 3. Future releases can be installed directly from **Settings → Updates** inside the app.
 
 ## Setup
 
-1. **Follow the Setup Guide**: On first launch (or when adding a fresh profile), pick a profile name and add your Movie and/or TV Show folders.
-2. **TMDB API Key** *(optional override)*: Watchflow fetches TMDB posters and metadata out of the box through its rate-limited proxy. You can also paste your own free [TMDB v3 API key](https://www.themoviedb.org/settings/api) in the Setup Guide or Settings for dedicated quota.
+1. **Follow the Setup Guide**: On first launch (or when adding a fresh profile), pick a profile name and add your Movie, TV Show, and/or Book folders.
+2. **TMDB API Key** *(optional override)*: Hakono fetches TMDB posters and metadata out of the box through its rate-limited proxy. You can also paste your own free [TMDB v3 API key](https://www.themoviedb.org/settings/api) in the Setup Guide or Settings for dedicated quota.
 3. **Add-ons & Indexers** *(optional)*: Paste a **Stremio add-on** manifest URL in the Setup Guide or **Settings → Indexers & Add-ons**, or connect a **Torznab** indexer (Prowlarr/Jackett) for online streams and torrent downloads.
 4. **Video Player**: Use the built-in `mpv` player or pick any detected external player in Settings.
-5. **Import Your History** *(optional)*: In **Settings → Import & Export**, bring in your Musubi, Letterboxd, or Trakt.tv data, or back up your Watchflow library as JSON/CSV.
+5. **Import Your History** *(optional)*: In **Settings → Import & Export**, bring in your Musubi, Letterboxd, or Trakt.tv data, or back up your Hakono library as JSON/CSV.
 6. **Subtitles & AI Companion** *(optional)*: Add a [SubDL API key](https://subdl.com/panel/api) for subtitle search/auto-download, and a Gemini API key for in-app AI recommendations.
-7. **Video Thumbnails, Subtitle Sync & Clip Export**: `ffmpeg` is bundled with Watchflow, so frame thumbnails, automatic subtitle synchronization, clip trimming/export, and HLS-to-MP4 remuxing work out of the box.
+7. **Video Thumbnails, Subtitle Sync & Clip Export**: `ffmpeg` is bundled with Hakono, so frame thumbnails, automatic subtitle synchronization, clip trimming/export, and HLS-to-MP4 remuxing work out of the box.
 
 ## Development
 

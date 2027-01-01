@@ -1166,6 +1166,7 @@ export function MediaDetailView({
     (mediaType === "book" && Boolean(item)) ||
     (isInLibrary && files.length > 0);
   const hasSubtitlesTab = Boolean(activeSubFilePath);
+  const hasDownloadsTab = mediaType !== "book";
   // A remembered/active tab stays available while its data is still loading,
   // so restoring it doesn't briefly flash the fallback tab.
   const hasScreenshotsTab =
@@ -1183,17 +1184,23 @@ export function MediaDetailView({
     Boolean(item) &&
     (includedLists.length > 0 ||
       (titleListsLoading && activeSectionTab === "lists"));
-  const fallbackTab: "episodes" | "active" | "downloads" = hasEpisodesTab
+  const fallbackTab: TitleSectionTab = hasEpisodesTab
     ? "episodes"
     : inProgressTorrents.length > 0
       ? "active"
-      : "downloads";
+      : hasDownloadsTab
+        ? "downloads"
+        : hasLogsTab
+          ? "logs"
+          : "lists";
   const resolvedSectionTab: TitleSectionTab =
     activeSectionTab === "episodes" && !hasEpisodesTab
       ? inProgressTorrents.length > 0
         ? "active"
-        : "downloads"
-      : activeSectionTab === "active" && inProgressTorrents.length === 0
+        : fallbackTab
+      : activeSectionTab === "downloads" && !hasDownloadsTab
+        ? fallbackTab
+        : activeSectionTab === "active" && inProgressTorrents.length === 0
         ? fallbackTab
         : activeSectionTab === "subtitles" && !hasSubtitlesTab
           ? fallbackTab
@@ -1664,12 +1671,16 @@ export function MediaDetailView({
                   },
                 ]
               : []),
-            {
-              id: "downloads" as const,
-              label: "Download Options",
-              Icon: Layers,
-              count: optionsCount > 0 ? optionsCount : undefined,
-            },
+            ...(hasDownloadsTab
+              ? [
+                  {
+                    id: "downloads" as const,
+                    label: "Download Options",
+                    Icon: Layers,
+                    count: optionsCount > 0 ? optionsCount : undefined,
+                  },
+                ]
+              : []),
             ...(hasSubtitlesTab
               ? [
                   {
@@ -1781,7 +1792,7 @@ export function MediaDetailView({
       )}
 
       {/* Unified Download Options Section */}
-      {resolvedSectionTab === "downloads" && (
+      {resolvedSectionTab === "downloads" && hasDownloadsTab && (
         <DownloadOptionsTab {...downloadOptions.tab} onOpenSettings={onOpenSettings} />
       )}
 

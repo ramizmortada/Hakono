@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import {
   Check,
   Film,
-  Play,
   Tv,
 } from "lucide-react";
 import { localImageUrl } from "@/lib/api";
@@ -204,7 +203,7 @@ export function MediaCard({
   rankNumber,
   onToggleSelect,
   onSelect,
-  onQuickPlay,
+  onQuickPlay: _onQuickPlay,
   onContextMenu,
   onSelectYear,
   onSelectDirector,
@@ -294,7 +293,7 @@ export function MediaCard({
             loading="lazy"
             decoding="async"
             onError={() => setPosterFailed(true)}
-            className="block h-full w-full object-cover"
+            className="block h-full w-full object-cover transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-[hsl(var(--muted-foreground))]">
@@ -343,35 +342,6 @@ export function MediaCard({
             </CardBadge>
           )}
         </div>
-
-        {/* Hover play overlay (only when the title has something playable) */}
-        {!selectionMode && media.playTarget && onQuickPlay && (
-          <div className="absolute -inset-px flex items-center justify-center bg-black/45 opacity-0 transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:opacity-100">
-            <Tooltip
-              content={
-                media.playLabel ??
-                (media.nextEpisodeLabel
-                  ? `Play ${media.nextEpisodeLabel}`
-                  : "Play")
-              }
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onQuickPlay(media.playTarget as string, {
-                    libraryId: media.libraryId,
-                    mediaType: media.mediaType,
-                  });
-                }}
-                className="flex h-11 w-11 items-center justify-center rounded-full bg-[hsl(var(--primary))] text-[hsl(var(--primary-foreground))] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] transition-transform duration-150 active:scale-[0.96] cursor-pointer"
-              >
-                <Play className="h-5 w-5 fill-current ml-0.5" />
-              </button>
-            </Tooltip>
-          </div>
-        )}
 
         {/* Ranked-list order number: sits above the runtime chip so it stays
             clear of the type/status icons (top-left) and the remove button /

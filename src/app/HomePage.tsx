@@ -90,7 +90,7 @@ export function HomePage({
         <div className="mx-auto mt-12 max-w-xl rounded-2xl border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--card))] p-8 space-y-6">
           <div className="text-center space-y-2">
             <img
-              src="/newbranding/new-branding/logo.svg"
+              src="/newbranding/logo.svg"
               alt={APP_NAME}
               draggable={false}
               className="mx-auto h-9 w-auto"

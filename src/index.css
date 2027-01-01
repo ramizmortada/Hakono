@@ -42,15 +42,15 @@
     --color-status-untracked: hsl(240 3% 54%);            /* muted-foreground */
 
     /* Semantic Rating Tier Colors */
-    --color-tier-favorite: oklch(87.9% 0.169 91.6);   /* amber-300 */
+    --color-tier-favorite: oklch(82.9% 0.171 81);     /* amber-400 */
     --color-tier-loved: oklch(70.6% 0.19 13);         /* rose-400 */
-    --color-tier-liked: oklch(82.8% 0.111 230.3);     /* sky-300 */
-    --color-tier-mixed: oklch(92.9% 0.013 255.5);     /* slate-200 */
+    --color-tier-liked: oklch(74.8% 0.155 233.3);     /* sky-400 */
+    --color-tier-mixed: oklch(70.4% 0.04 257);        /* slate-400 */
     --color-tier-disliked: oklch(70.0% 0.202 44.4);   /* orange-500 */
 
     /* Semantic Storage Badge Colors */
-    --color-storage-on-disk: oklch(84.4% 0.143 165.2);     /* emerald-300 */
-    --color-storage-downloading: oklch(82.8% 0.111 230.3); /* sky-300 */
+    --color-storage-on-disk: oklch(76.9% 0.169 161.9);     /* emerald-400 */
+    --color-storage-downloading: oklch(74.8% 0.155 233.3); /* sky-400 */
     --color-storage-available: oklch(78.3% 0.141 181.4);   /* teal-400 */
     --color-storage-upcoming: oklch(82.9% 0.171 81);       /* amber-400 */
 

@@ -856,7 +856,7 @@ pub(crate) async fn open_book_reader_window(
         .browser_accelerator_keys(false)
         .center();
     if let Some(icon) =
-        super::png_to_window_icon(include_bytes!("../../../public/newbranding/new-branding/reader-512.png"))
+        super::png_to_window_icon(include_bytes!("../../../public/newbranding/reader-512.png"))
     {
         builder = builder
             .icon(icon)

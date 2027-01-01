@@ -425,7 +425,7 @@ pub(crate) async fn player_open_window(app: tauri::AppHandle, title: Option<Stri
     // the native video host layered above the webview inside the stage rect.
     .background_color(tauri::window::Color(11, 11, 12, 255));
     if let Some(icon) =
-        super::png_to_window_icon(include_bytes!("../../../public/newbranding/new-branding/player-512.png"))
+        super::png_to_window_icon(include_bytes!("../../../public/newbranding/player-512.png"))
     {
         builder = builder
             .icon(icon)

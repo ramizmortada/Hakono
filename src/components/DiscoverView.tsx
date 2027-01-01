@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUpDown, Plus, Settings, X } from "lucide-react";
+import { ArrowUpDown, Plus, Settings, SlidersHorizontal, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { OFFICIAL_GENRES, normalizeGenreNames } from "@/lib/genres";
 import { discoverDetailTargetFromItem } from "@/app/discoverTitleActions";
@@ -154,6 +154,18 @@ export function DiscoverView({
   const [sortBy, setSortBy] = useState<DiscoverSort>(initialFilters.sortBy);
   const [selectedLanguage, setSelectedLanguage] = useState<string>(initialFilters.language);
   const [selectedCountry, setSelectedCountry] = useState<string>(initialFilters.country);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (filtersRef.current && !filtersRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown);
+    return () => window.removeEventListener("mousedown", onDown);
+  }, [filtersOpen]);
   const [localPage, setLocalPage] = useState(1);
   const page = controlledPage ?? localPage;
   const setPage = (nextPage: number) => {
@@ -478,45 +490,146 @@ export function DiscoverView({
             mediaType={mediaType}
           />
 
-          <GenreMultiSelect
-            selected={selectedGenres}
-            onChange={setSelectedGenres}
-            options={genreOptions}
-            align="right"
-          />
+          <div className="hidden 2xl:flex items-center gap-2">
+            <GenreMultiSelect
+              selected={selectedGenres}
+              onChange={setSelectedGenres}
+              options={genreOptions}
+              align="right"
+            />
 
-          <YearDecadePicker
-            value={selectedYear}
-            onChange={setSelectedYear}
-            align="right"
-          />
+            <YearDecadePicker
+              value={selectedYear}
+              onChange={setSelectedYear}
+              align="right"
+            />
 
-          {(!submittedQuery.trim() || mediaType === "book") && (
-            <>
-              <FacetCombobox
-                value={selectedLanguage}
-                onChange={setSelectedLanguage}
-                options={mediaType === "book" ? BOOK_LANGUAGE_OPTIONS : TMDB_LANGUAGE_OPTIONS}
-                allLabel={mediaType === "book" ? "English (Default)" : "All Languages"}
-                searchPlaceholder="Search languages..."
-                align="right"
-                className="w-40"
-              />
-
-              {mediaType !== "book" && !submittedQuery.trim() && (
+            {(!submittedQuery.trim() || mediaType === "book") && (
+              <>
                 <FacetCombobox
-                  value={selectedCountry}
-                  onChange={setSelectedCountry}
-                  options={TMDB_COUNTRY_OPTIONS}
-                  allLabel="All Countries"
-                  searchPlaceholder="Search countries..."
-                  showFlags
+                  value={selectedLanguage}
+                  onChange={setSelectedLanguage}
+                  options={mediaType === "book" ? BOOK_LANGUAGE_OPTIONS : TMDB_LANGUAGE_OPTIONS}
+                  allLabel={mediaType === "book" ? "English (Default)" : "All Languages"}
+                  searchPlaceholder="Search languages..."
                   align="right"
-                  className="w-44"
+                  className="w-40"
                 />
-              )}
-            </>
-          )}
+
+                {mediaType !== "book" && !submittedQuery.trim() && (
+                  <FacetCombobox
+                    value={selectedCountry}
+                    onChange={setSelectedCountry}
+                    options={TMDB_COUNTRY_OPTIONS}
+                    allLabel="All Countries"
+                    searchPlaceholder="Search countries..."
+                    showFlags
+                    align="right"
+                    className="w-44"
+                  />
+                )}
+              </>
+            )}
+          </div>
+
+          {(() => {
+            const collapsedCount =
+              (selectedGenres.length > 0 ? 1 : 0) +
+              (selectedYear !== "all" ? 1 : 0) +
+              (selectedLanguage !== "all" ? 1 : 0) +
+              (mediaType !== "book" && !submittedQuery.trim() && selectedCountry !== "all" ? 1 : 0);
+            return (
+              <div ref={filtersRef} className="relative inline-block 2xl:hidden">
+                <Tooltip content="More filters" side="bottom">
+                  <Button
+                    type="button"
+                    variant={collapsedCount > 0 ? "secondary" : "outline"}
+                    size="sm"
+                    onClick={() => setFiltersOpen((o) => !o)}
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Filters</span>
+                    {collapsedCount > 0 && (
+                      <span className="rounded-full bg-[hsl(var(--primary))]/20 px-1.5 font-mono text-[10px] font-semibold text-[hsl(var(--primary))] tabular-nums">
+                        {collapsedCount}
+                      </span>
+                    )}
+                  </Button>
+                </Tooltip>
+                {filtersOpen && (
+                  <div className="absolute left-0 z-50 mt-1.5 w-72 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--popover))] p-3 shadow-xl space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
+                        Filters
+                      </span>
+                      {collapsedCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedGenres([]);
+                            setSelectedYear("all");
+                            setSelectedLanguage("all");
+                            setSelectedCountry("all");
+                          }}
+                          className="text-[11px] font-medium text-[hsl(var(--primary))] hover:underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+                      <span className="text-xs text-[hsl(var(--muted-foreground))]">Genres</span>
+                      <GenreMultiSelect
+                        selected={selectedGenres}
+                        onChange={setSelectedGenres}
+                        options={genreOptions}
+                        align="left"
+                        className="w-full"
+                      />
+                      <span className="text-xs text-[hsl(var(--muted-foreground))]">Year</span>
+                      <YearDecadePicker
+                        value={selectedYear}
+                        onChange={setSelectedYear}
+                        align="left"
+                        className="w-full"
+                      />
+                      {(!submittedQuery.trim() || mediaType === "book") && (
+                        <>
+                          <span className="text-xs text-[hsl(var(--muted-foreground))]">Language</span>
+                          <FacetCombobox
+                            value={selectedLanguage}
+                            onChange={setSelectedLanguage}
+                            options={mediaType === "book" ? BOOK_LANGUAGE_OPTIONS : TMDB_LANGUAGE_OPTIONS}
+                            allLabel={mediaType === "book" ? "English (Default)" : "All Languages"}
+                            searchPlaceholder="Search languages..."
+                            align="left"
+                            className="w-full"
+                            popoverClassName="w-60"
+                          />
+                          {mediaType !== "book" && !submittedQuery.trim() && (
+                            <>
+                              <span className="text-xs text-[hsl(var(--muted-foreground))]">Country</span>
+                              <FacetCombobox
+                                value={selectedCountry}
+                                onChange={setSelectedCountry}
+                                options={TMDB_COUNTRY_OPTIONS}
+                                allLabel="All Countries"
+                                searchPlaceholder="Search countries..."
+                                showFlags
+                                align="left"
+                                className="w-full"
+                                popoverClassName="w-64"
+                              />
+                            </>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {!submittedQuery.trim() && (
             <Select
@@ -621,7 +734,7 @@ export function DiscoverView({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
           {rankedItems.map((item, idx) => {
             const key = `${item.media_type}-${item.imdb_id ?? item.tmdb_id}-${idx}`;
             return (

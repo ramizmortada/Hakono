@@ -390,11 +390,10 @@ export function App() {
     };
   }, [filtersPopoverOpen]);
 
-  // Same column counts as before on wide screens (xl keeps 6), but fewer
-  // columns at small/medium widths so cards stay readable next to the sidebar.
-  const gridClass = aiOpen
-    ? "grid grid-cols-2 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
-    : "grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6";
+  // Dynamic auto-fill columns based on available container width so cards
+  // never squish when zooming/scaling or toggling sidebars.
+  const gridClass = "grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4";
+  void aiOpen;
   const [availableUpdate, setAvailableUpdate] = useState<Update | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateUpToDateFlash, setUpdateUpToDateFlash] = useState(false);
@@ -1753,6 +1752,8 @@ export function App() {
         setAvailableUpdate={setAvailableUpdate}
         appWindow={appWindow}
         isMaximized={isMaximized}
+        colorsActive={tab === "colors"}
+        onOpenColors={() => switchTab("colors")}
       />
 
       <div className="flex flex-1 overflow-hidden">

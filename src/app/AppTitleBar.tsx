@@ -1,4 +1,5 @@
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { check, type Update } from "@tauri-apps/plugin-updater";
@@ -9,6 +10,8 @@ import {
   Download,
   Loader2,
   Minus,
+  Palette,
+  Plus,
   RefreshCw,
   Square,
   UserPlus,
@@ -44,6 +47,8 @@ interface AppTitleBarProps {
   setAvailableUpdate: Dispatch<SetStateAction<Update | null>>;
   appWindow: ReturnType<typeof getCurrentWindow>;
   isMaximized: boolean;
+  colorsActive?: boolean;
+  onOpenColors?: () => void;
 }
 
 export function AppTitleBar({
@@ -65,7 +70,27 @@ export function AppTitleBar({
   setAvailableUpdate,
   appWindow,
   isMaximized,
+  colorsActive,
+  onOpenColors,
 }: AppTitleBarProps) {
+  const [zoom, setZoom] = useState(1);
+
+  const applyZoom = (next: number) => {
+    const clamped = Math.round(Math.min(2, Math.max(0.7, next)) * 10) / 10;
+    setZoom(clamped);
+    getCurrentWebview()
+      .setZoom(clamped)
+      .then(() => {
+        document.documentElement.style.removeProperty("zoom");
+      })
+      .catch(() => {
+        if (clamped === 1) {
+          document.documentElement.style.removeProperty("zoom");
+        } else {
+          document.documentElement.style.setProperty("zoom", String(clamped));
+        }
+      });
+  };
   return (
     <div
       data-tauri-drag-region
@@ -76,7 +101,7 @@ export function AppTitleBar({
         className="flex min-w-0 items-center gap-3"
       >
         <img
-          src="/newbranding/new-branding/logo-lockup-dark-512.png"
+          src="/newbranding/logo-lockup-dark-512.png"
           alt={APP_NAME}
           draggable={false}
           data-tauri-drag-region
@@ -248,6 +273,60 @@ export function AppTitleBar({
               </>
             )}
           </button>
+        )}
+        {import.meta.env.DEV && (
+          <div className="inline-flex h-6 shrink-0 items-center overflow-hidden rounded-full border border-[hsl(var(--border))] bg-white/[0.03] text-[11px] leading-none text-[hsl(var(--muted-foreground))]">
+            <Tooltip content="Zoom out (Dev)" side="bottom">
+              <button
+                type="button"
+                aria-label="Zoom out"
+                disabled={zoom <= 0.7}
+                onClick={() => applyZoom(zoom - 0.1)}
+                className="flex h-full items-center px-1.5 transition-colors hover:bg-white/[0.07] hover:text-[hsl(var(--foreground))] disabled:opacity-40 cursor-pointer"
+              >
+                <Minus className="h-3 w-3" />
+              </button>
+            </Tooltip>
+            <Tooltip content="Reset scale to 100%" side="bottom">
+              <button
+                type="button"
+                aria-label="Reset scale"
+                onClick={() => applyZoom(1)}
+                className="flex h-full items-center px-1.5 font-mono tabular-nums transition-colors hover:bg-white/[0.07] hover:text-[hsl(var(--foreground))] cursor-pointer"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+            </Tooltip>
+            <Tooltip content="Zoom in (Dev)" side="bottom">
+              <button
+                type="button"
+                aria-label="Zoom in"
+                disabled={zoom >= 2}
+                onClick={() => applyZoom(zoom + 0.1)}
+                className="flex h-full items-center px-1.5 transition-colors hover:bg-white/[0.07] hover:text-[hsl(var(--foreground))] disabled:opacity-40 cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </Tooltip>
+          </div>
+        )}
+        {import.meta.env.DEV && onOpenColors && (
+          <Tooltip content="Color Lab (Debug)" side="bottom">
+            <button
+              type="button"
+              aria-label="Color Lab (Debug)"
+              onClick={onOpenColors}
+              className={cn(
+                "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[11px] leading-none transition-colors cursor-pointer",
+                colorsActive
+                  ? "border-[hsl(var(--primary))]/40 bg-[hsl(var(--primary))]/15 text-[hsl(var(--primary))]"
+                  : "border-[hsl(var(--border))] bg-white/[0.03] text-[hsl(var(--muted-foreground))] hover:bg-white/[0.07] hover:text-[hsl(var(--foreground))]",
+              )}
+            >
+              <Palette className="h-3 w-3 shrink-0" strokeWidth={1.75} />
+              <span>Colors</span>
+            </button>
+          </Tooltip>
         )}
         <div className="flex items-center gap-0.5">
           <Tooltip content="Minimize" side="bottom">

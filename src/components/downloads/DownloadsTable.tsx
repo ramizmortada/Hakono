@@ -251,12 +251,12 @@ export default function DownloadsTable(props: DownloadsTableProps) {
                                         className={cn(
                                           "h-full rounded-full transition-all",
                                           isCheckingState(item.state)
-                                            ? "bg-violet-400 animate-pulse"
+                                            ? "bg-[var(--color-status-on-hold)] animate-pulse"
                                             : item.progress >= 1
-                                              ? "bg-emerald-400"
+                                              ? "bg-[var(--color-storage-on-disk)]"
                                               : paused
-                                                ? "bg-amber-400/80"
-                                                : "bg-sky-400",
+                                                ? "bg-[var(--color-status-planned)]/80"
+                                                : "bg-[var(--color-storage-downloading)]",
                                         )}
                                         style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
                                       />

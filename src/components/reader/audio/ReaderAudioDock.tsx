@@ -9,7 +9,6 @@ import {
   AudioLines,
   ChevronDown,
   ChevronUp,
-  Loader2,
   Pause,
   Play,
   RefreshCw,
@@ -194,59 +193,62 @@ export function ReaderAudioDock({
     }
   };
 
-  // The top row is identical whether the dock is collapsed or expanded: one
-  // audio icon (the identity picker carries its own), chapter label, follow,
-  // play/pause and the collapse toggle always in the same spot.
-  const header = (
-    <div className="flex h-11 items-center gap-2 px-3">
-      {identity ? (
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">{identity}</div>
+  const playButton = (
+    <button
+      type="button"
+      onClick={source.toggle}
+      disabled={!!source.error}
+      aria-label={playLabel}
+      className={cn(primaryButton, "h-8 w-8 disabled:cursor-not-allowed disabled:opacity-40")}
+    >
+      {source.playing ? (
+        <Pause className="h-3.5 w-3.5" strokeWidth={2} />
       ) : (
-        <>
-          <AudioLines
-            className="h-4 w-4 shrink-0 text-[hsl(var(--muted-foreground))]"
-            strokeWidth={1.75}
-          />
-          <span className="min-w-0 flex-1 truncate text-xs text-[hsl(var(--foreground)/0.78)]">
-            {source.label}
-          </span>
-        </>
+        <Play className="ml-0.5 h-3.5 w-3.5" strokeWidth={2} />
       )}
-      {chapterControl && (
-        <div className="flex min-w-0 max-w-[46%] shrink items-center">{chapterControl}</div>
-      )}
-      {followControl && <div className="flex shrink-0 items-center">{followControl}</div>}
-      {source.loading && (
-        <span className="flex shrink-0 items-center text-[hsl(var(--muted-foreground))]">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-          <span className="sr-only">Loading audio</span>
-        </span>
-      )}
-      <button
-        type="button"
-        onClick={source.toggle}
-        disabled={!!source.error}
-        aria-label={playLabel}
-        className={cn(primaryButton, "h-8 w-8 disabled:cursor-not-allowed disabled:opacity-40")}
-      >
-        {source.playing ? (
-          <Pause className="h-3.5 w-3.5" strokeWidth={2} />
-        ) : (
-          <Play className="ml-0.5 h-3.5 w-3.5" strokeWidth={2} />
+    </button>
+  );
+
+  // Row 1: chevron + (when collapsed) play/pause on the left; page/chapter
+  // indicator and audio/voice selector on the right. When expanded, play/pause
+  // moves into Row 2 between the previous/next navigation buttons.
+  const header = (
+    <div className="flex h-11 items-center justify-between gap-2 px-3">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => onCollapsedChange(!collapsed)}
+          aria-label={collapsed ? "Expand audio dock" : "Collapse audio dock"}
+          className={iconButton}
+        >
+          {collapsed ? (
+            <ChevronUp className="h-4 w-4" strokeWidth={1.75} />
+          ) : (
+            <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
+          )}
+        </button>
+        {collapsed && playButton}
+        {followControl && <div className="flex shrink-0 items-center">{followControl}</div>}
+      </div>
+
+      <div className="flex min-w-0 items-center justify-end gap-2">
+        {chapterControl && (
+          <div className="flex min-w-0 shrink items-center">{chapterControl}</div>
         )}
-      </button>
-      <button
-        type="button"
-        onClick={() => onCollapsedChange(!collapsed)}
-        aria-label={collapsed ? "Expand audio dock" : "Collapse audio dock"}
-        className={iconButton}
-      >
-        {collapsed ? (
-          <ChevronUp className="h-4 w-4" strokeWidth={1.75} />
+        {identity ? (
+          <div className="flex min-w-0 items-center gap-1.5">{identity}</div>
         ) : (
-          <ChevronDown className="h-4 w-4" strokeWidth={1.75} />
+          <div className="flex min-w-0 items-center gap-1.5">
+            <AudioLines
+              className="h-4 w-4 shrink-0 text-[hsl(var(--muted-foreground))]"
+              strokeWidth={1.75}
+            />
+            <span className="min-w-0 truncate text-xs text-[hsl(var(--foreground)/0.78)]">
+              {source.label}
+            </span>
+          </div>
         )}
-      </button>
+      </div>
     </div>
   );
 
@@ -259,7 +261,7 @@ export function ReaderAudioDock({
       {header}
 
       {collapsed ? null : source.error ? (
-        <div className="flex flex-wrap items-center gap-2 px-3 pb-2.5 pt-1 md:pl-9">
+        <div className="flex flex-wrap items-center gap-2 px-3 pb-2.5 pt-1">
           <p role="alert" className="min-w-0 flex-1 text-xs text-[hsl(var(--destructive))]">
             {source.error}
           </p>
@@ -276,8 +278,8 @@ export function ReaderAudioDock({
         </div>
       ) : (
         /* Row 2: transport — skip, seek bar, times, speed, voice, volume. */
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2.5 md:pl-9">
-          <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2.5">
+          <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
               onClick={() => (hasRealChapters ? source.skipChapter(-1) : source.seekBy(-15))}
@@ -290,6 +292,7 @@ export function ReaderAudioDock({
                 <RotateCcw className="h-4 w-4" strokeWidth={1.75} />
               )}
             </button>
+            {playButton}
             <button
               type="button"
               onClick={() => (hasRealChapters ? source.skipChapter(1) : source.seekBy(30))}

@@ -96,7 +96,7 @@ export default function DownloadsGrid(props: DownloadsGridProps) {
 
   return (
     <>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
               {paginatedTorrents.map((item) => {
                 const posterSrc = localImageUrl(item.poster_local_path);
                 const pct = Math.round(item.progress * 100);
@@ -249,12 +249,12 @@ export default function DownloadsGrid(props: DownloadsGridProps) {
                             className={cn(
                               "h-full transition-all duration-300",
                               isCheckingState(item.state)
-                                ? "bg-violet-400 animate-pulse"
+                                ? "bg-[var(--color-status-on-hold)] animate-pulse"
                                 : item.progress >= 1
-                                  ? "bg-emerald-400"
+                                  ? "bg-[var(--color-storage-on-disk)]"
                                   : paused
-                                    ? "bg-amber-400"
-                                    : "bg-sky-400",
+                                    ? "bg-[var(--color-status-planned)]"
+                                    : "bg-[var(--color-storage-downloading)]",
                             )}
                             style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
                           />

@@ -59,29 +59,29 @@ export function stateLabel(item: TorrentItem): { text: string; tone: string } {
   if (isCheckingState(item.state)) {
     return {
       text: "Checking",
-      tone: "bg-violet-500 text-white border-violet-400/50",
+      tone: "bg-[var(--color-status-on-hold)] text-zinc-950 border-[var(--color-status-on-hold)]/50",
     };
   }
   if (item.progress >= 1) {
     if (isPausedState(item.state)) {
-      return { text: "Completed", tone: "bg-emerald-500 text-zinc-950 border-emerald-400/50" };
+      return { text: "Completed", tone: "bg-[var(--color-storage-on-disk)] text-zinc-950 border-[var(--color-storage-on-disk)]/50" };
     }
-    return { text: "Seeding", tone: "bg-emerald-500 text-zinc-950 border-emerald-400/50" };
+    return { text: "Seeding", tone: "bg-[var(--color-storage-on-disk)] text-zinc-950 border-[var(--color-storage-on-disk)]/50" };
   }
   if (isNotStarted(item)) {
     return { text: "Not Started", tone: "bg-zinc-600 text-zinc-100 border-zinc-500/50" };
   }
   if (isPausedState(item.state)) {
-    return { text: "Paused", tone: "bg-amber-400 text-zinc-950 border-amber-300/50" };
+    return { text: "Paused", tone: "bg-[var(--color-status-planned)] text-zinc-950 border-[var(--color-status-planned)]/50" };
   }
   if (item.state === "stalledDL") {
     return { text: "Stalled", tone: "bg-zinc-700 text-zinc-200 border-zinc-600/50" };
   }
   if (item.state === "metaDL") {
-    return { text: "Metadata", tone: "bg-sky-400 text-zinc-950 border-sky-300/50" };
+    return { text: "Metadata", tone: "bg-[var(--color-storage-downloading)] text-zinc-950 border-[var(--color-storage-downloading)]/50" };
   }
   if (item.state === "error" || item.state === "missingFiles") {
-    return { text: "Error", tone: "bg-red-500 text-white border-red-400/50" };
+    return { text: "Error", tone: "bg-[var(--color-status-dropped)] text-zinc-950 border-[var(--color-status-dropped)]/50" };
   }
-  return { text: "Downloading", tone: "bg-sky-500 text-zinc-950 border-sky-400/50" };
+  return { text: "Downloading", tone: "bg-[var(--color-storage-downloading)] text-zinc-950 border-[var(--color-storage-downloading)]/50" };
 }
