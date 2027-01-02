@@ -686,6 +686,17 @@ export function createTitleLifecycle(
       }
       closeDialog();
       void queryClient.invalidateQueries({ queryKey: QBT_TORRENTS_KEY });
+      if (deleteFiles) {
+        // Backend prunes the deleted files' rows immediately; refresh the
+        // library, detail and Discover cards so "On disk" clears.
+        await invalidateKeys(queryClient, [
+          MEDIA_LIST_KEY,
+          FILTER_OPTIONS_KEY,
+          TITLE_AVAILABILITY_KEY,
+          DISCOVER_MEDIA_KEY,
+        ]);
+        void queryClient.invalidateQueries({ queryKey: ["media-detail"] });
+      }
       showToast(torrentRemovalMessage(deleteFiles));
     } catch (err) {
       showToast(errorText(err));

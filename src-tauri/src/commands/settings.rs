@@ -54,11 +54,12 @@ pub(crate) async fn test_torznab_connection(state: State<'_, AppState>) -> Resul
     torznab::test_connection(&settings).await
 }
 
-#[tauri::command]
-pub(crate) async fn test_stremio_addon(manifest_url: String) -> Result<models::StremioAddonConfig, String> {
-    let norm = stremio::normalize_manifest_url(&manifest_url);
-    let manifest = stremio::fetch_manifest(&norm).await?;
-    Ok(models::StremioAddonConfig {
+fn stremio_addon_config(
+    norm: String,
+    manifest: stremio::StremioManifest,
+    enabled: bool,
+) -> models::StremioAddonConfig {
+    models::StremioAddonConfig {
         id: if manifest.id.trim().is_empty() {
             norm.clone()
         } else {
@@ -70,6 +71,28 @@ pub(crate) async fn test_stremio_addon(manifest_url: String) -> Result<models::S
             manifest.name
         },
         manifest_url: norm,
-        enabled: true,
-    })
+        enabled,
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn test_stremio_addon(manifest_url: String) -> Result<models::StremioAddonConfig, String> {
+    let norm = stremio::normalize_manifest_url(&manifest_url);
+    let manifest = stremio::fetch_manifest(&norm).await?;
+    Ok(stremio_addon_config(norm, manifest, true))
+}
+
+/// Drops a cached manifest for an add-on URL that is no longer configured.
+#[tauri::command]
+pub(crate) fn stremio_forget_addon(manifest_url: String) {
+    stremio::clear_manifest_cache(Some(&manifest_url));
+}
+
+/// Re-fetches one add-on's manifest after dropping its cache entry. Used by
+/// the Settings "Refresh" action so renamed add-ons update without a restart.
+#[tauri::command]
+pub(crate) async fn stremio_refresh_addon(manifest_url: String) -> Result<models::StremioAddonConfig, String> {
+    let norm = stremio::normalize_manifest_url(&manifest_url);
+    let manifest = stremio::fetch_manifest_fresh(&norm).await?;
+    Ok(stremio_addon_config(norm, manifest, true))
 }

@@ -377,6 +377,32 @@ impl Database {
             read_setting("player_mouse_buttons")?
                 .and_then(|raw| serde_json::from_str(&raw).ok())
                 .unwrap_or_default();
+        // Stream quality exclusions; missing/corrupt value = show everything.
+        let stream_exclusions: StreamExclusions = read_setting("stream_exclusions")?
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .unwrap_or_default();
+        // Skip Intro / Recap / Credits: card on by default, auto-skip off.
+        let skip_segments_enabled = read_setting("skip_segments_enabled")?
+            .map(|v| v.trim() != "false")
+            .unwrap_or(true);
+        let auto_skip_intro = read_setting("auto_skip_intro")?
+            .map(|v| v.trim() == "true")
+            .unwrap_or(false);
+        let auto_skip_recap = read_setting("auto_skip_recap")?
+            .map(|v| v.trim() == "true")
+            .unwrap_or(false);
+        let auto_skip_credits = read_setting("auto_skip_credits")?
+            .map(|v| v.trim() == "true")
+            .unwrap_or(false);
+        // mpv power controls (C1/C2); defaults preserve the old behaviour.
+        let mpv_audio_passthrough = read_setting("mpv_audio_passthrough")?
+            .map(|v| v.trim() == "true")
+            .unwrap_or(false);
+        let mpv_hdr_mode =
+            read_setting("mpv_hdr_mode")?.unwrap_or_else(|| "compat".to_string());
+        let mpv_cache_mb = read_setting("mpv_cache_mb")?
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(150);
 
         if let Some(ref shared) = shared_keys {
             if !shared.gemini_api_key.trim().is_empty() {
@@ -433,10 +459,19 @@ impl Database {
             stremio_addons,
             player_shortcuts,
             player_mouse_buttons,
+            stream_exclusions,
+            skip_segments_enabled,
+            auto_skip_intro,
+            auto_skip_recap,
+            auto_skip_credits,
+            mpv_audio_passthrough,
+            mpv_hdr_mode,
+            mpv_cache_mb,
         };
         settings.sanitize_subtitle_style();
         settings.sanitize_player_shortcuts();
         settings.sanitize_player_mouse_buttons();
+        settings.sanitize_mpv_playback();
         Ok(settings)
     }
 
@@ -447,6 +482,7 @@ impl Database {
         sanitized.sanitize_subtitle_style();
         sanitized.sanitize_player_shortcuts();
         sanitized.sanitize_player_mouse_buttons();
+        sanitized.sanitize_mpv_playback();
         let settings = &sanitized;
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
@@ -647,6 +683,42 @@ impl Database {
             params![mouse_json],
         )
         .map_err(|e| e.to_string())?;
+        let exclusions_json =
+            serde_json::to_string(&settings.stream_exclusions).unwrap_or_else(|_| "{}".to_string());
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('stream_exclusions', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![exclusions_json],
+        )
+        .map_err(|e| e.to_string())?;
+        for (key, value) in [
+            ("skip_segments_enabled", settings.skip_segments_enabled),
+            ("auto_skip_intro", settings.auto_skip_intro),
+            ("auto_skip_recap", settings.auto_skip_recap),
+            ("auto_skip_credits", settings.auto_skip_credits),
+        ] {
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, if value { "true" } else { "false" }],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        for (key, value) in [
+            (
+                "mpv_audio_passthrough",
+                if settings.mpv_audio_passthrough { "true" } else { "false" }.to_string(),
+            ),
+            ("mpv_hdr_mode", settings.mpv_hdr_mode.clone()),
+            ("mpv_cache_mb", settings.mpv_cache_mb.to_string()),
+        ] {
+            conn.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map_err(|e| e.to_string())?;
+        }
         conn.execute(
             "INSERT INTO settings (key, value) VALUES ('torznab_api_key', ?1)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",

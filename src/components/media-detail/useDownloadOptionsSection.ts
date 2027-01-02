@@ -45,6 +45,11 @@ import {
   type SavedDownloadOptionPrefs,
 } from "./downloadOptionsRules";
 import { markTitleAvailableIfNeeded } from "./titleLifecycle";
+import {
+  DEFAULT_STREAM_EXCLUSIONS,
+  filterStreamOptions,
+  normalizeStreamExclusions,
+} from "@/lib/streamFilters";
 
 /** Stream/query collaborators the section tab calls back into. */
 export interface DownloadOptionsStreamOutcomes {
@@ -185,6 +190,18 @@ export function useDownloadOptionsSection(
       sortBy: downloadSortBy,
     });
   }, [selectedProvider, selectedQuality, downloadSortBy]);
+
+  // Stream quality exclusions from Settings; "Show anyway" reveals them for
+  // this title view only (never persisted).
+  const { data: settings } = useQuery({
+    queryKey: ["settings"],
+    queryFn: api.getSettings,
+  });
+  const streamExclusions = useMemo(
+    () => normalizeStreamExclusions(settings?.stream_exclusions ?? DEFAULT_STREAM_EXCLUSIONS),
+    [settings?.stream_exclusions],
+  );
+  const [showExcludedStreams, setShowExcludedStreams] = useState(false);
 
   const [showDownloadOptions, setShowDownloadOptions] = useState(false);
   const [customTorrentQuery, setCustomTorrentQuery] = useState("");
@@ -359,10 +376,17 @@ export function useDownloadOptionsSection(
   });
 
   // ----- derivation via the pure rules --------------------------------------
-  const options = useMemo(
+  const mergedOptions = useMemo(
     () => mergeTorrentOptions(baseOptions, targetedOptions),
     [baseOptions, targetedOptions],
   );
+  // Exclusions run before every other derivation so provider/quality counts,
+  // season/episode filters and the availability badge agree with the list.
+  const streamFilterResult = useMemo(
+    () => filterStreamOptions(mergedOptions, streamExclusions, showExcludedStreams),
+    [mergedOptions, streamExclusions, showExcludedStreams],
+  );
+  const options = streamFilterResult.visible;
 
   const loadingTorrents =
     loadingBaseTorrents ||
@@ -595,6 +619,10 @@ export function useDownloadOptionsSection(
     episodeTorrentCounts,
     filteredOptions,
     handleToggleActiveTorrent: stream.handleToggleActiveTorrent,
+    hiddenStreamCount: streamFilterResult.hiddenCount,
+    hiddenStreamReasons: streamFilterResult.hiddenReasons,
+    showExcludedStreams,
+    setShowExcludedStreams,
     hasActiveTorrentFilters,
     hasSeasonPacks,
     loadingTorrents,

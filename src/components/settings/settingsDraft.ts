@@ -1,4 +1,5 @@
-import type { AppSettings, StremioAddonConfig } from "../../types";
+import type { AppSettings, StreamExclusions, StremioAddonConfig } from "../../types";
+import { normalizeStreamExclusions } from "../../lib/streamFilters.ts";
 import {
   SUBTITLE_STYLE_DEFAULTS,
   type SubtitleStyle,
@@ -37,6 +38,14 @@ export interface SettingsDraft {
   torznabUrl: string;
   torznabApiKey: string;
   stremioAddons: StremioAddonConfig[];
+  streamExclusions: StreamExclusions;
+  skipSegmentsEnabled: boolean;
+  autoSkipIntro: boolean;
+  autoSkipRecap: boolean;
+  autoSkipCredits: boolean;
+  mpvAudioPassthrough: boolean;
+  mpvHdrMode: "compat" | "hdr_passthrough" | "tone_map_sdr";
+  mpvCacheMb: number;
   subtitleLanguage: string;
   autoDownloadSubtitles: boolean;
   subtitleDownloadMode: "both" | "fallback";
@@ -78,6 +87,14 @@ export function defaultSettingsDraft(): SettingsDraft {
     torznabUrl: "",
     torznabApiKey: "",
     stremioAddons: [],
+    streamExclusions: normalizeStreamExclusions(null),
+    skipSegmentsEnabled: true,
+    autoSkipIntro: false,
+    autoSkipRecap: false,
+    autoSkipCredits: false,
+    mpvAudioPassthrough: false,
+    mpvHdrMode: "compat",
+    mpvCacheMb: 150,
     subtitleLanguage: "Arabic,English",
     autoDownloadSubtitles: false,
     subtitleDownloadMode: "both",
@@ -89,6 +106,17 @@ export function defaultSettingsDraft(): SettingsDraft {
     playerShortcuts: {},
     playerMouseButtons: { ...resolveMouseKeymap() },
   };
+}
+
+function normalizeMpvHdrMode(
+  value: AppSettings["mpv_hdr_mode"],
+): "compat" | "hdr_passthrough" | "tone_map_sdr" {
+  return value === "hdr_passthrough" || value === "tone_map_sdr" ? value : "compat";
+}
+
+function normalizeMpvCacheMb(value: number | undefined): number {
+  const raw = Number.isFinite(value) ? Math.round(value as number) : 150;
+  return Math.max(16, Math.min(4096, raw));
 }
 
 function normalizeNotificationQuality(
@@ -152,6 +180,14 @@ export function hydrateSettingsDraft(settings: AppSettings): SettingsDraft {
     torznabUrl: settings.torznab_url || "",
     torznabApiKey: settings.torznab_api_key || "",
     stremioAddons: settings.stremio_addons || [],
+    streamExclusions: normalizeStreamExclusions(settings.stream_exclusions),
+    skipSegmentsEnabled: settings.skip_segments_enabled !== false,
+    autoSkipIntro: Boolean(settings.auto_skip_intro),
+    autoSkipRecap: Boolean(settings.auto_skip_recap),
+    autoSkipCredits: Boolean(settings.auto_skip_credits),
+    mpvAudioPassthrough: Boolean(settings.mpv_audio_passthrough),
+    mpvHdrMode: normalizeMpvHdrMode(settings.mpv_hdr_mode),
+    mpvCacheMb: normalizeMpvCacheMb(settings.mpv_cache_mb),
     subtitleLanguage: settings.subtitle_language || "Arabic,English",
     autoDownloadSubtitles: Boolean(settings.auto_download_subtitles),
     subtitleDownloadMode: settings.subtitle_download_mode === "fallback" ? "fallback" : "both",
@@ -214,6 +250,14 @@ export function settingsPayloadFromDraft(draft: SettingsDraft): AppSettings {
     stremio_addons: draft.stremioAddons,
     player_shortcuts: draft.playerShortcuts,
     player_mouse_buttons: draft.playerMouseButtons,
+    stream_exclusions: draft.streamExclusions,
+    skip_segments_enabled: draft.skipSegmentsEnabled,
+    auto_skip_intro: draft.autoSkipIntro,
+    auto_skip_recap: draft.autoSkipRecap,
+    auto_skip_credits: draft.autoSkipCredits,
+    mpv_audio_passthrough: draft.mpvAudioPassthrough,
+    mpv_hdr_mode: draft.mpvHdrMode,
+    mpv_cache_mb: draft.mpvCacheMb,
   };
 }
 

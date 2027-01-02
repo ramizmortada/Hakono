@@ -9,6 +9,8 @@ import { githubReleaseTagUrl } from "../lib/github";
 import { APP_NAME } from "../lib/branding";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import {
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   Bug,
   Check,
@@ -29,6 +31,7 @@ import {
   PlaySquare,
   RefreshCw,
   RotateCcw,
+  SkipForward,
   Subtitles,
   Trash2,
   Tv,
@@ -55,6 +58,7 @@ import { PlayerMouseSettings } from "@/components/PlayerMouseSettings";
 import { useSettingsDraft } from "@/components/settings/useSettingsDraft";
 import { useLaunchAtStartup } from "@/components/settings/useLaunchAtStartup";
 import { LibraryPlaybackSection } from "@/components/settings/LibraryPlaybackSection";
+import { moveAddon, replaceAddonUrl } from "@/lib/stremioAddons";
 import { HiddenFilesSection } from "@/components/settings/HiddenFilesSection";
 import type { ProfileInfo, ScanResult } from "@/types";
 
@@ -205,6 +209,14 @@ export function SettingsView({
   const [newStremioUrl, setNewStremioUrl] = useState("");
   const [stremioAdding, setStremioAdding] = useState(false);
   const [stremioStatus, setStremioStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  /** Inline URL edit for one add-on: the stored URL being edited plus the draft value. */
+  const [stremioEditing, setStremioEditing] = useState<{ originalUrl: string; url: string } | null>(
+    null,
+  );
+  const [stremioRowBusy, setStremioRowBusy] = useState<string | null>(null);
+  const [stremioRowError, setStremioRowError] = useState<{ url: string; text: string } | null>(
+    null,
+  );
   const [appVersion, setAppVersion] = useState<string>("0.1.0");
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [installingUpdate, setInstallingUpdate] = useState(false);
@@ -248,6 +260,11 @@ export function SettingsView({
     torznabUrl,
     torznabApiKey,
     stremioAddons,
+    streamExclusions,
+    skipSegmentsEnabled,
+    autoSkipIntro,
+    autoSkipRecap,
+    autoSkipCredits,
     subtitleLanguage,
     autoDownloadSubtitles,
     subtitleDownloadMode,
@@ -283,6 +300,49 @@ export function SettingsView({
   const tvFolders = folders.filter((f) => f.media_hint === "tv");
   const bookFolders = folders.filter((f) => f.media_hint === "book");
   const legacyAutoFolders = folders.filter((f) => f.media_hint === "auto");
+
+  async function handleRefreshStremio(manifestUrl: string) {
+    setStremioRowBusy(manifestUrl);
+    setStremioRowError(null);
+    try {
+      const fresh = await api.refreshStremioAddon(manifestUrl);
+      update((current) => ({
+        stremioAddons: current.stremioAddons.map((a) =>
+          a.manifest_url === manifestUrl ? { ...fresh, enabled: a.enabled } : a,
+        ),
+      }));
+      setStremioStatus({ ok: true, text: `Refreshed "${fresh.name}"` });
+    } catch (err) {
+      setStremioRowError({ url: manifestUrl, text: String(err) });
+    } finally {
+      setStremioRowBusy(null);
+    }
+  }
+
+  async function handleSaveStremioEdit() {
+    const editing = stremioEditing;
+    if (!editing || !editing.url.trim()) return;
+    setStremioRowBusy(editing.originalUrl);
+    setStremioRowError(null);
+    try {
+      const fresh = await api.testStremioAddon(editing.url.trim());
+      const result = replaceAddonUrl(stremioAddons, editing.originalUrl, fresh);
+      if (!result.ok) {
+        setStremioRowError({ url: editing.originalUrl, text: result.error });
+        return;
+      }
+      update({ stremioAddons: result.list });
+      if (editing.originalUrl !== fresh.manifest_url) {
+        void api.forgetStremioAddon(editing.originalUrl).catch(() => {});
+      }
+      setStremioEditing(null);
+      setStremioStatus({ ok: true, text: `Updated "${fresh.name}"` });
+    } catch (err) {
+      setStremioRowError({ url: editing.originalUrl, text: String(err) });
+    } finally {
+      setStremioRowBusy(null);
+    }
+  }
 
   async function handleAddFolder(hint: "movie" | "tv" | "book") {
     const selected = await openDialog({
@@ -1004,6 +1064,9 @@ export function SettingsView({
           autoApplyFolderPosters: draft.autoApplyFolderPosters,
           showMoodFilter: draft.showMoodFilter,
           autoNotifyUpNext: draft.autoNotifyUpNext,
+          mpvAudioPassthrough: draft.mpvAudioPassthrough,
+          mpvHdrMode: draft.mpvHdrMode,
+          mpvCacheMb: draft.mpvCacheMb,
         }}
         update={update}
         detectedPlayers={detectedPlayers}
@@ -1014,6 +1077,57 @@ export function SettingsView({
           onToggle: launchAtStartup.toggle,
         }}
       />
+
+      {/* Skip Intro / Recap / Credits (B3) — part of Playback */}
+      <div id="settings-skip" className="scroll-mt-6 space-y-3">
+        <div>
+          <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[hsl(var(--muted-foreground))]">
+            <SkipForward className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
+            Skip Intro / Recap / Credits
+          </h2>
+          <p className="text-xs text-[hsl(var(--muted-foreground))]">
+            Shows a Skip pill over the video during intros, recaps and credits (from MKV
+            chapters, IntroDB and AniSkip). Auto-skip is off unless you turn it on for each
+            segment type.
+          </p>
+        </div>
+        <div className="space-y-2 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))]/40 px-4 py-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-[hsl(var(--foreground))]">
+            <input
+              type="checkbox"
+              checked={skipSegmentsEnabled}
+              onChange={(e) =>
+                update({ skipSegmentsEnabled: e.target.checked })
+              }
+              className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
+            />
+            Show Skip Intro / Recap / Credits pill
+          </label>
+          <div className="flex flex-col gap-2 border-t border-[hsl(var(--border))] pt-2 sm:flex-row sm:flex-wrap sm:gap-x-5">
+            {(
+              [
+                ["autoSkipIntro", "Auto-skip intro", autoSkipIntro],
+                ["autoSkipRecap", "Auto-skip recap", autoSkipRecap],
+                ["autoSkipCredits", "Auto-skip credits", autoSkipCredits],
+              ] as const
+            ).map(([key, label, checked]) => (
+              <label
+                key={key}
+                className="flex cursor-pointer items-center gap-2 text-xs text-[hsl(var(--foreground))]"
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={!skipSegmentsEnabled}
+                  onChange={(e) => update({ [key]: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-[hsl(var(--primary))] disabled:opacity-40"
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </div>
+      </div>
 
         {/* Subtitles (SubDL) */}
         <div id="settings-subtitles" className="scroll-mt-6 space-y-5">
@@ -1416,57 +1530,229 @@ export function SettingsView({
             )}
             {stremioAddons.length > 0 && (
               <div className="space-y-2">
-                {stremioAddons.map((addon) => (
-                  <div
-                    key={addon.manifest_url}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card)/0.5)] px-3 py-2"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-xs font-medium text-[hsl(var(--foreground))]">
-                        {addon.name}
-                      </p>
-                      <p className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">
-                        {addon.manifest_url}
-                      </p>
+                {stremioAddons.map((addon, index) => {
+                  const busy = stremioRowBusy === addon.manifest_url;
+                  const editing = stremioEditing?.originalUrl === addon.manifest_url;
+                  const rowError =
+                    stremioRowError?.url === addon.manifest_url ? stremioRowError.text : null;
+                  const iconBtn =
+                    "inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] transition-colors hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))] disabled:cursor-not-allowed disabled:opacity-40";
+                  return (
+                    <div
+                      key={addon.manifest_url}
+                      className="space-y-1.5 rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--card)/0.5)] px-3 py-2"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          {editing ? (
+                            <Input
+                              value={stremioEditing?.url ?? ""}
+                              onChange={(e) =>
+                                setStremioEditing((prev) =>
+                                  prev ? { ...prev, url: e.target.value } : prev,
+                                )
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") void handleSaveStremioEdit();
+                                if (e.key === "Escape") setStremioEditing(null);
+                              }}
+                              placeholder="https://example-addon.com/manifest.json"
+                              autoFocus
+                              disabled={busy}
+                              className="h-8 text-xs"
+                            />
+                          ) : (
+                            <>
+                              <p className="truncate text-xs font-medium text-[hsl(var(--foreground))]">
+                                {addon.name}
+                              </p>
+                              <p className="truncate text-[11px] text-[hsl(var(--muted-foreground))]">
+                                {addon.manifest_url}
+                              </p>
+                            </>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {editing ? (
+                            <>
+                              <button
+                                type="button"
+                                aria-label="Save add-on URL"
+                                title="Save URL"
+                                disabled={busy || !stremioEditing?.url.trim()}
+                                onClick={() => void handleSaveStremioEdit()}
+                                className={`${iconBtn} text-emerald-300 hover:text-emerald-200`}
+                              >
+                                {busy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                aria-label="Cancel editing"
+                                title="Cancel"
+                                disabled={busy}
+                                onClick={() => {
+                                  setStremioEditing(null);
+                                  setStremioRowError(null);
+                                }}
+                                className={iconBtn}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={`Refresh ${addon.name}`}
+                                title="Refresh manifest"
+                                disabled={busy}
+                                onClick={() => void handleRefreshStremio(addon.manifest_url)}
+                                className={iconBtn}
+                              >
+                                {busy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Edit ${addon.name} URL`}
+                                title="Edit URL"
+                                disabled={busy}
+                                onClick={() => {
+                                  setStremioRowError(null);
+                                  setStremioEditing({
+                                    originalUrl: addon.manifest_url,
+                                    url: addon.manifest_url,
+                                  });
+                                }}
+                                className={iconBtn}
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Move ${addon.name} up`}
+                                title="Move up"
+                                disabled={busy || index === 0}
+                                onClick={() =>
+                                  update((current) => ({
+                                    stremioAddons: moveAddon(current.stremioAddons, index, -1),
+                                  }))
+                                }
+                                className={iconBtn}
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Move ${addon.name} down`}
+                                title="Move down"
+                                disabled={busy || index === stremioAddons.length - 1}
+                                onClick={() =>
+                                  update((current) => ({
+                                    stremioAddons: moveAddon(current.stremioAddons, index, 1),
+                                  }))
+                                }
+                                className={iconBtn}
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            aria-label={addon.enabled ? `Disable ${addon.name}` : `Enable ${addon.name}`}
+                            disabled={busy}
+                            onClick={() =>
+                              update((current) => ({
+                                stremioAddons: current.stremioAddons.map((a) =>
+                                  a.manifest_url === addon.manifest_url
+                                    ? { ...a, enabled: !a.enabled }
+                                    : a,
+                                ),
+                              }))
+                            }
+                            className={`rounded px-2 py-1 text-[11px] font-medium transition ${
+                              addon.enabled
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]"
+                            }`}
+                          >
+                            {addon.enabled ? "Enabled" : "Disabled"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              if (editing) {
+                                setStremioEditing(null);
+                                setStremioRowError(null);
+                              }
+                              update((current) => ({
+                                stremioAddons: current.stremioAddons.filter(
+                                  (a) => a.manifest_url !== addon.manifest_url,
+                                ),
+                              }));
+                            }}
+                            className="rounded px-2 py-1 text-[11px] text-red-400 hover:bg-red-500/10 disabled:opacity-40"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                      {rowError && <p className="text-xs text-red-400">{rowError}</p>}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          update((current) => ({
-                            stremioAddons: current.stremioAddons.map((a) =>
-                              a.manifest_url === addon.manifest_url
-                                ? { ...a, enabled: !a.enabled }
-                                : a,
-                            ),
-                          }))
-                        }
-                        className={`rounded px-2 py-1 text-[11px] font-medium transition ${
-                          addon.enabled
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : "bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]"
-                        }`}
-                      >
-                        {addon.enabled ? "Enabled" : "Disabled"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          update((current) => ({
-                            stremioAddons: current.stremioAddons.filter(
-                              (a) => a.manifest_url !== addon.manifest_url,
-                            ),
-                          }))
-                        }
-                        className="rounded px-2 py-1 text-[11px] text-red-400 hover:bg-red-500/10"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
+            <div className="space-y-2 border-t border-[hsl(var(--border))] pt-4">
+              <div>
+                <h3 className="text-sm font-medium text-[hsl(var(--foreground))]">
+                  Stream quality filters
+                </h3>
+                <p className="text-xs text-[hsl(var(--muted-foreground))]">
+                  Hide remote streams from add-ons and indexers that match the checked qualities.
+                  Local library files are never affected, and the stream list can always reveal
+                  hidden streams for one view.
+                </p>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-5">
+                {(
+                  [
+                    ["cam_ts", "Hide CAM / TS (camera) streams"],
+                    ["three_d", "Hide 3D streams"],
+                    ["dolby_vision", "Hide Dolby Vision streams"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <label
+                    key={key}
+                    className="flex cursor-pointer items-center gap-2 text-xs text-[hsl(var(--foreground))]"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={streamExclusions[key]}
+                      onChange={(e) =>
+                        update((current) => ({
+                          streamExclusions: {
+                            ...current.streamExclusions,
+                            [key]: e.target.checked,
+                          },
+                        }))
+                      }
+                      className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
 

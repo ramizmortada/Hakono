@@ -2,6 +2,7 @@ import { PlaySquare } from "lucide-react";
 import { APP_NAME } from "@/lib/branding";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import type { DetectedPlayer } from "@/types";
 import type {
   SettingsDraft,
@@ -15,7 +16,19 @@ type LibraryPlaybackDraft = Pick<
   | "autoApplyFolderPosters"
   | "showMoodFilter"
   | "autoNotifyUpNext"
+  | "mpvAudioPassthrough"
+  | "mpvHdrMode"
+  | "mpvCacheMb"
 >;
+
+/** Select values for the stream buffer preset; custom shows the MB input. */
+function cachePresetOf(mb: number): "default" | "low" | "high" | "max" | "custom" {
+  if (mb === 150) return "default";
+  if (mb === 50) return "low";
+  if (mb === 500) return "high";
+  if (mb === 1024) return "max";
+  return "custom";
+}
 
 export interface LibraryPlaybackStartup {
   enabled: boolean;
@@ -39,8 +52,17 @@ export function LibraryPlaybackSection({
   onPickPlayer,
   launchAtStartup,
 }: LibraryPlaybackSectionProps) {
-  const { playerMode, playerPath, autoApplyFolderPosters, showMoodFilter, autoNotifyUpNext } =
-    playback;
+  const {
+    playerMode,
+    playerPath,
+    autoApplyFolderPosters,
+    showMoodFilter,
+    autoNotifyUpNext,
+    mpvAudioPassthrough,
+    mpvHdrMode,
+    mpvCacheMb,
+  } = playback;
+  const cachePreset = cachePresetOf(mpvCacheMb);
 
   return (
       <div id="settings-playback" className="scroll-mt-6 space-y-6">
@@ -121,6 +143,115 @@ export function LibraryPlaybackSection({
               ? `Videos and streams open in ${APP_NAME}'s own player window. The external player above is only used as a fallback.`
               : "Leave empty to open videos with your system default player, or pick an installed player above."}
           </p>
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))] p-3.5">
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-medium">Video &amp; Audio</h3>
+            <p className="text-xs text-[hsl(var(--muted-foreground))]">
+              mpv power controls for the built-in player. Audio passthrough and stream
+              buffer changes apply immediately to an open player; HDR mode applies on
+              next playback.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-[hsl(var(--foreground))]">
+                HDR / Dolby Vision handling
+              </span>
+              <Select
+                size="sm"
+                value={mpvHdrMode}
+                onChange={(e) =>
+                  update({
+                    mpvHdrMode: e.target.value as
+                      | "compat"
+                      | "hdr_passthrough"
+                      | "tone_map_sdr",
+                  })
+                }
+                className="w-full"
+              >
+                <option value="compat">Compatible (default)</option>
+                <option value="hdr_passthrough">Pass HDR to display</option>
+                <option value="tone_map_sdr">Tone-map to SDR</option>
+              </Select>
+              <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                Compatible keeps the standard output chain. Pass HDR needs an HDR
+                display with HDR enabled; Tone-map to SDR is for HDR files on SDR
+                screens. Applies on next playback.
+              </p>
+            </div>
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-[hsl(var(--foreground))]">
+                Stream buffer
+              </span>
+              <div className="flex items-center gap-2">
+                <Select
+                  size="sm"
+                  value={cachePreset}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === "custom") {
+                      // Pick a non-preset budget so the custom MB field appears.
+                      update({ mpvCacheMb: cachePreset === "custom" ? mpvCacheMb : 200 });
+                      return;
+                    }
+                    const next =
+                      value === "low" ? 50 : value === "high" ? 500 : value === "max" ? 1024 : 150;
+                    update({ mpvCacheMb: next });
+                  }}
+                  className="w-40"
+                >
+                  <option value="default">Default (150 MB)</option>
+                  <option value="low">Low (50 MB)</option>
+                  <option value="high">High (500 MB)</option>
+                  <option value="max">Max (1024 MB)</option>
+                  <option value="custom">Custom</option>
+                </Select>
+                {cachePreset === "custom" && (
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      inputSize="sm"
+                      min={16}
+                      max={4096}
+                      value={mpvCacheMb}
+                      onChange={(e) => {
+                        const next = Number(e.target.value);
+                        if (!Number.isFinite(next)) return;
+                        update({
+                          mpvCacheMb: Math.max(16, Math.min(4096, Math.round(next))),
+                        });
+                      }}
+                      className="w-24"
+                    />
+                    <span className="text-[11px] text-[hsl(var(--muted-foreground))]">MB</span>
+                  </div>
+                )}
+              </div>
+              <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                Cache budget for slow torrent streams (16–4096 MB). The default matches
+                mpv; local files are unaffected and changes apply immediately.
+              </p>
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-start gap-2 border-t border-[hsl(var(--border))] pt-3 text-xs text-[hsl(var(--foreground))]">
+            <input
+              type="checkbox"
+              checked={mpvAudioPassthrough}
+              onChange={(e) => update({ mpvAudioPassthrough: e.target.checked })}
+              className="mt-0.5 h-3.5 w-3.5 accent-[hsl(var(--primary))]"
+            />
+            <span>
+              Audio passthrough (AC3 / EAC3 / DTS / TrueHD)
+              <span className="mt-0.5 block text-[11px] text-[hsl(var(--muted-foreground))]">
+                Sends supported surround formats to your receiver as bitstreams. The
+                receiver and EDID must support the format; mpv falls back to decoding
+                per track otherwise.
+              </span>
+            </span>
+          </label>
         </div>
 
         <div

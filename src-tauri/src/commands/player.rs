@@ -176,6 +176,28 @@ pub(crate) fn player_prefs_get(state: State<AppState>) -> Result<models::PlayerP
     state.db.get_player_prefs()
 }
 
+/// Result of `player_apply_mpv_settings` (C2): true when a spawn-only
+/// change (HDR / video output mode) differs from the running session.
+#[derive(Debug, Clone, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PlayerApplyMpvSettingsResult {
+    pub restart_required: bool,
+}
+
+/// Applies the saved mpv power controls (C2) to the attached built-in player:
+/// audio passthrough and stream cache change live; HDR / video output changes
+/// report `restartRequired` instead of restarting playback silently.
+#[tauri::command]
+pub(crate) fn player_apply_mpv_settings(
+    state: State<AppState>,
+) -> Result<PlayerApplyMpvSettingsResult, String> {
+    let settings = state.db.get_settings()?;
+    let mpv = settings.mpv_playback_settings();
+    Ok(PlayerApplyMpvSettingsResult {
+        restart_required: player::apply_mpv_settings(&mpv),
+    })
+}
+
 /// Updates any subset of the remembered player preferences (D4). Omitted
 /// fields keep their stored value; the result is clamped and sanitised.
 #[tauri::command]

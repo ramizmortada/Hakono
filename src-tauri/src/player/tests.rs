@@ -75,12 +75,17 @@ use std::time::{Duration, Instant};
         );
     }
 
-    #[test]
+      #[test]
     fn spawn_args_contain_required_flags() {
-        let args = build_spawn_args(4242, "watchflow-player-1", 80);
+        let args = build_spawn_args(
+            4242,
+            "watchflow-player-1",
+            80,
+            &crate::models::MpvPlaybackSettings::default(),
+        );
         assert!(args.contains(&"--no-config".to_string()));
         assert!(args.contains(&"--idle=yes".to_string()));
-        assert!(args.contains(&"--input-ipc-server=\\\\.\\pipe\\watchflow-player-1".to_string()));
+        assert!(args.contains(&r"--input-ipc-server=\\.\pipe\watchflow-player-1".to_string()));
         assert!(args.contains(&"--volume=80".to_string()));
         if cfg!(windows) {
             assert!(args.contains(&"--wid=4242".to_string()));
@@ -92,7 +97,117 @@ use std::time::{Duration, Instant};
         assert!(args.contains(&"--osd-level=0".to_string()));
         assert!(args.contains(&"--osd-border-style=opaque-box".to_string()));
         // Volume is clamped.
-        assert!(build_spawn_args(1, "p", 250).contains(&"--volume=100".to_string()));
+        assert!(build_spawn_args(1, "p", 250, &crate::models::MpvPlaybackSettings::default())
+            .contains(&"--volume=100".to_string()));
+    }
+
+    #[test]
+    fn default_spawn_args_match_pre_power_controls_exactly() {
+        // C5 acceptance: fresh default settings keep the exact v2.0.1 arg list.
+        let args = build_spawn_args(
+            4242,
+            "watchflow-player-1",
+            80,
+            &crate::models::MpvPlaybackSettings::default(),
+        );
+        let wid_arg = if cfg!(windows) {
+            "--wid=4242".to_string()
+        } else {
+            "--no-video".to_string()
+        };
+        let expected = vec![
+            "--no-config".to_string(),
+            "--no-terminal".to_string(),
+            "--idle=yes".to_string(),
+            "--force-window=no".to_string(),
+            "--keep-open=no".to_string(),
+            wid_arg,
+            "--hwdec=auto-safe".to_string(),
+            "--vo=gpu".to_string(),
+            "--gpu-api=d3d11".to_string(),
+            r"--input-ipc-server=\\.\pipe\watchflow-player-1".to_string(),
+            "--no-osc".to_string(),
+            "--osd-level=0".to_string(),
+            "--osd-border-style=opaque-box".to_string(),
+            "--input-default-bindings=no".to_string(),
+            "--input-vo-keyboard=no".to_string(),
+            "--resume-playback=no".to_string(),
+            "--save-position-on-quit=no".to_string(),
+            "--sub-auto=no".to_string(),
+            "--volume=80".to_string(),
+        ];
+        assert_eq!(args, expected);
+    }
+
+    #[test]
+    fn spawn_args_audio_passthrough_adds_spdif_flag() {
+        let mpv = crate::models::MpvPlaybackSettings {
+            audio_passthrough: true,
+            ..Default::default()
+        };
+        let args = build_spawn_args(1, "p", 80, &mpv);
+        assert!(args.contains(&"--audio-spdif=ac3,eac3,dts,dts-hd,truehd".to_string()));
+        assert!(args.contains(&"--vo=gpu".to_string()));
+        assert!(args.contains(&"--gpu-api=d3d11".to_string()));
+    }
+
+    #[test]
+    fn spawn_args_hdr_passthrough_uses_gpu_next_and_colorspace_hint() {
+        let mpv = crate::models::MpvPlaybackSettings {
+            hdr_mode: "hdr_passthrough".to_string(),
+            ..Default::default()
+        };
+        let args = build_spawn_args(1, "p", 80, &mpv);
+        assert!(args.contains(&"--vo=gpu-next".to_string()));
+        assert!(args.contains(&"--target-colorspace-hint=yes".to_string()));
+        assert!(!args.contains(&"--vo=gpu".to_string()));
+        assert!(!args.contains(&"--gpu-api=d3d11".to_string()));
+        assert!(!args.contains(&"--tone-mapping=bt.2390".to_string()));
+        assert!(args.contains(&"--hwdec=auto-safe".to_string()));
+    }
+
+    #[test]
+    fn spawn_args_tone_map_sdr_uses_gpu_next_and_bt2390() {
+        let mpv = crate::models::MpvPlaybackSettings {
+            hdr_mode: "tone_map_sdr".to_string(),
+            ..Default::default()
+        };
+        let args = build_spawn_args(1, "p", 80, &mpv);
+        assert!(args.contains(&"--vo=gpu-next".to_string()));
+        assert!(args.contains(&"--tone-mapping=bt.2390".to_string()));
+        assert!(args.contains(&"--hdr-compute-peak=yes".to_string()));
+        assert!(!args.contains(&"--vo=gpu".to_string()));
+        assert!(!args.contains(&"--target-colorspace-hint=yes".to_string()));
+    }
+
+    #[test]
+    fn spawn_args_cache_budget_adds_cache_flags_only_when_non_default() {
+        let default_args = build_spawn_args(1, "p", 80, &crate::models::MpvPlaybackSettings::default());
+        assert!(!default_args.iter().any(|a| a.starts_with("--cache")));
+        assert!(!default_args.iter().any(|a| a.starts_with("--demuxer-max")));
+
+        let high = crate::models::MpvPlaybackSettings {
+            cache_mb: 500,
+            ..Default::default()
+        };
+        let args = build_spawn_args(1, "p", 80, &high);
+        assert!(args.contains(&"--cache=auto".to_string()));
+        assert!(args.contains(&"--demuxer-max-bytes=500MiB".to_string()));
+        assert!(args.contains(&"--demuxer-max-back-bytes=250MiB".to_string()));
+        // Still identical base flags otherwise.
+        assert!(args.contains(&"--vo=gpu".to_string()));
+        assert!(args.contains(&"--gpu-api=d3d11".to_string()));
+
+        // Out-of-range values are clamped, unknown HDR modes fall back to compat.
+        let dirty = crate::models::MpvPlaybackSettings {
+            audio_passthrough: false,
+            hdr_mode: "auto".to_string(),
+            cache_mb: 99999,
+        };
+        let clamped = build_spawn_args(1, "p", 80, &dirty);
+        assert!(clamped.contains(&"--vo=gpu".to_string()));
+        assert!(clamped.contains(&"--demuxer-max-bytes=4096MiB".to_string()));
+        assert!(clamped.contains(&"--demuxer-max-back-bytes=2048MiB".to_string()));
     }
 
     #[test]

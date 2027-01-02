@@ -550,3 +550,46 @@ fn player_mouse_settings_round_trip_and_sanitize() {
         let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));
     }
 }
+
+#[test]
+fn mpv_playback_settings_round_trip_and_sanitize() {
+    let path = temp_db_path("mpv-playback-settings.db");
+    {
+        let db = Database::init(path.clone()).unwrap();
+        let defaults = db.get_settings().unwrap();
+        // C1/C2 defaults preserve the old spawn arguments.
+        assert!(!defaults.mpv_audio_passthrough);
+        assert_eq!(defaults.mpv_hdr_mode, "compat");
+        assert_eq!(defaults.mpv_cache_mb, 150);
+
+        let mut settings = defaults.clone();
+        settings.mpv_audio_passthrough = true;
+        settings.mpv_hdr_mode = "tone_map_sdr".into();
+        settings.mpv_cache_mb = 1024;
+        db.save_settings(&settings).unwrap();
+
+        let saved = db.get_settings().unwrap();
+        assert!(saved.mpv_audio_passthrough);
+        assert_eq!(saved.mpv_hdr_mode, "tone_map_sdr");
+        assert_eq!(saved.mpv_cache_mb, 1024);
+
+        // Unknown modes (including the old proposed "auto") fall back to
+        // compat; the cache budget is clamped on save and on read.
+        settings.mpv_hdr_mode = "auto".into();
+        settings.mpv_cache_mb = 99999;
+        db.save_settings(&settings).unwrap();
+        let clamped = db.get_settings().unwrap();
+        assert_eq!(clamped.mpv_hdr_mode, "compat");
+        assert_eq!(clamped.mpv_cache_mb, 4096);
+
+        settings.mpv_hdr_mode = " HDR_PASSTHROUGH ".into();
+        settings.mpv_cache_mb = 1;
+        db.save_settings(&settings).unwrap();
+        let low = db.get_settings().unwrap();
+        assert_eq!(low.mpv_hdr_mode, "hdr_passthrough");
+        assert_eq!(low.mpv_cache_mb, 16);
+    }
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{}", path.display(), suffix));
+    }
+}

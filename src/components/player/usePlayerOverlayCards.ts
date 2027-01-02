@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import type { ToastContent } from "@/components/ui/toast";
 import { playerApi, playerCommands } from "@/lib/player/api";
 import { layoutOverlayCards, type OverlayCardSpec } from "@/lib/player/overlayCards";
+import { skipLabel, type SkipSegment } from "@/lib/player/skipSegments.ts";
 import { episodeCode } from "./NextEpisodeCard";
 import {
   CARDS_OVERLAY_ID,
@@ -25,6 +26,11 @@ export interface PlayerOverlayCardsParams {
   stageVisible: boolean;
   stagePx: [number, number] | null;
   fullscreenOverlay: boolean;
+  /** Active Skip Intro / Recap / Credits segment, or null when none is showing. */
+  skipSegment: SkipSegment | null;
+  handleSkipSegment: (segment: SkipSegment) => void;
+  /** Label of the bound `skip-segment` shortcut, shown as a hint on the pill. */
+  skipShortcutLabel: string | null;
   runCommandQuiet: (command: unknown[]) => Promise<void>;
   overlayActionsRef: { current: Map<string, () => void> };
 }
@@ -43,6 +49,9 @@ export function usePlayerOverlayCards(params: PlayerOverlayCardsParams): void {
     stageVisible,
     stagePx,
     fullscreenOverlay,
+    skipSegment,
+    handleSkipSegment,
+    skipShortcutLabel,
     runCommandQuiet,
     overlayActionsRef,
   } = params;
@@ -127,10 +136,31 @@ export function usePlayerOverlayCards(params: PlayerOverlayCardsParams): void {
             ],
       });
     }
+    if (skipSegment) {
+      cards.push({
+        id: "skip-segment",
+        align: "left",
+        title: skipLabel(skipSegment.kind),
+        // Shortcut hint after the label, e.g. "Skip Intro · K".
+        meta: skipShortcutLabel ?? undefined,
+        tone: "osd",
+        buttons: [
+          {
+            id: "skip-segment:skip",
+            label: skipLabel(skipSegment.kind),
+            kind: "primary",
+            onPress: () => handleSkipSegment(skipSegment),
+          },
+        ],
+      });
+    }
     return cards;
   }, [
     toast,
     countdown,
+    skipSegment,
+    handleSkipSegment,
+    skipShortcutLabel,
     handleFindEpisodeDownload,
     handlePlayNextNow,
     handleCancelCountdown,

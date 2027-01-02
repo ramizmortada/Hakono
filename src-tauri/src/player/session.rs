@@ -3,12 +3,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::models::MpvPlaybackSettings;
 use super::host_window::{on_main_thread, HostWindow};
 use super::ipc::{build_idle_args, MpvProcess, OBSERVED_PROPERTIES};
 use super::pointer::{
     set_overlay_regions, spawn_pointer_watcher, CURSOR_AUTOHIDE_ALLOWED, CURSOR_HIDDEN,
 };
-use super::probe::{build_spawn_args, resolve_mpv};
+use super::probe::{build_spawn_args, resolve_mpv, AUDIO_SPDIF_FORMATS};
 use super::snapshot::{resolve_load_target, title_for_source, PlayerSnapshot};
 
 // ---------------------------------------------------------------------------
@@ -20,6 +21,9 @@ struct PlayerSession {
     /// `Some` when mpv was started with `--wid` pointing at this host window.
     host: Option<HostWindow>,
     attached: bool,
+    /// mpv power settings used at spawn (C1/C2) so runtime apply can tell
+    /// which changes need a restart.
+    mpv_settings: MpvPlaybackSettings,
     /// Stops the pointer-activity watcher thread (attached sessions only).
     pointer_stop: Option<Arc<AtomicBool>>,
 }
@@ -90,6 +94,7 @@ pub fn ensure_idle_session(
         process,
         host: None,
         attached: false,
+        mpv_settings: MpvPlaybackSettings::default(),
         pointer_stop: None,
     });
     Ok(snapshot)
@@ -109,6 +114,7 @@ pub fn attach_session(
     dev_binary: Option<&Path>,
     installed: &[PathBuf],
     volume: u8,
+    mpv_settings: &MpvPlaybackSettings,
 ) -> Result<PlayerSnapshot, String> {
     let _attach_guard = ATTACH_LOCK.lock().map_err(|e| e.to_string())?;
 
@@ -146,7 +152,7 @@ pub fn attach_session(
 
     let started = (|| -> Result<(MpvProcess, PlayerSnapshot), String> {
         let process = MpvProcess::spawn(&mpv_path, |pipe_name| {
-            build_spawn_args(wid, pipe_name, volume)
+            build_spawn_args(wid, pipe_name, volume, mpv_settings)
         })?;
         for (index, property) in OBSERVED_PROPERTIES.iter().enumerate() {
             process.observe(index as u32 + 1, property)?;
@@ -176,6 +182,7 @@ pub fn attach_session(
         process,
         host: Some(host),
         attached: true,
+        mpv_settings: mpv_settings.clone(),
         pointer_stop: Some(pointer_stop),
     });
     Ok(snapshot)
@@ -199,6 +206,66 @@ pub fn set_video_rect(
         };
         host.set_rect(x, y, width, height)
     })?
+}
+
+/// Pushes the live-changeable mpv power settings (C2) to the attached session
+/// and returns whether a restart is needed for spawn-only changes (HDR / video
+/// output mode). Never restarts a running player; a missing or idle session
+/// reports `false` because the next attach spawns with the saved settings.
+pub fn apply_mpv_settings(next: &MpvPlaybackSettings) -> bool {
+    let mut next = next.clone();
+    next.sanitize();
+    let current = {
+        let mut slot = match session_slot().lock() {
+            Ok(guard) => guard,
+            Err(_) => return false,
+        };
+        let Some(session) = slot.as_mut() else {
+            return false;
+        };
+        if !session.is_alive() || !session.attached {
+            return false;
+        }
+        session.mpv_settings.clone()
+    };
+
+    let audio_changed = current.audio_passthrough != next.audio_passthrough;
+    let cache_changed = current.cache_mb != next.cache_mb;
+    let hdr_changed = current.hdr_mode != next.hdr_mode;
+
+    // Audio passthrough (live: property `audio-spdif`).
+    if audio_changed {
+        let spdif = if next.audio_passthrough {
+            AUDIO_SPDIF_FORMATS
+        } else {
+            ""
+        };
+        let _ = send_session_command(json!(["set_property", "audio-spdif", spdif]));
+    }
+    // Stream cache budget (live: demuxer-max-bytes / demuxer-max-back-bytes).
+    if cache_changed {
+        let bytes = next.cache_mb as u64 * 1024 * 1024;
+        let back_bytes = (next.cache_mb / 2).max(1) as u64 * 1024 * 1024;
+        let _ = send_session_command(json!(["set_property", "demuxer-max-bytes", bytes]));
+        let _ = send_session_command(json!(["set_property", "demuxer-max-back-bytes", back_bytes]));
+    }
+    // Tone-mapping applies live only when the running output chain is already
+    // gpu-next in tone-map mode; switching `vo` needs a new process.
+    if current.hdr_mode == "tone_map_sdr" && next.hdr_mode == "tone_map_sdr" {
+        let _ = send_session_command(json!(["set_property", "tone-mapping", "bt.2390"]));
+    }
+
+    // Remember the live-applied fields (keep the spawn-time HDR mode so a
+    // later mode change still reports `restartRequired`).
+    if audio_changed || cache_changed {
+        if let Ok(mut slot) = session_slot().lock() {
+            if let Some(session) = slot.as_mut() {
+                session.mpv_settings.audio_passthrough = next.audio_passthrough;
+                session.mpv_settings.cache_mb = next.cache_mb;
+            }
+        }
+    }
+    hdr_changed
 }
 
 /// Tells mpv to play a local file or an http(s) stream URL, replacing whatever

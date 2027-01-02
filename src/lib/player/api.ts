@@ -8,6 +8,8 @@ import type { Screenshot } from "@/types";
  */
 export interface PlaybackContext {
   mediaItemId: number | null;
+  /** Display title of the playable (library row or Detail view). */
+  title?: string | null;
   season: number | null;
   episode: number | null;
   fileId: number | null;
@@ -58,6 +60,12 @@ export interface PlayerPrefsPatch {
   volume?: number;
   speed?: number;
   fullscreen?: boolean;
+}
+
+/** Result of `player_apply_mpv_settings` (C2). */
+export interface ApplyMpvSettingsResult {
+  /** True when a spawn-only change (HDR / video output) needs the next playback. */
+  restartRequired: boolean;
 }
 
 /** Last-used audio / subtitle tracks of one playable (D4). */
@@ -220,6 +228,12 @@ export const playerApi = {
       speed: patch.speed ?? null,
       fullscreen: patch.fullscreen ?? null,
     }),
+  /**
+   * Applies the saved mpv power controls (C2) to the attached player. Audio
+   * passthrough and cache change live; HDR mode reports `restartRequired`.
+   */
+  applyMpvSettings: () =>
+    invoke<ApplyMpvSettingsResult>("player_apply_mpv_settings"),
   /**
    * Last-used audio / subtitle track signatures of a playable (D4). Keyed like
    * `subtitleDelayGet`: the loaded source and library context.

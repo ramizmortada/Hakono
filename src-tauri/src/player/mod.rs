@@ -20,7 +20,8 @@ mod drop_target;
 
 #[allow(unused_imports)]
 pub use attach::{
-    apply_player_speed, apply_player_subtitle_style, attach_player_window, saved_player_prefs,
+    apply_player_speed, apply_player_subtitle_style, attach_player_window, saved_mpv_settings,
+    saved_player_prefs,
 };
 #[allow(unused_imports)]
 pub use external::{detect_video_players, spawn_player_with_optional_sub, DetectedPlayer};
@@ -40,9 +41,9 @@ pub use probe::{
 pub use seek_thumbs::get_seek_thumbnail;
 #[allow(unused_imports)]
 pub use session::{
-    apply_subtitle_style, attach_session, crashed_snapshot, current_snapshot, ensure_idle_session,
-    is_attached, list_system_fonts, load_file, send_session_command, set_video_rect,
-    shutdown_session, subtitle_style_commands, CRASH_ERROR,
+    apply_mpv_settings, apply_subtitle_style, attach_session, crashed_snapshot, current_snapshot,
+    ensure_idle_session, is_attached, list_system_fonts, load_file, send_session_command,
+    set_video_rect, shutdown_session, subtitle_style_commands, CRASH_ERROR,
 };
 #[allow(unused_imports)]
 pub use snapshot::{

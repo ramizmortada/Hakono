@@ -10,6 +10,7 @@ mod parser;
 mod player;
 mod profiles;
 mod scanner;
+mod skip;
 mod stream;
 mod stremio;
 mod subtitles;
@@ -421,6 +422,7 @@ pub fn run() {
             commands::subtitles::player_subtitle_delay_set,
             commands::player::player_prefs_get,
             commands::player::player_prefs_set,
+            commands::player::player_apply_mpv_settings,
             commands::player::player_track_prefs_get,
             commands::player::player_track_pref_set,
             commands::player::player_seek_thumbnail,
@@ -445,6 +447,9 @@ pub fn run() {
             commands::settings::set_speed_profile,
             commands::settings::test_torznab_connection,
             commands::settings::test_stremio_addon,
+            commands::settings::stremio_refresh_addon,
+            commands::settings::stremio_forget_addon,
+            skip::get_skip_segments,
             commands::streams::start_direct_stream,
             commands::streams::download_direct_media,
             commands::folders::list_folders,

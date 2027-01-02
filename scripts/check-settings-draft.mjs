@@ -64,6 +64,14 @@ function fullSettings(over = {}) {
     show_mood_filter: true,
     auto_notify_up_next: true,
     stremio_addons: [{ name: "Torrentio", manifest_url: "https://t/manifest.json", enabled: true }],
+    stream_exclusions: { cam_ts: true, three_d: false, dolby_vision: true },
+    skip_segments_enabled: false,
+    auto_skip_intro: true,
+    auto_skip_recap: true,
+    auto_skip_credits: true,
+    mpv_audio_passthrough: true,
+    mpv_hdr_mode: "tone_map_sdr",
+    mpv_cache_mb: 1024,
     player_shortcuts: { "cycle-subtitles": "KeyX" },
     player_mouse_buttons: { left: "toggle-mute", right: "nothing" },
     ...over,
@@ -105,6 +113,9 @@ eq(defaults.subdlApiKey, "", "default subdlApiKey");
 eq(defaults.notificationQuality, "any", "default notificationQuality");
 eq(defaults.showMoodFilter, false, "default showMoodFilter");
 eq(defaults.autoNotifyUpNext, false, "default autoNotifyUpNext");
+eq(defaults.mpvAudioPassthrough, false, "default mpvAudioPassthrough");
+eq(defaults.mpvHdrMode, "compat", "default mpvHdrMode");
+eq(defaults.mpvCacheMb, 150, "default mpvCacheMb");
 eq(defaults.playerShortcuts, {}, "default playerShortcuts");
 eq(defaults.playerMouseButtons, resolveMouseKeymap(), "default playerMouseButtons");
 eq(
@@ -161,6 +172,14 @@ eq(hydrated.closeToTray, false, "hydrate closeToTray");
 eq(hydrated.torznabUrl, "http://127.0.0.1:9696/1/api", "hydrate torznabUrl");
 eq(hydrated.torznabApiKey, "tkey", "hydrate torznabApiKey");
 eq(hydrated.stremioAddons, full.stremio_addons, "hydrate stremioAddons");
+eq(hydrated.streamExclusions, full.stream_exclusions, "hydrate streamExclusions");
+eq(hydrated.skipSegmentsEnabled, false, "hydrate skipSegmentsEnabled");
+eq(hydrated.autoSkipIntro, true, "hydrate autoSkipIntro");
+eq(hydrated.autoSkipRecap, true, "hydrate autoSkipRecap");
+eq(hydrated.autoSkipCredits, true, "hydrate autoSkipCredits");
+eq(hydrated.mpvAudioPassthrough, true, "hydrate mpvAudioPassthrough");
+eq(hydrated.mpvHdrMode, "tone_map_sdr", "hydrate mpvHdrMode");
+eq(hydrated.mpvCacheMb, 1024, "hydrate mpvCacheMb");
 eq(hydrated.subtitleLanguage, "English,Spanish", "hydrate subtitleLanguage");
 eq(hydrated.autoDownloadSubtitles, true, "hydrate autoDownloadSubtitles");
 eq(hydrated.subtitleDownloadMode, "fallback", "hydrate subtitleDownloadMode");
@@ -274,6 +293,9 @@ eq(
 eq(h2.notificationQuality, "any", "hydrate fallback notificationQuality");
 eq(h2.showMoodFilter, false, "hydrate falsy showMoodFilter");
 eq(h2.autoNotifyUpNext, true, "hydrate coerces autoNotifyUpNext");
+eq(h2.mpvAudioPassthrough, false, "hydrate fallback mpvAudioPassthrough");
+eq(h2.mpvHdrMode, "compat", "hydrate fallback mpvHdrMode");
+eq(h2.mpvCacheMb, 150, "hydrate fallback mpvCacheMb");
 eq(h2.playerShortcuts, {}, "hydrate fallback playerShortcuts");
 eq(h2.playerMouseButtons, resolveMouseKeymap(), "hydrate fallback playerMouseButtons");
 
@@ -312,6 +334,28 @@ for (const mode of ["no", "scale", "force", "strip"]) {
     `hydrate assOverride ${mode} kept`,
   );
 }
+
+// mpv playback normalization (C1/C2): unknown HDR modes -> compat, cache clamped.
+eq(
+  hydrateSettingsDraft(fullSettings({ mpv_hdr_mode: "auto", mpv_cache_mb: 99999 })).mpvHdrMode,
+  "compat",
+  "hydrate mpvHdrMode unknown falls back to compat",
+);
+eq(
+  hydrateSettingsDraft(fullSettings({ mpv_hdr_mode: "auto", mpv_cache_mb: 99999 })).mpvCacheMb,
+  4096,
+  "hydrate mpvCacheMb upper clamp",
+);
+eq(
+  hydrateSettingsDraft(fullSettings({ mpv_hdr_mode: "hdr_passthrough", mpv_cache_mb: 1 })).mpvCacheMb,
+  16,
+  "hydrate mpvCacheMb lower clamp",
+);
+eq(
+  hydrateSettingsDraft(fullSettings({ mpv_hdr_mode: "hdr_passthrough" })).mpvHdrMode,
+  "hdr_passthrough",
+  "hydrate mpvHdrMode hdr_passthrough kept",
+);
 
 // ----- payload --------------------------------------------------------------
 const payload = settingsPayloadFromDraft(hydrated);
@@ -363,6 +407,14 @@ eq(
     "stremio_addons",
     "player_shortcuts",
     "player_mouse_buttons",
+    "stream_exclusions",
+    "skip_segments_enabled",
+    "auto_skip_intro",
+    "auto_skip_recap",
+    "auto_skip_credits",
+    "mpv_audio_passthrough",
+    "mpv_hdr_mode",
+    "mpv_cache_mb",
   ],
   "payload: key order matches the previous inline payload",
 );
@@ -417,6 +469,14 @@ eq(payload.auto_notify_up_next, true, "payload: auto_notify_up_next");
 eq(payload.stremio_addons, full.stremio_addons, "payload: stremio_addons passed through");
 eq(payload.player_shortcuts, full.player_shortcuts, "payload: player_shortcuts");
 eq(payload.player_mouse_buttons, hydrated.playerMouseButtons, "payload: player_mouse_buttons resolved");
+eq(payload.stream_exclusions, full.stream_exclusions, "payload: stream_exclusions");
+eq(payload.skip_segments_enabled, false, "payload: skip_segments_enabled");
+eq(payload.auto_skip_intro, true, "payload: auto_skip_intro");
+eq(payload.auto_skip_recap, true, "payload: auto_skip_recap");
+eq(payload.auto_skip_credits, true, "payload: auto_skip_credits");
+eq(payload.mpv_audio_passthrough, true, "payload: mpv_audio_passthrough");
+eq(payload.mpv_hdr_mode, "tone_map_sdr", "payload: mpv_hdr_mode");
+eq(payload.mpv_cache_mb, 1024, "payload: mpv_cache_mb");
 // server-side fixed/extra fields are never echoed back
 eq(settingsPayloadFromDraft(hydrateSettingsDraft(fullSettings({ gemini_model: "x", torrent_engine: "qbittorrent" }))).gemini_model, "gemini-3.5-flash-lite", "payload: old gemini_model replaced");
 eq(settingsPayloadFromDraft(hydrateSettingsDraft(fullSettings({ torrent_engine: "qbittorrent" }))).torrent_engine, "builtin", "payload: old torrent_engine replaced");

@@ -1,6 +1,12 @@
+use crate::models::MpvPlaybackSettings;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+/// Audio passthrough codecs (C2): bitstream formats a receiver typically
+/// supports. mpv falls back to decoding per track when the receiver cannot
+/// take the format.
+pub const AUDIO_SPDIF_FORMATS: &str = "ac3,eac3,dts,dts-hd,truehd";
 
 #[cfg(windows)]
 pub(super) const MPV_FILE_NAME: &str = "mpv.exe";
@@ -114,16 +120,25 @@ pub fn mpv_version(path: &Path) -> Result<String, String> {
 /// Builds the initial mpv arguments for the embedded player (tuned in A5).
 ///
 /// `wid` is the host child window handle to render into and `pipe_name` is
-/// the IPC pipe name (without the `\\.\pipe\` prefix).
+/// the IPC pipe name (without the `\\.\pipe\` prefix). `mpv` carries the
+/// optional power controls (C1/C2); the default settings emit exactly the
+/// pre-C argument list.
 #[allow(dead_code)] // wired up when the player window embeds video (A5)
-pub fn build_spawn_args(wid: u64, pipe_name: &str, volume: u8) -> Vec<String> {
+pub fn build_spawn_args(
+    wid: u64,
+    pipe_name: &str,
+    volume: u8,
+    mpv: &MpvPlaybackSettings,
+) -> Vec<String> {
+    let mut mpv = mpv.clone();
+    mpv.sanitize();
     let pipe_path = format!(r"\\.\pipe\{}", pipe_name);
     let wid_arg = if cfg!(windows) {
         format!("--wid={}", wid)
     } else {
         "--no-video".to_string()
     };
-    vec![
+    let mut args = vec![
         "--no-config".to_string(),
         "--no-terminal".to_string(),
         "--idle=yes".to_string(),
@@ -131,8 +146,25 @@ pub fn build_spawn_args(wid: u64, pipe_name: &str, volume: u8) -> Vec<String> {
         "--keep-open=no".to_string(),
         wid_arg,
         "--hwdec=auto-safe".to_string(),
-        "--vo=gpu".to_string(),
-        "--gpu-api=d3d11".to_string(),
+    ];
+    // C2: HDR handling. "compat" keeps the pre-C output chain
+    // (`--vo=gpu --gpu-api=d3d11`); the other modes switch to gpu-next.
+    match mpv.hdr_mode.as_str() {
+        "hdr_passthrough" => {
+            args.push("--vo=gpu-next".to_string());
+            args.push("--target-colorspace-hint=yes".to_string());
+        }
+        "tone_map_sdr" => {
+            args.push("--vo=gpu-next".to_string());
+            args.push("--tone-mapping=bt.2390".to_string());
+            args.push("--hdr-compute-peak=yes".to_string());
+        }
+        _ => {
+            args.push("--vo=gpu".to_string());
+            args.push("--gpu-api=d3d11".to_string());
+        }
+    }
+    args.extend([
         format!("--input-ipc-server={}", pipe_path),
         "--no-osc".to_string(),
         "--osd-level=0".to_string(),
@@ -143,8 +175,23 @@ pub fn build_spawn_args(wid: u64, pipe_name: &str, volume: u8) -> Vec<String> {
         "--resume-playback=no".to_string(),
         "--save-position-on-quit=no".to_string(),
         "--sub-auto=no".to_string(),
-        format!("--volume={}", volume.min(100)),
-    ]
+    ]);
+    // C2: audio passthrough is opt-in, so the default adds no flag.
+    if mpv.audio_passthrough {
+        args.push(format!("--audio-spdif={}", AUDIO_SPDIF_FORMATS));
+    }
+    // C2: the default cache budget (150 MiB) matches mpv's own
+    // `demuxer-max-bytes` default, so no flag is emitted and fresh settings
+    // stay byte-identical to v2.0.1. Non-default budgets use `--cache=auto` so
+    // network streams are cached while local files stay untouched.
+    if mpv.cache_mb != 150 {
+        let back_mb = (mpv.cache_mb / 2).max(1);
+        args.push("--cache=auto".to_string());
+        args.push(format!("--demuxer-max-bytes={}MiB", mpv.cache_mb));
+        args.push(format!("--demuxer-max-back-bytes={}MiB", back_mb));
+    }
+    args.push(format!("--volume={}", volume.min(100)));
+    args
 }
 
 pub fn probe(

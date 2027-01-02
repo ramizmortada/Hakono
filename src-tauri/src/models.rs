@@ -28,6 +28,7 @@ pub const PLAYER_SHORTCUT_ACTIONS: &[&str] = &[
     "take-screenshot",
     "set-clip-start",
     "set-clip-end",
+    "skip-segment",
 ];
 
 /// Actions a mouse / wheel gesture can be bound to (E1). Kept in sync with
@@ -74,6 +75,21 @@ pub struct StremioAddonConfig {
     pub manifest_url: String,
     #[serde(default = "default_close_to_tray")]
     pub enabled: bool,
+}
+
+/// Remote-stream quality exclusions applied in the stream list. All false =
+/// show everything (the default). Local library files are never filtered.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamExclusions {
+    /// Hide CAM / TS (camera / telesync) releases.
+    #[serde(default)]
+    pub cam_ts: bool,
+    /// Hide 3D releases (SBS / OU).
+    #[serde(default)]
+    pub three_d: bool,
+    /// Hide Dolby Vision releases.
+    #[serde(default)]
+    pub dolby_vision: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -186,6 +202,31 @@ pub struct AppSettings {
     /// entries fall back to the defaults from `mouse.ts`.
     #[serde(default)]
     pub player_mouse_buttons: BTreeMap<String, String>,
+    /// Stream-list quality filters (CAM/TS, 3D, Dolby Vision).
+    #[serde(default)]
+    pub stream_exclusions: StreamExclusions,
+    /// Show the Skip Intro / Recap / Credits card in the player (default on).
+    #[serde(default = "default_true")]
+    pub skip_segments_enabled: bool,
+    /// Auto-skip switches per segment kind (default off).
+    #[serde(default)]
+    pub auto_skip_intro: bool,
+    #[serde(default)]
+    pub auto_skip_recap: bool,
+    #[serde(default)]
+    pub auto_skip_credits: bool,
+    /// Built-in player (C1/C2): pass AC3/EAC3/DTS/TrueHD bitstreams to the
+    /// receiver instead of decoding (default off).
+    #[serde(default)]
+    pub mpv_audio_passthrough: bool,
+    /// Built-in player (C2): "compat" (current `--vo=gpu`), "hdr_passthrough"
+    /// or "tone_map_sdr".
+    #[serde(default = "default_mpv_hdr_mode")]
+    pub mpv_hdr_mode: String,
+    /// Built-in player (C2): stream cache budget in MiB (16–4096, default 150
+    /// matching mpv's `demuxer-max-bytes` default).
+    #[serde(default = "default_mpv_cache_mb")]
+    pub mpv_cache_mb: u32,
 }
 
 fn default_notification_quality() -> String {
@@ -220,7 +261,36 @@ fn default_speed_medium_kbps() -> u32 {
     2048
 }
 
+fn default_mpv_hdr_mode() -> String {
+    "compat".to_string()
+}
+
+fn default_mpv_cache_mb() -> u32 {
+    150
+}
+
 impl AppSettings {
+    /// Clamps / normalises the mpv playback fields (C1/C2): unknown HDR modes
+    /// fall back to "compat" (today's behaviour) and the cache budget is
+    /// clamped to 16–4096 MiB.
+    pub fn sanitize_mpv_playback(&mut self) {
+        self.mpv_hdr_mode = match self.mpv_hdr_mode.trim().to_ascii_lowercase().as_str() {
+            "hdr_passthrough" => "hdr_passthrough".to_string(),
+            "tone_map_sdr" => "tone_map_sdr".to_string(),
+            _ => "compat".to_string(),
+        };
+        self.mpv_cache_mb = self.mpv_cache_mb.clamp(16, 4096);
+    }
+
+    /// The mpv playback subset passed to the spawn and runtime apply paths.
+    pub fn mpv_playback_settings(&self) -> MpvPlaybackSettings {
+        MpvPlaybackSettings {
+            audio_passthrough: self.mpv_audio_passthrough,
+            hdr_mode: self.mpv_hdr_mode.clone(),
+            cache_mb: self.mpv_cache_mb,
+        }
+    }
+
     /// Clamps / normalises the subtitle style fields (C5) so bad values from
     /// the UI or an old database can never reach mpv.
     pub fn sanitize_subtitle_style(&mut self) {
@@ -312,6 +382,50 @@ impl AppSettings {
             _ => (0, 0),
         }
     }
+}
+
+/// mpv power controls (C1/C2): audio passthrough, HDR handling and stream
+/// cache budget. Defaults match the pre-C behaviour exactly.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MpvPlaybackSettings {
+    pub audio_passthrough: bool,
+    /// "compat" | "hdr_passthrough" | "tone_map_sdr"
+    pub hdr_mode: String,
+    pub cache_mb: u32,
+}
+
+impl Default for MpvPlaybackSettings {
+    fn default() -> Self {
+        Self {
+            audio_passthrough: false,
+            hdr_mode: "compat".to_string(),
+            cache_mb: 150,
+        }
+    }
+}
+
+impl MpvPlaybackSettings {
+    pub fn sanitize(&mut self) {
+        self.hdr_mode = match self.hdr_mode.trim().to_ascii_lowercase().as_str() {
+            "hdr_passthrough" => "hdr_passthrough".to_string(),
+            "tone_map_sdr" => "tone_map_sdr".to_string(),
+            _ => "compat".to_string(),
+        };
+        self.cache_mb = self.cache_mb.clamp(16, 4096);
+    }
+}
+
+/// One skippable segment (intro / recap / credits) returned by `get_skip_segments`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkipSegment {
+    /// "intro" | "recap" | "credits"
+    pub kind: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    /// "introdb" | "aniskip" (chapter segments are built on the frontend).
+    pub source: String,
 }
 
 /// Built-in player preferences remembered across sessions (D4): last volume,
@@ -955,6 +1069,10 @@ pub struct PlaybackMeta {
     pub file_id: Option<i64>,
     pub episode_title: Option<String>,
     pub runtime: Option<i32>,
+    /// Display title of the playable (from the library row or the Detail view);
+    /// lets streams resolve title-based skip segments (AniSkip via Jikan).
+    #[serde(default)]
+    pub title: Option<String>,
     /// Local video file behind the playable when it differs from the loaded
     /// source (torrent streams): used for subtitle lookup and downloads.
     pub file_path: Option<String>,

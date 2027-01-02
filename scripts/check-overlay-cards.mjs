@@ -392,4 +392,52 @@ const lines = (data) => data.split("\n");
   ok(scaled.includes("\\fs31.9"), "osd: scale doubles font scale");
 }
 
+// ----- layoutOverlayCards: bottom-left skip card + bottom-right card --------
+{
+  // Skip is a single OSD-style pill: one clickable region, shortcut after label.
+  const skip = card({
+    id: "skip-segment",
+    align: "left",
+    title: "Skip Intro",
+    meta: "K",
+    tone: "osd",
+    buttons: [{ id: "skip-segment:skip", label: "Skip Intro", onPress: noop, kind: "primary" }],
+  });
+  const countdown = card({
+    id: "countdown",
+    title: "Next episode in 5 s",
+    buttons: [{ id: "countdown:play", label: "Play now", onPress: noop, kind: "primary" }],
+  });
+  const layout = layoutOverlayCards([skip, countdown], 1200, 700, 1);
+  const skipRegion = layout.regions.find((r) => r.id === "skip-segment:skip");
+  const countdownRegion = layout.regions.find((r) => r.id === "card:countdown");
+  ok(!!skipRegion && !!countdownRegion, "align: both cards have hit regions");
+  eq(skipRegion.x, OVERLAY_CARD_MARGIN, "align: skip pill anchored bottom-left");
+  eq(
+    countdownRegion.x + countdownRegion.width,
+    1200 - OVERLAY_CARD_MARGIN,
+    "align: countdown card anchored bottom-right",
+  );
+  ok(
+    skipRegion.x + skipRegion.width < countdownRegion.x,
+    "align: left and right cards do not overlap",
+  );
+  ok(
+    !layout.regions.some((r) => r.id === "card:skip-segment"),
+    "skip pill: no separate card region",
+  );
+  eq(
+    layout.regions.filter((r) => r.id.startsWith("skip-segment")).length,
+    1,
+    "skip pill: exactly one clickable region",
+  );
+  ok(
+    !layout.regions.some((r) => r.id === "skip-segment:dismiss"),
+    "skip pill: no dismiss button",
+  );
+  ok(skipRegion.height < OVERLAY_CARD_HEIGHT, "skip pill: OSD chip height");
+  ok(layout.data.includes("Skip Intro · K"), "skip pill: label + shortcut hint emitted");
+  ok(!layout.data.includes("\"Skip\""), "skip pill: no inner button label");
+}
+
 console.log(`overlay cards check: ${passed} assertions passed`);

@@ -34,7 +34,8 @@ export type PlayerActionId =
   | "seek-back-60"
   | "seek-forward-60"
   | "frame-step-back"
-  | "frame-step-forward";
+  | "frame-step-forward"
+  | "skip-segment";
 
 export interface PlayerAction {
   id: PlayerActionId;
@@ -215,6 +216,13 @@ export const PLAYER_ACTIONS: readonly PlayerAction[] = [
     hint: "Step one frame forward (pauses playback).",
     defaultBinding: "Period",
     repeatable: true,
+  },
+  {
+    id: "skip-segment",
+    label: "Skip intro / recap / credits",
+    hint: "Skip the segment when a Skip card is showing (intro, recap or credits).",
+    defaultBinding: "KeyK",
+    repeatable: false,
   },
 ];
 

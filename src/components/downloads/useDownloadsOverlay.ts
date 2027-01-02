@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { api } from "@/lib/api";
+import {
+  DISCOVER_MEDIA_KEY,
+  FILTER_OPTIONS_KEY,
+  MEDIA_LIST_KEY,
+  TITLE_AVAILABILITY_KEY,
+} from "@/components/media-detail/titleLifecycle";
 import type { ActiveStreamSession } from "@/lib/useStreamSession";
 import type { TorrentItem } from "@/types";
 import type { ToastContent } from "@/components/ui/toast";
@@ -182,9 +188,11 @@ export function useDownloadsOverlay(options: UseDownloadsOverlayOptions) {
           ),
         );
         if (mediaIds.length > 0) {
-          await api.removeMediaItems(mediaIds, false);
-          queryClient.invalidateQueries({ queryKey: ["media-list"] });
-          queryClient.invalidateQueries({ queryKey: ["filter-options"] });
+          // Remember kept files so the next watched-folder scan does not
+          // re-add the title we just removed from the library.
+          await api.removeMediaItems(mediaIds, !intent.flags.deleteFiles);
+          queryClient.invalidateQueries({ queryKey: MEDIA_LIST_KEY });
+          queryClient.invalidateQueries({ queryKey: FILTER_OPTIONS_KEY });
         }
       }
       if (intent.flags.removeFromQbt) {
@@ -197,6 +205,12 @@ export function useDownloadsOverlay(options: UseDownloadsOverlayOptions) {
           clearStream();
         }
       }
+      // The deleted files may change library/on-disk state and torrent matches.
+      queryClient.invalidateQueries({ queryKey: MEDIA_LIST_KEY });
+      queryClient.invalidateQueries({ queryKey: FILTER_OPTIONS_KEY });
+      queryClient.invalidateQueries({ queryKey: DISCOVER_MEDIA_KEY });
+      queryClient.invalidateQueries({ queryKey: TITLE_AVAILABILITY_KEY });
+      queryClient.invalidateQueries({ queryKey: ["media-detail"] });
       const removedCount = targets.length;
       setDeleteIntent(null);
       if (intent.bulk) {

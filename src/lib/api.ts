@@ -61,6 +61,7 @@ import type {
   SaveEntryResult,
   ScanResult,
   Screenshot,
+  SkipSegment,
   DeleteScreenshotsResult,
   StreamBufferStatus,
   StreamSession,
@@ -1137,6 +1138,33 @@ export const api = {
   testTorznabConnection: () => invoke<string>("test_torznab_connection"),
   testStremioAddon: (manifestUrl: string) =>
     invoke<import("../types").StremioAddonConfig>("test_stremio_addon", { manifestUrl }),
+  refreshStremioAddon: (manifestUrl: string) =>
+    invoke<import("../types").StremioAddonConfig>("stremio_refresh_addon", { manifestUrl }),
+  forgetStremioAddon: (manifestUrl: string) =>
+    invoke<void>("stremio_forget_addon", { manifestUrl }),
+  /**
+   * Skip intro / recap / credits segments for the playing playable (B2).
+   * IntroDB needs no key; AniSkip is a season-1 TV fallback. Network errors
+   * resolve to an empty list so playback is never affected.
+   */
+  getSkipSegments: (params: {
+    mediaItemId?: number | null;
+    mediaType?: string | null;
+    tmdbId?: number | null;
+    title?: string | null;
+    season?: number | null;
+    episode?: number | null;
+    durationMs: number;
+  }) =>
+    invoke<SkipSegment[]>("get_skip_segments", {
+      mediaItemId: params.mediaItemId ?? null,
+      mediaType: params.mediaType ?? null,
+      tmdbId: params.tmdbId ?? null,
+      title: params.title ?? null,
+      season: params.season ?? null,
+      episode: params.episode ?? null,
+      durationMs: Math.round(params.durationMs),
+    }),
   prepareForUpdate: (quitting: boolean) =>
     invoke<void>("prepare_for_update", { quitting }),
   listProfiles: () => invoke<import("@/types").ProfilesManifest>("list_profiles"),

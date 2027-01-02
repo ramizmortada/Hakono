@@ -110,18 +110,23 @@ pub(crate) async fn qbt_delete_torrents(
     if !direct.is_empty() {
         state.direct_downloads.delete(&direct, delete_files).await?;
     }
-    if remaining.is_empty() {
-        return Ok(());
+    if !remaining.is_empty() {
+        let settings = state.db.get_settings()?;
+        torrent_engine::delete_torrents(
+            &state.qbt_client,
+            Some(&state.builtin_torrent),
+            &settings,
+            &remaining,
+            delete_files,
+        )
+        .await?;
     }
-    let settings = state.db.get_settings()?;
-    torrent_engine::delete_torrents(
-        &state.qbt_client,
-        Some(&state.builtin_torrent),
-        &settings,
-        &remaining,
-        delete_files,
-    )
-    .await
+    // Drop `media_files` rows for the deleted files right away so the library
+    // and "On disk" badges clear without waiting for a rescan.
+    if delete_files {
+        let _ = state.db.prune_missing_media_files();
+    }
+    Ok(())
 }
 
 #[tauri::command]

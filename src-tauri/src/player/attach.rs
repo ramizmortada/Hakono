@@ -22,6 +22,15 @@ pub fn saved_player_prefs(app: &tauri::AppHandle) -> models::PlayerPrefs {
         .unwrap_or_default()
 }
 
+/// Saved mpv power controls (C1/C2) from the app settings; missing settings
+/// fall back to the pre-C defaults.
+pub fn saved_mpv_settings(app: &tauri::AppHandle) -> models::MpvPlaybackSettings {
+    app.try_state::<AppState>()
+        .and_then(|state| state.db.get_settings().ok())
+        .map(|settings| settings.mpv_playback_settings())
+        .unwrap_or_default()
+}
+
 /// Pushes the remembered playback speed (D4) to the attached player. Sent
 /// before a load so the property event lands before `file-loaded` (and the
 /// speed toast's baseline sees the restored value).
@@ -66,6 +75,7 @@ pub fn attach_player_window(
     let (parent_hwnd, x, y, width, height) = (0isize, 0i32, 0i32, 0i32, 0i32);
     let (bundled, dev, installed) = player_mpv_paths();
     let prefs = saved_player_prefs(app);
+    let mpv_settings = saved_mpv_settings(app);
     let snapshot = super::attach_session(
         app,
         parent_hwnd,
@@ -77,6 +87,7 @@ pub fn attach_player_window(
         Some(&dev),
         &installed,
         prefs.volume,
+        &mpv_settings,
     )?;
     apply_player_subtitle_style(app);
     apply_player_speed(&prefs);

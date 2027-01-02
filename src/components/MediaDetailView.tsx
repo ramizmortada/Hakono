@@ -1204,13 +1204,14 @@ export function MediaDetailView({
     return map;
   }, [seasons, tmdbSeasons, files]);
 
-  // Movies and TV shows always expose the Local Files / Episodes tab so users
-  // can attach an existing file/folder or play completed downloads directly.
+  // TV always exposes the Episodes tab (browse/download episodes). A movie's
+  // Local Files tab only appears when it actually has files or a completed
+  // download; Attach File/Folder in the tab bar remains available either way.
+  const hasLocalFiles = files.length > 0 || completedTorrents.length > 0;
   const hasEpisodesTab =
     mediaType === "tv" ||
-    mediaType === "movie" ||
-    (mediaType === "book" && Boolean(item)) ||
-    completedTorrents.length > 0;
+    (mediaType === "movie" && hasLocalFiles) ||
+    (mediaType === "book" && Boolean(item));
   const hasSubtitlesTab = Boolean(activeSubFilePath);
   const hasDownloadsTab = mediaType !== "book";
   // A remembered/active tab stays available while its data is still loading,
@@ -1382,7 +1383,7 @@ export function MediaDetailView({
    * `mediaItemId`) but still carry TMDB context for SubDL subtitle search.
    */
   function streamPlaybackMeta(
-    opt?: { season?: number | null; episode?: number | null },
+    opt?: { season?: number | null; episode?: number | null; title?: string | null },
   ): PlaybackMeta | undefined {
     if (!item && !discoverTarget) return undefined;
     const displayTitle = item?.title ?? title ?? null;
@@ -1398,8 +1399,10 @@ export function MediaDetailView({
         mediaType: "movie",
       };
     }
-    const season = opt?.season ?? currentSeason;
-    const episode = opt?.episode ?? null;
+    // Stream names often carry SxxEyy while the option itself has no episode.
+    const parsed = opt?.episode == null ? seasonEpisodeFromName(opt?.title ?? "") : null;
+    const season = opt?.season ?? parsed?.season ?? currentSeason;
+    const episode = opt?.episode ?? parsed?.episode ?? null;
     return {
       title: displayTitle,
       mediaItemId: null,

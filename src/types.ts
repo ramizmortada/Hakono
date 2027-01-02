@@ -1,3 +1,21 @@
+export interface StreamExclusions {
+  /** Hide CAM / TS (camera / telesync) releases. */
+  cam_ts: boolean;
+  /** Hide 3D releases (SBS / OU). */
+  three_d: boolean;
+  /** Hide Dolby Vision releases. */
+  dolby_vision: boolean;
+}
+
+/** Skip Intro / Recap / Credits segment (see \`src/lib/player/skipSegments.ts\`). */
+export type SkipSegmentKind = "intro" | "recap" | "credits";
+export interface SkipSegment {
+  kind: SkipSegmentKind;
+  startMs: number;
+  endMs: number;
+  source: "chapters" | "introdb" | "aniskip";
+}
+
 export interface StremioAddonConfig {
   id: string;
   name: string;
@@ -58,6 +76,18 @@ export interface AppSettings {
   player_shortcuts?: Record<string, string>;
   /** Built-in player mouse & wheel bindings (E1): gesture id → action id, e.g. { "left": "play-pause" }. */
   player_mouse_buttons?: Record<string, string>;
+  /** Remote-stream quality exclusions (missing = show everything). */
+  stream_exclusions?: StreamExclusions;
+  /** Show the Skip Intro / Recap / Credits card (default on). */
+  skip_segments_enabled?: boolean;
+  /** Skip segments automatically when they start (default off). */
+  auto_skip_intro?: boolean;
+  auto_skip_recap?: boolean;
+  auto_skip_credits?: boolean;
+  /** Built-in player power controls (C1/C2): audio passthrough, HDR mode and stream cache budget. */
+  mpv_audio_passthrough?: boolean;
+  mpv_hdr_mode?: "compat" | "hdr_passthrough" | "tone_map_sdr";
+  mpv_cache_mb?: number;
 }
 
 export interface AiChatMessage {

@@ -35,7 +35,7 @@ function eq(actual, expected, label) {
 }
 
 // Defaults: one binding per action, unique, all valid, ids match the Rust list.
-eq(PLAYER_ACTIONS.length, 24, "action count");
+eq(PLAYER_ACTIONS.length, 25, "action count");
 eq(
   PLAYER_ACTIONS.map((a) => a.id),
   [
@@ -63,6 +63,7 @@ eq(
     "seek-forward-60",
     "frame-step-back",
     "frame-step-forward",
+    "skip-segment",
   ],
   "action ids",
 );
@@ -82,6 +83,7 @@ eq(defaults["show-shortcuts"], "F1", "default shortcuts panel (D3/E3)");
 eq(defaults["next-episode"], "KeyN", "default next episode (E5)");
 eq(defaults["prev-episode"], "Shift+KeyN", "default previous episode (E5)");
 eq(defaults["stop"], "Home", "default stop");
+eq(defaults["skip-segment"], "KeyK", "default skip segment");
 eq(new Set(Object.values(defaults)).size, PLAYER_ACTIONS.length, "defaults unique");
 
 // Event → action (physical code, plain keys).

@@ -46,8 +46,14 @@ export interface OverlayCardSpec {
   title: string;
   /** Optional dimmer inline text after the title (e.g. "S01E02 · Pilot"). */
   meta?: string;
-  /** `toast` draws an emerald icon + border; `plain` is the neutral dark card. */
-  tone: "toast" | "plain";
+  /**
+   * `toast` draws an emerald icon + border; `plain` is the neutral dark card;
+   * `osd` draws a single clickable OSD-style pill (the whole pill is one
+   * button, `meta` is shown as a dim hint after the title, e.g. the shortcut).
+   */
+  tone: "toast" | "plain" | "osd";
+  /** Bottom edge side: next-episode / toast cards use the default `right`; skip cards use `left`. */
+  align?: "left" | "right";
   buttons: OverlayCardButton[];
 }
 
@@ -346,6 +352,41 @@ interface MeasuredCard {
 }
 
 function measureCard(spec: OverlayCardSpec, maxWidth = Infinity): MeasuredCard {
+  // OSD pill (skip segment): rounded-full chip with the same look as the OSD
+  // toast. It has no inner buttons — the whole pill is the click target.
+  if (spec.tone === "osd") {
+    const lineH = OSD_CHIP_TEXT_SIZE * ASS_FONT_SCALE;
+    const height = Math.ceil(lineH + 2 * (OSD_CHIP_PAD_Y + OSD_CHIP_BORDER));
+    const padX = OSD_CHIP_PAD_X + OSD_CHIP_BORDER;
+    const maxText = Math.max(20, maxWidth - padX * 2);
+    const raw = spec.meta ? `${spec.title} · ${spec.meta}` : spec.title;
+    const title = truncateToWidth(
+      raw.replace(/\r?\n/g, " "),
+      OSD_CHIP_TEXT_SIZE,
+      maxText,
+    );
+    const width = Math.ceil(estimateTextWidth(title, OSD_CHIP_TEXT_SIZE) + padX * 2);
+    return {
+      spec,
+      height,
+      width,
+      iconX: padX,
+      titleX: padX,
+      metaX: 0,
+      title,
+      meta: "",
+      buttons: spec.buttons.map((button) => ({
+        id: button.id,
+        label: button.label,
+        kind: (button.kind ?? "primary") as "primary" | "secondary" | "ghost",
+        width,
+        height,
+        x: 0,
+        y: 0,
+        labelX: 0,
+      })),
+    };
+  }
   const height = OVERLAY_CARD_HEIGHT;
   const pad = CARD_PAD_X;
 
@@ -459,42 +500,108 @@ export function layoutOverlayCards(
   const bottomEdge = height - margin - px(insets.bottom ?? 0);
   const availPhysical = Math.max(1, width - margin * 2);
   const availCss = availPhysical / scale;
-  const measured = cards.map((card) => measureCard(card, availCss));
-  const rowWidth =
-    measured.reduce((sum, card) => sum + card.width, 0) +
-    OVERLAY_CARD_GAP * Math.max(0, measured.length - 1);
-  const stacked = rowWidth > availCss + 0.01;
+  // Right-aligned cards keep the original bottom-right slot (toast, next
+  // episode); left-aligned cards (Skip Intro) sit at the bottom-left so the
+  // two never overlap. When both sides have cards, each side gets half the row.
+  const leftCards = cards.filter((card) => card.align === "left");
+  const rightCards = cards.filter((card) => card.align !== "left");
+  const bothSides = leftCards.length > 0 && rightCards.length > 0;
+  const groupBudgetCss = bothSides
+    ? Math.max(80, (availCss - OVERLAY_CARD_GAP) / 2)
+    : availCss;
 
-  const placed: Array<{ card: MeasuredCard; x: number; y: number; w: number; h: number }> = [];
-  if (!stacked) {
-    let cursorRight = width - margin;
-    for (let i = measured.length - 1; i >= 0; i -= 1) {
-      const card = measured[i];
-      const w = px(card.width);
-      const h = px(card.height);
-      const x = Math.max(0, cursorRight - w);
-      const y = Math.max(topLimit, bottomEdge - h);
-      cursorRight = x - gap;
-      placed.unshift({ card, x, y, w, h });
-    }
-  } else {
-    let cursorBottom = bottomEdge;
-    for (let i = measured.length - 1; i >= 0; i -= 1) {
-      const card = measured[i];
-      const w = px(card.width);
-      const h = px(card.height);
-      const x = Math.max(0, width - margin - w);
-      const y = Math.max(topLimit, cursorBottom - h);
-      cursorBottom = y - gap;
-      placed.unshift({ card, x, y, w, h });
-    }
+  interface PlacedCard {
+    card: MeasuredCard;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
   }
+
+  const placeGroup = (group: OverlayCardSpec[], side: "left" | "right"): PlacedCard[] => {
+    if (group.length === 0) return [];
+    const measured = group.map((card) => measureCard(card, groupBudgetCss));
+    const rowWidth =
+      measured.reduce((sum, card) => sum + card.width, 0) +
+      OVERLAY_CARD_GAP * Math.max(0, measured.length - 1);
+    const budget = bothSides ? groupBudgetCss : availCss;
+    const stacked = rowWidth > budget + 0.01;
+    const result: PlacedCard[] = [];
+    if (!stacked) {
+      if (side === "right") {
+        let cursorRight = width - margin;
+        for (let i = measured.length - 1; i >= 0; i -= 1) {
+          const card = measured[i];
+          const w = px(card.width);
+          const h = px(card.height);
+          const x = Math.max(0, cursorRight - w);
+          const y = Math.max(topLimit, bottomEdge - h);
+          cursorRight = x - gap;
+          result.unshift({ card, x, y, w, h });
+        }
+      } else {
+        let cursorLeft = margin;
+        for (const card of measured) {
+          const w = px(card.width);
+          const h = px(card.height);
+          const x = cursorLeft;
+          const y = Math.max(topLimit, bottomEdge - h);
+          cursorLeft = x + w + gap;
+          result.push({ card, x, y, w, h });
+        }
+      }
+    } else {
+      let cursorBottom = bottomEdge;
+      for (let i = measured.length - 1; i >= 0; i -= 1) {
+        const card = measured[i];
+        const w = px(card.width);
+        const h = px(card.height);
+        const x = side === "right" ? Math.max(0, width - margin - w) : margin;
+        const y = Math.max(topLimit, cursorBottom - h);
+        cursorBottom = y - gap;
+        result.unshift({ card, x, y, w, h });
+      }
+    }
+    return result;
+  };
+
+  const placed = [...placeGroup(leftCards, "left"), ...placeGroup(rightCards, "right")];
 
   const events: string[] = [];
   const regions: OverlayRegion[] = [];
   const borderWidth = Math.max(1, px(1));
 
   for (const { card, x, y, w, h } of placed) {
+    if (card.spec.tone === "osd") {
+      // Single clickable pill: same chip look as the OSD toast, one hit region
+      // covering the whole pill (acts as the button and blocks video gestures).
+      const actionId = card.spec.buttons[0]?.id ?? `card:${card.spec.id}`;
+      events.push(
+        ...panelEvents(
+          x,
+          y,
+          w,
+          h,
+          h / 2,
+          OSD_CHIP_BG,
+          OSD_CHIP_BG_ALPHA,
+          OSD_CHIP_BORDER_COLOR,
+          OSD_CHIP_BORDER_ALPHA,
+          borderWidth,
+        ),
+      );
+      events.push(
+        textEvent(
+          x + px(card.titleX),
+          y + px((card.height - OSD_CHIP_TEXT_SIZE * ASS_FONT_SCALE) / 2),
+          card.title,
+          px(OSD_CHIP_TEXT_SIZE),
+          COLOR_OSD_TEXT,
+        ),
+      );
+      regions.push({ id: actionId, x, y, width: w, height: h });
+      continue;
+    }
     const isToast = card.spec.tone === "toast";
     // The card body blocks video gestures (clicks on the text do nothing).
     regions.push({ id: `card:${card.spec.id}`, x, y, width: w, height: h });

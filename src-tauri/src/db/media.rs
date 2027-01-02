@@ -470,6 +470,37 @@ pub(crate) fn resolve_match_target_conn(
 }
 
 impl Database {
+    /// Removes `media_files` rows whose files no longer exist on disk and
+    /// prunes any untracked titles left without files. Called right after a
+    /// download's files are deleted so the library / "On disk" state clears
+    /// without waiting for the next watched-folder scan.
+    pub fn prune_missing_media_files(&self) -> Result<usize, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT id, file_path FROM media_files")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        let mut to_delete = Vec::new();
+        for row in rows {
+            let (id, path) = row.map_err(|e| e.to_string())?;
+            if !std::path::Path::new(&path).exists() {
+                to_delete.push(id);
+            }
+        }
+        drop(stmt);
+        let count = to_delete.len();
+        for id in to_delete {
+            conn.execute("DELETE FROM media_files WHERE id = ?1", params![id])
+                .map_err(|e| e.to_string())?;
+        }
+        if count > 0 {
+            prune_untracked_orphans(&conn)?;
+        }
+        Ok(count)
+    }
+
     pub fn mark_file_has_subtitles(&self, _media_id: i64, file_path: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
@@ -1159,6 +1190,29 @@ impl Database {
             item.next_episode_label = Some(label);
             item.next_episode_file_path = Some(path);
         }
+    }
+
+    /// Minimal identity for skip-segment lookups: stored IMDb id, title and
+    /// TMDB identity (used to resolve a missing IMDb id via TMDB external ids).
+    pub fn get_skip_identity(
+        &self,
+        media_id: i64,
+    ) -> Result<Option<(Option<String>, String, Option<i64>, String)>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT imdb_id, title, tmdb_id, media_type FROM media_items WHERE id = ?1",
+            params![media_id],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())
     }
 
     pub fn get_media_detail(&self, media_id: i64) -> Result<MediaDetail, String> {

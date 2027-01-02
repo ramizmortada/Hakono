@@ -129,6 +129,7 @@ function toPlaybackContext(
   }
   return {
     mediaItemId: meta?.mediaItemId ?? null,
+    title: meta?.title ?? null,
     season: meta?.season ?? 0,
     episode: meta?.episode ?? 0,
     fileId: meta?.fileId ?? null,

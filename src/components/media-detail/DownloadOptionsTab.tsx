@@ -56,6 +56,8 @@ export interface DownloadOptionsTabProps {
   filteredOptions: UnifiedTorrentOption[];
   handleToggleActiveTorrent: (torrent?: TorrentItem) => void;
   hasActiveTorrentFilters: boolean;
+  hiddenStreamCount: number;
+  hiddenStreamReasons: string[];
   hasSeasonPacks: boolean;
   loadingTorrents: boolean;
   mediaType: "movie" | "tv" | "book";
@@ -76,6 +78,8 @@ export interface DownloadOptionsTabProps {
   setSelectedProvider: Dispatch<SetStateAction<string>>;
   setSelectedQuality: Dispatch<SetStateAction<string>>;
   setShowDownloadOptions: Dispatch<SetStateAction<boolean>>;
+  setShowExcludedStreams: Dispatch<SetStateAction<boolean>>;
+  showExcludedStreams: boolean;
   setSubmittedTorrentQuery: Dispatch<SetStateAction<string>>;
   setTorrentEpisodeFilter: Dispatch<SetStateAction<string>>;
   setTorrentSeasonFilter: Dispatch<SetStateAction<string>>;
@@ -107,6 +111,8 @@ export function DownloadOptionsTab({
   filteredOptions,
   handleToggleActiveTorrent,
   hasActiveTorrentFilters,
+  hiddenStreamCount,
+  hiddenStreamReasons,
   hasSeasonPacks,
   loadingTorrents,
   mediaType,
@@ -127,6 +133,8 @@ export function DownloadOptionsTab({
   setSelectedProvider,
   setSelectedQuality,
   setShowDownloadOptions,
+  setShowExcludedStreams,
+  showExcludedStreams,
   setSubmittedTorrentQuery,
   setTorrentEpisodeFilter,
   setTorrentSeasonFilter,
@@ -370,14 +378,18 @@ export function DownloadOptionsTab({
               <div className="space-y-3 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--background))]/40 p-8 text-center">
                 <div>
                   <p className="text-sm font-medium text-[hsl(var(--foreground))]">
-                    {hasActiveTorrentFilters && options.length > 0
-                      ? "No torrents match the selected filters"
-                      : "No torrent downloads found yet"}
+                    {hiddenStreamCount > 0 && options.length === 0
+                      ? "All streams are hidden by quality filters"
+                      : hasActiveTorrentFilters && options.length > 0
+                        ? "No torrents match the selected filters"
+                        : "No torrent downloads found yet"}
                   </p>
                   <p className="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
-                    {hasActiveTorrentFilters && options.length > 0
-                      ? "Switch back to All Seasons / All Episodes or reset filters to see available releases."
-                      : `Use Notify Me above and ${APP_NAME} will notify you as soon as a release becomes available.`}
+                    {hiddenStreamCount > 0 && options.length === 0
+                      ? "Use Show anyway below, or change the stream quality filters in Settings."
+                      : hasActiveTorrentFilters && options.length > 0
+                        ? "Switch back to All Seasons / All Episodes or reset filters to see available releases."
+                        : `Use Notify Me above and ${APP_NAME} will notify you as soon as a release becomes available.`}
                   </p>
                 </div>
                 {hasActiveTorrentFilters && options.length > 0 && (
@@ -683,6 +695,28 @@ export function DownloadOptionsTab({
                     </div>
                   );
                 })}
+              </div>
+            )}
+            {(hiddenStreamCount > 0 || showExcludedStreams) && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[hsl(var(--border))] bg-[hsl(var(--background))]/40 px-3 py-2 text-xs text-[hsl(var(--muted-foreground))]">
+                <span>
+                  {showExcludedStreams
+                    ? hiddenStreamCount > 0
+                      ? `Showing all streams (${hiddenStreamCount} normally hidden)`
+                      : "Showing all streams"
+                    : `${hiddenStreamCount} stream${hiddenStreamCount === 1 ? "" : "s"} hidden by quality filters${
+                        hiddenStreamReasons.length > 0
+                          ? ` (${hiddenStreamReasons.join(", ")})`
+                          : ""
+                      }`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowExcludedStreams((value) => !value)}
+                  className="cursor-pointer font-medium text-[hsl(var(--foreground))] underline underline-offset-2 hover:opacity-80"
+                >
+                  {showExcludedStreams ? "Hide again" : "Show anyway"}
+                </button>
               </div>
             )}
           </div>

@@ -63,6 +63,20 @@ import {
 } from "@/lib/player/tracks";
 import { parseChapters } from "@/lib/player/chapters";
 import { layoutOsdToast } from "@/lib/player/overlayCards";
+import {
+  initialSkippedIds,
+  mergeSkipSegments,
+  normalizeSkipSegments,
+  pickActiveSegment,
+  segmentsFromChapters,
+  shouldAutoSkip,
+  skipDoneMessage,
+  skipSegmentId,
+  skipSeekTargetMs,
+  validateSkipSegments,
+  type SkipSegment,
+  type SkipSegmentKind,
+} from "@/lib/player/skipSegments";
 import { useToast } from "@/components/ui/toast";
 import ChapterMenu from "./ChapterMenu";
 import ControlBar from "./ControlBar";
@@ -247,6 +261,8 @@ export default function PlayerWindow() {
   const [dragSources, setDragSources] = useState({ webview: false, catcher: false });
   const dragOver = dragSources.webview || dragSources.catcher;
   const noticeTimerRef = useRef<number | null>(null);
+  /** Forward ref to `showNotice` so effects declared above it can show a notice (C2). */
+  const showNoticeRef = useRef<(text: string) => void>(() => {});
   const seekHoldRef = useRef<{ until: number; posMs: number } | null>(null);
   const { toast, showToast } = useToast(8000);
   const snapRef = useRef<PlayerSnapshot | null>(null);
@@ -279,6 +295,16 @@ export default function PlayerWindow() {
   const [subLanguageSetting, setSubLanguageSetting] = useState("Arabic,English");
   /** Pending debounced save of a style change made in the player panel. */
   const styleSaveTimerRef = useRef<number | null>(null);
+  /** Skip Intro / Recap / Credits settings (B3), loaded with the subtitle style. */
+  const [skipPrefs, setSkipPrefs] = useState({
+    enabled: true,
+    autoIntro: false,
+    autoRecap: false,
+    autoCredits: false,
+  });
+  const [skipRemoteSegments, setSkipRemoteSegments] = useState<SkipSegment[]>([]);
+  const [skippedSegmentIds, setSkippedSegmentIds] = useState<Set<string>>(() => new Set());
+  const [dismissedSkipKinds, setDismissedSkipKinds] = useState<Set<SkipSegmentKind>>(() => new Set());
   /** Shortcut overrides (D1) from settings; defaults come from shortcuts.ts. */
   const [shortcutOverrides, setShortcutOverrides] = useState<ShortcutOverrides>({});
   const keymap = useMemo(() => resolveKeymap(shortcutOverrides), [shortcutOverrides]);
@@ -313,6 +339,12 @@ export default function PlayerWindow() {
       // they can always be refreshed from the latest settings (D1, E1).
       setShortcutOverrides(settings.player_shortcuts ?? {});
       setMouseKeymap(resolveMouseKeymap(settings.player_mouse_buttons));
+      setSkipPrefs({
+        enabled: settings.skip_segments_enabled !== false,
+        autoIntro: Boolean(settings.auto_skip_intro),
+        autoRecap: Boolean(settings.auto_skip_recap),
+        autoCredits: Boolean(settings.auto_skip_credits),
+      });
       if (styleSaveTimerRef.current !== null) return;
       setSubLanguageSetting(settings.subtitle_language || "Arabic,English");
       setSubtitleStyle(subtitleStyleFromSettings(settings));
@@ -650,7 +682,16 @@ export default function PlayerWindow() {
     let disposed = false;
     let unlisten: UnlistenFn | null = null;
     listen("settings-changed", () => {
-      if (!disposed) void refreshSubtitleStyle();
+      if (disposed) return;
+      void refreshSubtitleStyle();
+      // C2: push live-changeable mpv options; spawn-only changes show a banner.
+      void playerApi
+        .applyMpvSettings()
+        .then((result) => {
+          if (disposed || !result.restartRequired) return;
+          showNoticeRef.current("Video setting applies on next playback");
+        })
+        .catch(() => {});
     })
       .then((fn) => {
         if (disposed) fn();
@@ -1199,6 +1240,7 @@ export default function PlayerWindow() {
     },
     [wake],
   );
+  showNoticeRef.current = showNotice;
   /**
    * Shows an OSD toast over the video (D3) via mpv's `osd-overlay`. It never
    * wakes or moves the chrome or the stage, and removes itself after OSD_MS.
@@ -2216,6 +2258,138 @@ export default function PlayerWindow() {
     bridge: playlistBridgeRef,
   });
 
+  // ----- Skip Intro / Recap / Credits (B2/B4) --------------------------------
+  const skipPlayback = snap?.playback ?? null;
+  const skipDurationMs = snap?.durationMs ?? 0;
+  const skipPlayableKey =
+    snap?.loaded && skipDurationMs > 0
+      ? [
+          snap.path ?? "",
+          skipPlayback?.mediaItemId ?? "",
+          skipPlayback?.tmdbId ?? "",
+          skipPlayback?.mediaType ?? "",
+          skipPlayback?.fileId ?? "",
+          skipPlayback?.season ?? "",
+          skipPlayback?.episode ?? "",
+        ].join("|")
+      : null;
+
+  // Reset per-playable state and fetch IntroDB / AniSkip segments once the
+  // file is loaded and its duration is known. Failures never affect playback.
+  useEffect(() => {
+    setSkipRemoteSegments([]);
+    setSkippedSegmentIds(new Set());
+    setDismissedSkipKinds(new Set());
+    if (!skipPlayableKey) return;
+    const current = snapRef.current;
+    const playback = current?.playback ?? null;
+    const duration = Math.round(current?.durationMs ?? 0);
+    if (duration <= 0) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api
+        .getSkipSegments({
+          mediaItemId: playback?.mediaItemId ?? null,
+          mediaType: playback?.mediaType ?? null,
+          tmdbId: playback?.tmdbId ?? null,
+          title: playback?.title ?? null,
+          season: playback?.season ?? null,
+          episode: playback?.episode ?? null,
+          durationMs: duration,
+        })
+        .then((raw) => {
+          if (cancelled) return;
+          setSkipRemoteSegments(validateSkipSegments(normalizeSkipSegments(raw), duration));
+        })
+        .catch(() => {});
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [skipPlayableKey]);
+
+  const skipChapterSegments = useMemo(
+    () => segmentsFromChapters(chaptersList, skipDurationMs),
+    [chaptersList, skipDurationMs],
+  );
+  const skipSegments = useMemo(
+    () =>
+      mergeSkipSegments({
+        chapters: skipChapterSegments,
+        introdb: skipRemoteSegments.filter((segment) => segment.source === "introdb"),
+        aniskip: skipRemoteSegments.filter((segment) => segment.source === "aniskip"),
+      }),
+    [skipChapterSegments, skipRemoteSegments],
+  );
+
+  // Returning viewers resuming past a segment never see a flash of the card.
+  useEffect(() => {
+    if (!skipPlayableKey || skipSegments.length === 0) return;
+    const initial = initialSkippedIds(skipSegments, snapRef.current?.positionMs ?? 0);
+    if (initial.size === 0) return;
+    setSkippedSegmentIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of initial) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [skipPlayableKey, skipSegments]);
+
+  const activeSkipSegment = useMemo(() => {
+    if (!skipPrefs.enabled || !skipPlayableKey) return null;
+    return pickActiveSegment(skipSegments, snap?.positionMs ?? 0, {
+      skippedIds: skippedSegmentIds,
+      dismissedKinds: dismissedSkipKinds,
+    });
+  }, [
+    skipPrefs.enabled,
+    skipPlayableKey,
+    skipSegments,
+    snap?.positionMs,
+    skippedSegmentIds,
+    dismissedSkipKinds,
+  ]);
+  const activeSkipSegmentRef = useRef<SkipSegment | null>(null);
+  activeSkipSegmentRef.current = activeSkipSegment;
+
+  const handleSkipSegment = useCallback((segment: SkipSegment) => {
+    const duration = snapRef.current?.durationMs ?? 0;
+    const id = skipSegmentId(segment);
+    setSkippedSegmentIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+    performSeekRef.current(skipSeekTargetMs(segment, duration), false);
+    // OSD confirmation over the video (chrome may be hidden).
+    showOsd(skipDoneMessage(segment.kind));
+  }, [showOsd]);
+
+  // Auto-skip fires once when playback enters an enabled segment; scrubbing
+  // pauses evaluation until the drag ends.
+  useEffect(() => {
+    if (!activeSkipSegment || dragging) return;
+    if (
+      !shouldAutoSkip(activeSkipSegment, {
+        autoSkipIntro: skipPrefs.autoIntro,
+        autoSkipRecap: skipPrefs.autoRecap,
+        autoSkipCredits: skipPrefs.autoCredits,
+      })
+    ) {
+      return;
+    }
+    const current = snapRef.current;
+    if (!current || !current.loaded || current.error) return;
+    handleSkipSegment(activeSkipSegment);
+  }, [activeSkipSegment, dragging, skipPrefs, handleSkipSegment]);
+
   usePlayerOverlayCards({
     toast,
     countdown,
@@ -2229,6 +2403,11 @@ export default function PlayerWindow() {
     stageVisible,
     stagePx,
     fullscreenOverlay,
+    skipSegment: activeSkipSegment,
+    handleSkipSegment,
+    skipShortcutLabel: keymap["skip-segment"]
+      ? bindingLabel(keymap["skip-segment"])
+      : null,
     runCommandQuiet,
     overlayActionsRef,
   });
@@ -2282,7 +2461,14 @@ export default function PlayerWindow() {
   const durationMs = snap?.durationMs ?? 0;
   const hold = seekHoldRef.current;
   const positionMs = hold && Date.now() < hold.until ? hold.posMs : (snap?.positionMs ?? 0);
-  const bufferedMs = Math.min(durationMs, positionMs + (snap?.cacheTimeMs ?? 0));
+  // The buffered strip only means something for torrent/remote streams. Local
+  // files are fully available: mpv still reports a small demuxer cache ahead
+  // of the playhead, which would otherwise look like streaming progress.
+  const isRemotePlayback =
+    Boolean(streamHash) || isHttpUrl(snap?.path ?? currentPath ?? "");
+  const bufferedMs = isRemotePlayback
+    ? Math.min(durationMs, positionMs + (snap?.cacheTimeMs ?? 0))
+    : positionMs;
   const busyLabel = !snap
     ? null
     : loadingFile || (hasFile && !snap.loaded && !snap.error && !isEnded && !uiError)
@@ -2548,6 +2734,13 @@ export default function PlayerWindow() {
         if (!current || current.error) break;
         if (miniRef.current) break;
         togglePanel("shortcuts");
+        break;
+      }
+      case "skip-segment": {
+        const segment = activeSkipSegmentRef.current;
+        const current = snapRef.current;
+        if (!segment || !current || !current.loaded || current.error) break;
+        handleSkipSegment(segment);
         break;
       }
       case "next-episode":

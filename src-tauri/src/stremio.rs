@@ -86,6 +86,26 @@ pub fn addon_base_url(manifest_url: &str) -> String {
         .to_string()
 }
 
+/// Drops cached manifests so the next lookup hits the network. `None` clears
+/// every add-on; `Some(url)` clears the entry for that normalized manifest URL.
+pub fn clear_manifest_cache(manifest_url: Option<&str>) {
+    let Ok(mut guard) = manifest_cache().lock() else {
+        return;
+    };
+    match manifest_url {
+        None => guard.clear(),
+        Some(url) => {
+            guard.remove(&normalize_manifest_url(url));
+        }
+    }
+}
+
+/// Fetches a manifest, bypassing and then refreshing the in-memory cache.
+pub async fn fetch_manifest_fresh(manifest_url: &str) -> Result<StremioManifest, String> {
+    clear_manifest_cache(Some(manifest_url));
+    fetch_manifest(manifest_url).await
+}
+
 pub async fn fetch_manifest(manifest_url: &str) -> Result<StremioManifest, String> {
     let norm = normalize_manifest_url(manifest_url);
     if norm.is_empty() {
